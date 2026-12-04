@@ -143,16 +143,40 @@ class PromptEngine:
             return "\n".join(lines[:4])
         return reply
 
+    def _split_commands(self, text: str) -> list:
+        """Divide comandos por ';' respeitando aspas simples e duplas."""
+        segments = []
+        buf = []
+        quote = None
+        for ch in text:
+            if ch in ("'", '"'):
+                if quote is None:
+                    quote = ch
+                elif quote == ch:
+                    quote = None
+                buf.append(ch)
+            elif ch == ";" and quote is None:
+                part = "".join(buf).strip()
+                if part:
+                    segments.append(part)
+                buf = []
+            else:
+                buf.append(ch)
+        tail = "".join(buf).strip()
+        if tail:
+            segments.append(tail)
+        return segments or [text]
+
     def interpret(self, core, raw_line: str) -> Intent:
         """Executa expansao de variaveis, templates (@nome) e encadeamento (a ; b)."""
         expanded = self.expand_vars((raw_line or "").strip())
         if not expanded:
             return Intent(raw_input=raw_line or "", reply="")
 
-        # Encadeamento seguro com ';' (exceto quando usado dentro de 'escrever ... : ...')
+        # Encadeamento seguro com ';' respeitando aspas (exceto em 'escrever ... : ...')
         segments = [expanded]
         if ";" in expanded and not expanded.lower().startswith("escrever "):
-            segments = [s.strip() for s in expanded.split(";") if s.strip()]
+            segments = self._split_commands(expanded)
 
         if len(segments) == 1:
             seg = segments[0]

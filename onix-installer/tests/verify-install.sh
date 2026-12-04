@@ -19,6 +19,8 @@ source "${INSTALLER_DIR}/lib/safety.sh"
 source "${INSTALLER_DIR}/lib/sizing.sh"
 # shellcheck source=../lib/dualboot.sh
 source "${INSTALLER_DIR}/lib/dualboot.sh"
+# shellcheck source=../lib/onix_layer.sh
+source "${INSTALLER_DIR}/lib/onix_layer.sh"
 
 FAILS=0
 
@@ -194,6 +196,23 @@ run_unit_tests() {
     else
         fail "dualboot_detect_firmware" "retorno inesperado: ${fw}"
     fi
+
+    local orig_mnt="${MOUNT_ROOT}"
+    MOUNT_ROOT="/tmp/onix-brand-test-$$"
+    rm -rf "${MOUNT_ROOT}"
+    mkdir -p "${MOUNT_ROOT}/etc"
+    onix_layer_apply_branding >/dev/null
+    if grep -q '^ID=onix$' "${MOUNT_ROOT}/etc/os-release" \
+        && [ -f "${MOUNT_ROOT}/etc/motd" ] \
+        && [ -f "${MOUNT_ROOT}/etc/onix/onix.conf" ] \
+        && [ -x "${MOUNT_ROOT}/usr/local/bin/onix" ] \
+        && [ -f "${MOUNT_ROOT}/etc/skel/.bashrc" ]; then
+        pass "identidade Onix OS (os-release, MOTD, FHS, /usr/local/bin/onix)"
+    else
+        fail "identidade Onix OS" "arquivos de branding incompletos"
+    fi
+    rm -rf "${MOUNT_ROOT}"
+    MOUNT_ROOT="${orig_mnt}"
 
     if [ "${FAILS}" -gt 0 ]; then
         echo "UNIT TESTS FALHARAM (${FAILS} falha(s))" >&2

@@ -22,7 +22,10 @@ class BaseAgent(ABC):
         method = getattr(self, "do_" + verb, None)
         if method is None or not callable(method):
             return "[ERRO] agente '%s' nao implementa '%s'" % (self.name, verb)
-        return method(**(action.args or {}))
+        args = action.args if action.args is not None else {}
+        if not isinstance(args, dict):
+            return "[ERRO] argumentos invalidos para %s.%s (esperado dict)" % (self.name, verb)
+        return method(**args)
 
     def describe(self) -> str:
         caps = ", ".join(sorted(self.capabilities))

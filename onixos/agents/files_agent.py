@@ -1,6 +1,7 @@
 """FilesAgent - list/read/write/mkdir."""
 
 import os
+import tempfile
 import time
 
 from onixos.agents.base_agent import BaseAgent
@@ -73,8 +74,26 @@ class FilesAgent(BaseAgent):
 
     def do_write(self, path, content="") -> str:
         target = _resolve(path)
-        with open(target, "w", encoding="utf-8") as fh:
-            fh.write(content)
+        parent = os.path.dirname(target) or "."
+        if not os.path.isdir(parent):
+            return "[ERRO] diretorio pai nao encontrado: %s" % parent
+        # Escrita atomica (temp + fsync + os.replace) para evitar corrupcao em falhas
+        fd, tmp_path = tempfile.mkstemp(prefix=".onix_tmp_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
         return "Arquivo gravado: %s (%d bytes)" % (target, os.path.getsize(target))
 
     def do_mkdir(self, path) -> str:

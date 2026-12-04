@@ -7,6 +7,7 @@ permitindo detectar alteracoes ou remocoes posteriores no log.
 import hashlib
 import json
 import os
+import threading
 import time
 
 GENESIS_HASH = "0" * 64
@@ -32,6 +33,7 @@ def _compute_hash(entry: dict) -> str:
 class AuditLog:
     def __init__(self, path: str = ".onix_audit.jsonl"):
         self.path = os.path.abspath(path)
+        self._lock = threading.Lock()
 
     def _last_state(self):
         if not os.path.isfile(self.path):
@@ -48,23 +50,29 @@ class AuditLog:
         return int(data.get("seq", 0)), str(data.get("hash", GENESIS_HASH))
 
     def record(self, agent: str, verb: str, status: str, detail: str = "") -> dict:
-        seq, prev_hash = self._last_state()
-        entry = {
-            "seq": seq + 1,
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "agent": str(agent),
-            "verb": str(verb),
-            "status": str(status),
-            "detail": str(detail)[:300],
-            "prev_hash": prev_hash,
-        }
-        entry["hash"] = _compute_hash(entry)
-        parent = os.path.dirname(self.path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(self.path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, sort_keys=True) + "\n")
-        return entry
+        with self._lock:
+            seq, prev_hash = self._last_state()
+            entry = {
+                "seq": seq + 1,
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "agent": str(agent),
+                "verb": str(verb),
+                "status": str(status),
+                "detail": str(detail)[:300],
+                "prev_hash": prev_hash,
+            }
+            entry["hash"] = _compute_hash(entry)
+            parent = os.path.dirname(self.path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, sort_keys=True) + "\n")
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            return entry
 
     def verify_chain(self):
         """Valida toda a cadeia de hashes. Retorna (integro, total, mensagem)."""

@@ -1,7 +1,18 @@
 """Nucleo: contrato AICore, linguagem franca (Intent/Action), PromptEngine e Router."""
 
 from onixos.core.ai_core import AICore
+from onixos.core.event_bus import EventBus
 from onixos.core.intent import Action, Intent
 from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine
+from onixos.core.supervisor import AgentSupervisor
 
-__all__ = ["Action", "Intent", "AICore", "PromptEngine", "PROMPT_MODES", "PROMPT_TEMPLATES"]
+__all__ = [
+    "Action",
+    "Intent",
+    "AICore",
+    "EventBus",
+    "AgentSupervisor",
+    "PromptEngine",
+    "PROMPT_MODES",
+    "PROMPT_TEMPLATES",
+]

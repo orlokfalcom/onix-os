@@ -15,6 +15,9 @@ INTERNAL_HELP = (
     "  /agents            agentes e capabilities\n"
     "  /core              nucleo de IA ativo\n"
     "  /audit             integridade da trilha de auditoria\n"
+    "  /health            saude dos agentes (Supervisor / Circuit Breaker)\n"
+    "  /events [n]        ultimos eventos do EventBus em memoria\n"
+    "  /reset [agente]    reinicia disjuntor(es) do Supervisor\n"
     "  /mode [nome]       alterna modo de prompt (padrao|defesa|linux|conciso)\n"
     "  /templates         lista templates multi-acao (@nome)\n"
     "  /run <tpl> [arg]   executa um template de prompt\n"
@@ -32,6 +35,9 @@ COMPLETION_WORDS = [
     "/agents",
     "/core",
     "/audit",
+    "/health",
+    "/events",
+    "/reset",
     "/mode",
     "/templates",
     "/run",
@@ -192,6 +198,19 @@ class Console:
             else:
                 ok, _, msg = audit.verify_chain()
                 print("[%s] %s" % ("OK" if ok else "ALERTA", msg))
+        elif cmd == "/health":
+            print(self.router.supervisor.report(self.router.agents.keys()))
+        elif cmd == "/events":
+            limit = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 10
+            events = self.router.event_bus.recent(limit)
+            if not events:
+                print("Nenhum evento no EventBus.")
+            else:
+                for ev in events:
+                    print("  %s [%-16s] %s" % (ev["ts"], ev["topic"], ev["payload"]))
+        elif cmd == "/reset":
+            target = parts[1] if len(parts) > 1 else ""
+            print(self.router.supervisor.reset(target))
         elif cmd == "/mode":
             if len(parts) < 2:
                 print("Modo atual: %s" % self.prompt_engine.mode)

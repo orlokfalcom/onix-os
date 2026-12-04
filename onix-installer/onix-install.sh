@@ -345,8 +345,9 @@ phase_finish() {
 
     cleanup_mounts
 
+    local target_label="${DISK:-${ROOT_PART}}"
     echo "============================================================"
-    echo " Onix OS instalado com sucesso em ${DISK}!"
+    echo " Onix OS instalado com sucesso em ${target_label}!"
     echo "============================================================"
     echo "  Hostname : ${HOSTNAME_VAL}"
     echo "  Timezone : ${TIMEZONE}"

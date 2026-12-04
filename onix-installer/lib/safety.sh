@@ -93,7 +93,7 @@ safety_refuse_mounted_or_swap() {
 
     if [ -r /proc/mounts ]; then
         local mounted
-        mounted="$(awk -v d="${target_real}" '$1 == d || index($1, d) == 1 {print $1 " -> " $2}' /proc/mounts || true)"
+        mounted="$(awk -v d="${target_real}" '$1 == d || $1 ~ ("^" d "([0-9]|p[0-9])") {print $1 " -> " $2}' /proc/mounts || true)"
         if [ -n "${mounted}" ]; then
             die "Trava de seguranca: particoes montadas em ${target_disk}: ${mounted}"
         fi
@@ -101,7 +101,7 @@ safety_refuse_mounted_or_swap() {
 
     if [ -r /proc/swaps ]; then
         local swaps
-        swaps="$(awk -v d="${target_real}" 'NR > 1 && ($1 == d || index($1, d) == 1) {print $1}' /proc/swaps || true)"
+        swaps="$(awk -v d="${target_real}" 'NR > 1 && ($1 == d || $1 ~ ("^" d "([0-9]|p[0-9])")) {print $1}' /proc/swaps || true)"
         if [ -n "${swaps}" ]; then
             die "Trava de seguranca: swap ativo em ${target_disk}: ${swaps}"
         fi

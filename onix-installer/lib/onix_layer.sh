@@ -148,5 +148,70 @@ EOF
     chroot "${MOUNT_ROOT}" chown "${ONIX_USER}:${ONIX_USER}" "${ONIX_DATA_DIR}/state/install-manifest.json"
     chmod 640 "${MOUNT_ROOT}${ONIX_DATA_DIR}/state/install-manifest.json"
 
-    log_ok "Camada Onix instalada e servicos systemd habilitados."
+    onix_layer_apply_branding
+    log_ok "Camada Onix instalada, personalizada e servicos systemd habilitados."
+}
+
+# Identidade propria do Onix OS (os-release, MOTD, /etc/onix, /usr/local/bin/onix, prompt)
+onix_layer_apply_branding() {
+    log_info "Aplicando identidade visual e padrao FHS do Onix OS..."
+
+    # 1. /etc/os-release com identidade Onix OS (base Debian)
+    cat > "${MOUNT_ROOT}/etc/os-release" <<'EOF'
+PRETTY_NAME="Onix OS 1.0 (Defensive Edition)"
+NAME="Onix OS"
+VERSION_ID="1.0"
+VERSION="1.0 (Defensive Edition)"
+ID=onix
+ID_LIKE=debian
+HOME_URL="https://onix-os.local"
+EOF
+
+    # 2. Banner ASCII em /etc/motd e /etc/issue
+    cat > "${MOUNT_ROOT}/etc/motd" <<'EOF'
+======================================================
+   ____  _   _ _____ __   __   ____   _____
+  / __ \| \ | |_   _|\ \ / /  / __ \ / ____|
+ | |  | |  \| | | |   \ V /  | |  | | (___
+ | |  | | . ` | | |    > <   | |  | |\___ \
+ | |__| | |\  |_| |_  / . \  | |__| |____) |
+  \____/|_| \_|_____|/_/ \_\  \____/|_____/
+
+  Onix OS 1.0 - Sistema Orientado a IA & Defesa Local
+  Digite 'onix' para abrir o console interativo.
+======================================================
+EOF
+    cp "${MOUNT_ROOT}/etc/motd" "${MOUNT_ROOT}/etc/issue"
+
+    # 3. Padrao FHS: /etc/onix/ e atalho executavel /usr/local/bin/onix
+    mkdir -p "${MOUNT_ROOT}/etc/onix" "${MOUNT_ROOT}/usr/local/bin"
+    cat > "${MOUNT_ROOT}/etc/onix/onix.conf" <<EOF
+# Configuracao de sistema do Onix OS
+ONIX_DIR=${ONIX_TARGET_DIR}
+ONIX_DATA_DIR=${ONIX_DATA_DIR}
+ONIX_USER=${ONIX_USER}
+EOF
+    chmod 644 "${MOUNT_ROOT}/etc/onix/onix.conf"
+
+    cat > "${MOUNT_ROOT}/usr/local/bin/onix" <<EOF
+#!/usr/bin/env bash
+exec /usr/bin/python3 ${ONIX_TARGET_DIR}/main.py "\$@"
+EOF
+    chmod 755 "${MOUNT_ROOT}/usr/local/bin/onix"
+
+    # 4. Prompt customizado em /etc/skel/.bashrc e /home/<onix>/.bashrc
+    mkdir -p "${MOUNT_ROOT}/etc/skel"
+    cat > "${MOUNT_ROOT}/etc/skel/.bashrc" <<'EOF'
+# Perfil Bash do Onix OS
+[ -z "$PS1" ] && return
+export PS1='\[\033[1;36m\]\u@onix\[\033[0m\]:\[\033[1;34m\]\w\[\033[0m\]\$ '
+alias onix-hardening='onix --exec "hardening"'
+alias onix-audit='onix --exec "auditoria"'
+alias onix-status='onix --exec "sistema"'
+EOF
+    if [ -d "${MOUNT_ROOT}/home/${ONIX_USER}" ]; then
+        cp "${MOUNT_ROOT}/etc/skel/.bashrc" "${MOUNT_ROOT}/home/${ONIX_USER}/.bashrc"
+        chroot "${MOUNT_ROOT}" chown "${ONIX_USER}:${ONIX_USER}" "/home/${ONIX_USER}/.bashrc"
+    fi
+    log_ok "Identidade Onix OS aplicada (os-release, MOTD, /etc/onix, /usr/local/bin/onix)."
 }

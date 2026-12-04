@@ -115,6 +115,7 @@ EOF
         update-locale LANG=${LOCALE_DEFAULT} || true
         systemctl enable systemd-networkd.service || true
         apt-get clean
+        rm -rf /var/lib/apt/lists/*
     "
 
     if [ "${blue_team}" -eq 1 ]; then

@@ -10,6 +10,11 @@ bootloader_install() {
 
     local grub_def="${MOUNT_ROOT}/etc/default/grub"
     if [ -f "${grub_def}" ]; then
+        if grep -q '^GRUB_DISTRIBUTOR=' "${grub_def}"; then
+            sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="Onix OS"/' "${grub_def}"
+        else
+            echo 'GRUB_DISTRIBUTOR="Onix OS"' >> "${grub_def}"
+        fi
         if [ "${dual_boot}" -eq 1 ]; then
             dualboot_configure_grub_defaults "${grub_def}"
         else

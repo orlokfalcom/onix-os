@@ -20,12 +20,14 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from onixos.agents import build_agents  # noqa: E402
+from onixos.agents import BaseAgent, build_agents  # noqa: E402
 from onixos.config import Config  # noqa: E402
+from onixos.core.event_bus import EventBus  # noqa: E402
 from onixos.core.intent import Action, Intent  # noqa: E402
 from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine  # noqa: E402
 from onixos.core.router import Router  # noqa: E402
 from onixos.core.stub_core import StubCore  # noqa: E402
+from onixos.core.supervisor import AgentSupervisor  # noqa: E402
 from onixos.core_loader import load_core  # noqa: E402
 from onixos.security.audit import AuditLog  # noqa: E402
 from onixos.security.permissions import PermissionPolicy  # noqa: E402
@@ -196,6 +198,48 @@ def run_selftest() -> int:
                 and "x86_64" in bh
             )
 
+        def t_modern_os_and_bugfixes():
+            # 1. Bugfix: ';' dentro de aspas nao quebra o comando
+            pe = PromptEngine()
+            quoted = pe.interpret(StubCore(), 'eco "ola ; mundo"')
+            if quoted.reply != '"ola ; mundo"':
+                return False
+
+            # 2. Escrita atomica (sem sobra de arquivos temporarios)
+            at_dir = os.path.join(tmpdir_root, "atomic_box")
+            os.makedirs(at_dir, exist_ok=True)
+            at_file = os.path.join(at_dir, "dados.txt")
+            real.execute(
+                Intent("x", "", [Action("files", "write", {"path": at_file, "content": "atomico"})]),
+                confirm_fn=lambda a: True,
+            )
+            if os.listdir(at_dir) != ["dados.txt"]:
+                return False
+
+            # 3. Supervisor Circuit Breaker + EventBus
+            class FlakyAgent(BaseAgent):
+                name = "flaky"
+                capabilities = {"boom"}
+
+                def do_boom(self):
+                    raise RuntimeError("falha simulada")
+
+            bus = EventBus()
+            sup = AgentSupervisor(failure_threshold=2, recovery_seconds=60.0, event_bus=bus)
+            cb_router = Router([FlakyAgent()], policy, dry_run=False, event_bus=bus, supervisor=sup)
+            intent_boom = Intent("x", "", [Action("flaky", "boom", {})])
+            r1 = cb_router.execute(intent_boom)
+            r2 = cb_router.execute(intent_boom)
+            r3 = cb_router.execute(intent_boom)
+            sup.reset("flaky")
+            events = [e["topic"] for e in bus.recent(10)]
+            return (
+                "[ERRO]" in r1
+                and "[ERRO]" in r2
+                and "[ISOLADO]" in r3
+                and "supervisor.circuit_open" in events
+            )
+
         check("interpretacao", t_interpret)
         check("roteamento dry-run", t_dry_run)
         check("verbo perigoso negado", t_dangerous)
@@ -209,6 +253,7 @@ def run_selftest() -> int:
         check("base linux hardening privacidade forense", t_linux_agent)
         check("prompts avancados templates e encadeamento", t_prompt_engine)
         check("auditoria de senha hexdump e cabecalho ELF", t_password_and_forensics)
+        check("eventbus circuit breaker escrita atomica e bugfixes", t_modern_os_and_bugfixes)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
