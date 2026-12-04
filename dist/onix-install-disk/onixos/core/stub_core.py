@@ -1,0 +1,256 @@
+"""StubCore - nucleo provisorio deterministico (sem IA).
+
+Tambem serve de referencia do formato de Intent/Action que a Onix
+deve produzir.
+"""
+
+from onixos.core.ai_core import AICore
+from onixos.core.intent import Action, Intent
+
+HELP_TEXT = (
+    "Comandos suportados:\n"
+    "  abrir <app>\n"
+    "  listar [pasta]\n"
+    "  ler <arquivo>\n"
+    "  escrever <arquivo> : <conteudo>\n"
+    "  criar pasta <nome>\n"
+    "  sistema | status | sysinfo\n"
+    "  eco <texto>\n"
+    "Defesa e auditoria local:\n"
+    "  fim baseline [pasta]\n"
+    "  fim verificar [pasta]\n"
+    "  segredos [pasta]\n"
+    "  entropia [pasta]\n"
+    "  auditoria [verificar | log [n]]\n"
+    "  hardening | postura\n"
+    "  simular <agente> <verbo>\n"
+    "  senha <candidata>\n"
+    "  hexdump <arquivo> [bytes]\n"
+    "  cabecalho <arquivo>\n"
+    "Base Linux / hardening / forense:\n"
+    "  linux info | servicos | kernel | forense | privacidade | recursos | systemd | compat\n"
+    "Prompts avancados:\n"
+    "  @<template> [arg]  (ex: @auditoria-completa, @triagem-pasta .)\n"
+    "  cmd1 ; cmd2        (encadeamento seguro) | variaveis $PWD $HOME $USER"
+)
+
+
+class StubCore(AICore):
+    name = "stub"
+
+    def interpret(self, user_input: str) -> Intent:
+        text = (user_input or "").strip()
+        intent = Intent(raw_input=user_input or "")
+        if not text:
+            intent.reply = HELP_TEXT
+            return intent
+
+        parts = text.split(None, 1)
+        cmd = parts[0].lower()
+        rest = parts[1].strip() if len(parts) > 1 else ""
+
+        if cmd == "abrir" and rest:
+            app = rest.lower()
+            intent.reply = "Abrindo %s..." % app
+            intent.actions.append(
+                Action("apps", "open", {"app": app}, description="abrir %s" % app)
+            )
+        elif cmd == "listar":
+            path = rest or "."
+            intent.reply = "Listando %s..." % path
+            intent.actions.append(
+                Action("files", "list", {"path": path}, description="listar %s" % path)
+            )
+        elif cmd == "ler" and rest:
+            intent.reply = "Lendo %s..." % rest
+            intent.actions.append(
+                Action("files", "read", {"path": rest}, description="ler %s" % rest)
+            )
+        elif cmd == "escrever" and ":" in rest:
+            path, content = rest.split(":", 1)
+            path, content = path.strip(), content.strip()
+            if not path:
+                intent.reply = "Uso: escrever <arquivo> : <conteudo>"
+                return intent
+            intent.reply = "Escrevendo em %s..." % path
+            intent.actions.append(
+                Action(
+                    "files",
+                    "write",
+                    {"path": path, "content": content},
+                    description="escrever %d caracteres em %s" % (len(content), path),
+                )
+            )
+        elif cmd == "criar" and rest.lower().startswith("pasta "):
+            name = rest[6:].strip()
+            if not name:
+                intent.reply = "Uso: criar pasta <nome>"
+                return intent
+            intent.reply = "Criando pasta %s..." % name
+            intent.actions.append(
+                Action("files", "mkdir", {"path": name}, description="criar pasta %s" % name)
+            )
+        elif cmd in ("sistema", "status", "sysinfo"):
+            intent.reply = "Coletando informacoes do sistema..."
+            intent.actions.append(
+                Action("system", "info", {}, description="informacoes do sistema")
+            )
+        elif cmd == "fim":
+            subparts = rest.split(None, 1)
+            sub = subparts[0].lower() if subparts else ""
+            target = subparts[1].strip() if len(subparts) > 1 else "."
+            if sub == "baseline":
+                intent.reply = "Criando baseline FIM de %s..." % target
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "fim_baseline",
+                        {"path": target},
+                        description="criar baseline FIM de %s" % target,
+                    )
+                )
+            elif sub in ("verificar", "verify", "check"):
+                args = {"path": target} if len(subparts) > 1 else {}
+                intent.reply = "Verificando integridade FIM..."
+                intent.actions.append(
+                    Action("defense", "fim_verify", args, description="verificar integridade FIM")
+                )
+            else:
+                intent.reply = "Uso: fim baseline [pasta] | fim verificar [pasta]"
+        elif cmd in ("segredos", "secrets"):
+            target = rest or "."
+            intent.reply = "Analisando segredos expostos em %s..." % target
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "secret_scan",
+                    {"path": target},
+                    description="escanear segredos em %s" % target,
+                )
+            )
+        elif cmd in ("entropia", "entropy"):
+            target = rest or "."
+            intent.reply = "Analisando entropia de arquivos em %s..." % target
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "entropy_scan",
+                    {"path": target},
+                    description="analisar entropia em %s" % target,
+                )
+            )
+        elif cmd in ("auditoria", "audit"):
+            subparts = rest.split()
+            sub = subparts[0].lower() if subparts else "verificar"
+            if sub in ("verificar", "verify", "check"):
+                intent.reply = "Verificando integridade da trilha de auditoria..."
+                intent.actions.append(
+                    Action("defense", "audit_verify", {}, description="verificar auditoria")
+                )
+            elif sub in ("log", "tail"):
+                limit = 10
+                if len(subparts) > 1 and subparts[1].isdigit():
+                    limit = int(subparts[1])
+                intent.reply = "Lendo ultimos %d eventos de auditoria..." % limit
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "audit_tail",
+                        {"limit": limit},
+                        description="ler %d eventos de auditoria" % limit,
+                    )
+                )
+            else:
+                intent.reply = "Uso: auditoria [verificar | log [n]]"
+        elif cmd in ("hardening", "postura"):
+            intent.reply = "Avaliando postura defensiva local..."
+            intent.actions.append(
+                Action("defense", "hardening_check", {}, description="avaliar postura defensiva")
+            )
+        elif cmd in ("simular", "sim"):
+            subparts = rest.split()
+            if len(subparts) == 2:
+                ag, vb = subparts[0].lower(), subparts[1].lower()
+                intent.reply = "Simulando politica para %s.%s..." % (ag, vb)
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "policy_sim",
+                        {"agent": ag, "verb": vb},
+                        description="simular politica %s.%s" % (ag, vb),
+                    )
+                )
+            else:
+                intent.reply = "Uso: simular <agente> <verbo>"
+        elif cmd in ("senha", "password"):
+            if rest:
+                intent.reply = "Avaliando forca/entropia da senha..."
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "password_audit",
+                        {"password": rest},
+                        description="avaliar forca de senha",
+                    )
+                )
+            else:
+                intent.reply = "Uso: senha <candidata>"
+        elif cmd == "hexdump" and rest:
+            hparts = rest.rsplit(None, 1)
+            if len(hparts) == 2 and hparts[1].isdigit():
+                fpath, nbytes = hparts[0], int(hparts[1])
+            else:
+                fpath, nbytes = rest, 256
+            intent.reply = "Gerando hexdump de %s..." % fpath
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "hexdump",
+                    {"path": fpath, "length": nbytes},
+                    description="hexdump %s (%d bytes)" % (fpath, nbytes),
+                )
+            )
+        elif cmd in ("cabecalho", "header", "elf", "pe") and rest:
+            intent.reply = "Inspecionando cabecalho forense de %s..." % rest
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "bin_header",
+                    {"path": rest},
+                    description="inspecionar cabecalho de %s" % rest,
+                )
+            )
+        elif cmd == "linux":
+            sub = rest.split()[0].lower() if rest else "info"
+            mapping = {
+                "info": ("distro_info", "Coletando informacoes da base Linux..."),
+                "distro": ("distro_info", "Coletando informacoes da base Linux..."),
+                "servicos": ("services_audit", "Auditando servicos TCP em escuta local..."),
+                "services": ("services_audit", "Auditando servicos TCP em escuta local..."),
+                "portas": ("services_audit", "Auditando servicos TCP em escuta local..."),
+                "kernel": ("kernel_hardening", "Verificando hardening do kernel Linux..."),
+                "forense": ("forensic_snapshot", "Gerando snapshot forense local..."),
+                "forensic": ("forensic_snapshot", "Gerando snapshot forense local..."),
+                "privacidade": ("privacy_check", "Verificando postura de privacidade..."),
+                "privacy": ("privacy_check", "Verificando postura de privacidade..."),
+                "recursos": ("resources", "Coletando disco, carga e uptime..."),
+                "resources": ("resources", "Coletando disco, carga e uptime..."),
+                "systemd": ("systemd_check", "Verificando unidades systemd..."),
+                "compat": ("env_compat", "Verificando compatibilidade Linux/POSIX..."),
+            }
+            if sub in mapping:
+                verb, msg = mapping[sub]
+                intent.reply = msg
+                intent.actions.append(
+                    Action("linux", verb, {}, description="linux %s" % sub)
+                )
+            else:
+                intent.reply = (
+                    "Uso: linux info | servicos | kernel | forense | "
+                    "privacidade | recursos | systemd | compat"
+                )
+        elif cmd == "eco":
+            intent.reply = rest
+        else:
+            intent.reply = "Nao entendi '%s'.\n%s" % (text, HELP_TEXT)
+        return intent

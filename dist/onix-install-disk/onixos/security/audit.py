@@ -1,0 +1,122 @@
+"""Trilha de auditoria encadeada por hash SHA-256 (tamper-evident).
+
+Cada evento registrado pelo Router inclui o hash do evento anterior,
+permitindo detectar alteracoes ou remocoes posteriores no log.
+"""
+
+import hashlib
+import json
+import os
+import threading
+import time
+
+GENESIS_HASH = "0" * 64
+
+
+def _compute_hash(entry: dict) -> str:
+    payload = json.dumps(
+        {
+            "seq": entry["seq"],
+            "ts": entry["ts"],
+            "agent": entry["agent"],
+            "verb": entry["verb"],
+            "status": entry["status"],
+            "detail": entry["detail"],
+            "prev_hash": entry["prev_hash"],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+class AuditLog:
+    def __init__(self, path: str = ".onix_audit.jsonl"):
+        self.path = os.path.abspath(path)
+        self._lock = threading.Lock()
+
+    def _last_state(self):
+        if not os.path.isfile(self.path):
+            return 0, GENESIS_HASH
+        last_line = ""
+        with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                stripped = line.strip()
+                if stripped:
+                    last_line = stripped
+        if not last_line:
+            return 0, GENESIS_HASH
+        data = json.loads(last_line)
+        return int(data.get("seq", 0)), str(data.get("hash", GENESIS_HASH))
+
+    def record(self, agent: str, verb: str, status: str, detail: str = "") -> dict:
+        with self._lock:
+            seq, prev_hash = self._last_state()
+            entry = {
+                "seq": seq + 1,
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "agent": str(agent),
+                "verb": str(verb),
+                "status": str(status),
+                "detail": str(detail)[:300],
+                "prev_hash": prev_hash,
+            }
+            entry["hash"] = _compute_hash(entry)
+            parent = os.path.dirname(self.path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, sort_keys=True) + "\n")
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            return entry
+
+    def verify_chain(self):
+        """Valida toda a cadeia de hashes. Retorna (integro, total, mensagem)."""
+        if not os.path.isfile(self.path):
+            return True, 0, "nenhum evento registrado ainda"
+        expected_prev = GENESIS_HASH
+        expected_seq = 1
+        total = 0
+        with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+            for lineno, raw in enumerate(fh, 1):
+                line = raw.strip()
+                if not line:
+                    continue
+                total += 1
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    return False, total, "JSON invalido na linha %d" % lineno
+                if entry.get("seq") != expected_seq:
+                    return False, total, "sequencia quebrada na linha %d (esperado %d)" % (
+                        lineno,
+                        expected_seq,
+                    )
+                if entry.get("prev_hash") != expected_prev:
+                    return False, total, "encadeamento quebrado na linha %d" % lineno
+                calc = _compute_hash(entry)
+                if entry.get("hash") != calc:
+                    return False, total, "hash adulterado na linha %d" % lineno
+                expected_prev = calc
+                expected_seq += 1
+        return True, total, "cadeia integra (%d evento(s))" % total
+
+    def tail(self, limit: int = 10) -> list:
+        if not os.path.isfile(self.path):
+            return []
+        entries = []
+        with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    entries.append({"seq": "?", "ts": "?", "status": "CORROMPIDO",
+                                    "agent": "?", "verb": "?", "detail": line[:80]})
+        return entries[-max(1, int(limit)):]

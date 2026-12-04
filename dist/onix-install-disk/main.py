@@ -1,0 +1,320 @@
+"""Onix OS - ponto de entrada.
+
+Uso:
+    python main.py                                  console interativo
+    python main.py --mode defesa                    console no modo defesa
+    python main.py --exec "sistema ; linux compat"  encadeamento seguro
+    python main.py --exec "@auditoria-completa"     template multi-acao
+    echo "sistema" | python main.py --exec -        leitura via pipe stdin
+    python main.py --exec "abrir notepad" --dry-run plano sem execucao
+    python main.py --selftest                       bateria de testes
+"""
+
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from onixos.agents import BaseAgent, build_agents  # noqa: E402
+from onixos.config import Config  # noqa: E402
+from onixos.core.event_bus import EventBus  # noqa: E402
+from onixos.core.intent import Action, Intent  # noqa: E402
+from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine  # noqa: E402
+from onixos.core.router import Router  # noqa: E402
+from onixos.core.stub_core import StubCore  # noqa: E402
+from onixos.core.supervisor import AgentSupervisor  # noqa: E402
+from onixos.core_loader import load_core  # noqa: E402
+from onixos.security.audit import AuditLog  # noqa: E402
+from onixos.security.permissions import PermissionPolicy  # noqa: E402
+from onixos.shell.console import Console, confirm_prompt  # noqa: E402
+
+
+def run_selftest() -> int:
+    tmpdir_root = tempfile.mkdtemp(prefix="onix_selftest_root_")
+    try:
+        config = Config(
+            audit_log_path=os.path.join(tmpdir_root, "audit.jsonl"),
+            fim_baseline_path=os.path.join(tmpdir_root, "fim.json"),
+        )
+        policy = PermissionPolicy()
+        audit_log = AuditLog(config.audit_log_path)
+        agents = build_agents(config, audit_log=audit_log, policy=policy)
+        dry = Router(agents, policy, dry_run=True, audit_log=audit_log)
+        real = Router(agents, policy, dry_run=False, audit_log=audit_log)
+        failures = []
+
+        def check(name, fn):
+            try:
+                ok = bool(fn())
+            except Exception as exc:
+                print("    excecao: %s: %s" % (type(exc).__name__, exc))
+                ok = False
+            print("[TEST] %s -> %s" % (name, "OK" if ok else "FALHOU"))
+            if not ok:
+                failures.append(name)
+
+        def t_interpret():
+            intent = StubCore().interpret("abrir notepad")
+            if len(intent.actions) != 1:
+                return False
+            a = intent.actions[0]
+            return (a.agent, a.verb, a.args) == ("apps", "open", {"app": "notepad"})
+
+        def t_dry_run():
+            out = dry.execute(StubCore().interpret("abrir notepad"))
+            return "[DRY-RUN] apps.open" in out
+
+        def t_dangerous():
+            intent = Intent("x", "", [Action("files", "delete", {"path": "qualquer"})])
+            return "[NEGADO]" in dry.execute(intent) and "[NEGADO]" in real.execute(intent)
+
+        def t_capability():
+            intent = Intent("x", "", [Action("system", "list", {"path": "."})])
+            return "[NEGADO]" in dry.execute(intent)
+
+        def t_confirm():
+            tmpdir = tempfile.mkdtemp(prefix="onix_selftest_")
+            try:
+                target = os.path.join(tmpdir, "nao_deve_existir.txt")
+                intent = Intent(
+                    "x",
+                    "",
+                    [
+                        Action(
+                            "files",
+                            "write",
+                            {"path": target, "content": "x"},
+                            description="escrever teste",
+                        )
+                    ],
+                )
+                out = real.execute(intent, confirm_fn=lambda a: False)
+                return "[CANCELADO]" in out and not os.path.exists(target)
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
+
+        def t_unknown_agent():
+            intent = Intent("x", "", [Action("fantasma", "list", {})])
+            return "[ERRO]" in real.execute(intent)
+
+        def t_fim_detect():
+            sandbox = os.path.join(tmpdir_root, "fim_box")
+            os.makedirs(sandbox, exist_ok=True)
+            sample = os.path.join(sandbox, "config.txt")
+            with open(sample, "w", encoding="utf-8") as fh:
+                fh.write("versao=1\n")
+            base_intent = Intent("x", "", [Action("defense", "fim_baseline", {"path": sandbox})])
+            r1 = real.execute(base_intent, confirm_fn=lambda a: True)
+            ver_intent = Intent("x", "", [Action("defense", "fim_verify", {"path": sandbox})])
+            r2 = real.execute(ver_intent)
+            with open(sample, "w", encoding="utf-8") as fh:
+                fh.write("versao=2-modificada\n")
+            r3 = real.execute(ver_intent)
+            return "FIM baseline criado" in r1 and "[OK]" in r2 and "[ALERTA]" in r3 and "[MOD]" in r3
+
+        def t_secret_scan():
+            sandbox = os.path.join(tmpdir_root, "sec_box")
+            os.makedirs(sandbox, exist_ok=True)
+            with open(os.path.join(sandbox, "env.py"), "w", encoding="utf-8") as fh:
+                fh.write('api_key = "supersecretvalue12345"\n')
+            out = real.execute(Intent("x", "", [Action("defense", "secret_scan", {"path": sandbox})]))
+            return "[ALERTA]" in out and "generic_secret" in out and "supersecretvalue12345" not in out
+
+        def t_audit_tamper():
+            log_path = os.path.join(tmpdir_root, "tamper.jsonl")
+            alog = AuditLog(log_path)
+            alog.record("system", "info", "ALLOW", "ok1")
+            alog.record("files", "list", "ALLOW", "ok2")
+            ok_before, count_before, _ = alog.verify_chain()
+            with open(log_path, "r", encoding="utf-8") as fh:
+                raw = fh.read()
+            with open(log_path, "w", encoding="utf-8") as fh:
+                fh.write(raw.replace("ok1", "adulterado", 1))
+            ok_after, _, msg_after = alog.verify_chain()
+            return ok_before and count_before == 2 and (not ok_after) and "adulterado" in msg_after
+
+        def t_hardening_and_sim():
+            h_out = real.execute(Intent("x", "", [Action("defense", "hardening_check", {})]))
+            s_out = real.execute(
+                Intent("x", "", [Action("defense", "policy_sim", {"agent": "files", "verb": "delete"})])
+            )
+            return "Postura defensiva local:" in h_out and "NEGADO" in s_out
+
+        def t_linux_agent():
+            d_out = real.execute(Intent("x", "", [Action("linux", "distro_info", {})]))
+            k_out = real.execute(Intent("x", "", [Action("linux", "kernel_hardening", {})]))
+            f_out = real.execute(Intent("x", "", [Action("linux", "forensic_snapshot", {})]))
+            p_out = real.execute(Intent("x", "", [Action("linux", "privacy_check", {})]))
+            r_out = real.execute(Intent("x", "", [Action("linux", "resources", {})]))
+            c_out = real.execute(Intent("x", "", [Action("linux", "env_compat", {})]))
+            return (
+                "Plataforma :" in d_out
+                and "kernel.randomize_va_space" in k_out
+                and '"audit_chain_ok"' in f_out
+                and "Postura de privacidade" in p_out
+                and "Recursos locais" in r_out
+                and "Compatibilidade do ambiente Linux/POSIX" in c_out
+            )
+
+        def t_prompt_engine():
+            pe = PromptEngine(mode="defesa")
+            stub = StubCore()
+            # Expansao de variaveis + encadeamento seguro + template multi-acao + historico
+            chained = pe.interpret(stub, "listar $PWD ; linux compat")
+            tpl = pe.interpret(stub, "@auditoria-completa")
+            pe.record("sistema")
+            replayed = pe.resolve_history("!!")
+            return (
+                len(chained.actions) == 2
+                and chained.actions[0].args["path"] == os.getcwd()
+                and len(tpl.actions) == 4
+                and replayed == "sistema"
+            )
+
+        def t_password_and_forensics():
+            pw_weak = real.execute(
+                Intent("x", "", [Action("defense", "password_audit", {"password": "123456"}, description="avaliar senha")])
+            )
+            pw_strong = real.execute(
+                Intent("x", "", [Action("defense", "password_audit", {"password": "X9!kL#2mP8@qR4zW"}, description="avaliar senha")])
+            )
+            elf_path = os.path.join(tmpdir_root, "sample.elf")
+            # Cabecalho ELF64 little-endian x86_64 minimo (24 bytes)
+            with open(elf_path, "wb") as fh:
+                fh.write(b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 8 + b"\x02\x00\x3e\x00" + b"\x00" * 4)
+            hx = real.execute(Intent("x", "", [Action("defense", "hexdump", {"path": elf_path, "length": 32})]))
+            bh = real.execute(Intent("x", "", [Action("defense", "bin_header", {"path": elf_path})]))
+            return (
+                "FRACA" in pw_weak
+                and "123456" not in pw_weak
+                and ("FORTE" in pw_strong)
+                and "7f 45 4c 46" in hx
+                and "ELF64" in bh
+                and "x86_64" in bh
+            )
+
+        def t_modern_os_and_bugfixes():
+            # 1. Bugfix: ';' dentro de aspas nao quebra o comando
+            pe = PromptEngine()
+            quoted = pe.interpret(StubCore(), 'eco "ola ; mundo"')
+            if quoted.reply != '"ola ; mundo"':
+                return False
+
+            # 2. Escrita atomica (sem sobra de arquivos temporarios)
+            at_dir = os.path.join(tmpdir_root, "atomic_box")
+            os.makedirs(at_dir, exist_ok=True)
+            at_file = os.path.join(at_dir, "dados.txt")
+            real.execute(
+                Intent("x", "", [Action("files", "write", {"path": at_file, "content": "atomico"})]),
+                confirm_fn=lambda a: True,
+            )
+            if os.listdir(at_dir) != ["dados.txt"]:
+                return False
+
+            # 3. Supervisor Circuit Breaker + EventBus
+            class FlakyAgent(BaseAgent):
+                name = "flaky"
+                capabilities = {"boom"}
+
+                def do_boom(self):
+                    raise RuntimeError("falha simulada")
+
+            bus = EventBus()
+            sup = AgentSupervisor(failure_threshold=2, recovery_seconds=60.0, event_bus=bus)
+            cb_router = Router([FlakyAgent()], policy, dry_run=False, event_bus=bus, supervisor=sup)
+            intent_boom = Intent("x", "", [Action("flaky", "boom", {})])
+            r1 = cb_router.execute(intent_boom)
+            r2 = cb_router.execute(intent_boom)
+            r3 = cb_router.execute(intent_boom)
+            sup.reset("flaky")
+            events = [e["topic"] for e in bus.recent(10)]
+            return (
+                "[ERRO]" in r1
+                and "[ERRO]" in r2
+                and "[ISOLADO]" in r3
+                and "supervisor.circuit_open" in events
+            )
+
+        check("interpretacao", t_interpret)
+        check("roteamento dry-run", t_dry_run)
+        check("verbo perigoso negado", t_dangerous)
+        check("capability nao declarada", t_capability)
+        check("confirmacao humana", t_confirm)
+        check("agente desconhecido", t_unknown_agent)
+        check("FIM integridade e deteccao", t_fim_detect)
+        check("scanner de segredos redigido", t_secret_scan)
+        check("auditoria encadeada anti-adulteracao", t_audit_tamper)
+        check("hardening e simulacao de politica", t_hardening_and_sim)
+        check("base linux hardening privacidade forense", t_linux_agent)
+        check("prompts avancados templates e encadeamento", t_prompt_engine)
+        check("auditoria de senha hexdump e cabecalho ELF", t_password_and_forensics)
+        check("eventbus circuit breaker escrita atomica e bugfixes", t_modern_os_and_bugfixes)
+
+        if failures:
+            print("SELFTEST FALHOU: %s" % ", ".join(failures))
+            return 1
+        print("SELFTEST OK")
+        return 0
+    finally:
+        shutil.rmtree(tmpdir_root, ignore_errors=True)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Onix OS - sistema orientado a IA")
+    parser.add_argument(
+        "--exec",
+        dest="exec_cmd",
+        metavar="COMANDO",
+        help="interpreta e executa um comando (ou '-' para ler de stdin) e sai",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=sorted(PROMPT_MODES),
+        default="padrao",
+        help="modo inicial de prompt (padrao, defesa, linux, conciso)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="mostra o plano sem executar (use com --exec)",
+    )
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="roda a bateria de testes",
+    )
+    args = parser.parse_args(argv)
+
+    if args.selftest:
+        return run_selftest()
+
+    config = Config()
+    core, origin = load_core(config)
+    policy = PermissionPolicy()
+    audit_log = AuditLog(config.audit_log_path)
+    agents = build_agents(config, audit_log=audit_log, policy=policy)
+    router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
+    prompt_engine = PromptEngine(mode=args.mode)
+
+    if args.exec_cmd is not None:
+        cmd_text = sys.stdin.read().strip() if args.exec_cmd == "-" else args.exec_cmd
+        try:
+            intent = prompt_engine.interpret(core, cmd_text)
+            if intent.reply and intent.actions:
+                print(intent.reply)
+            print(router.execute(intent, confirm_fn=confirm_prompt))
+        finally:
+            core.shutdown()
+        return 0
+
+    Console(config, core, origin, router, prompt_engine=prompt_engine).run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

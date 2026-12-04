@@ -1,0 +1,9 @@
+{
+  "blue_team": true,
+  "created_at_utc": "2026-12-04T12:10:24Z",
+  "creator_version": "1.0.0",
+  "files_copied": 50,
+  "host_os": "Windows 10",
+  "include_onix_core": false,
+  "profile": "dual-boot"
+}

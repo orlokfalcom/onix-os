@@ -1,0 +1,102 @@
+"""FilesAgent - list/read/write/mkdir."""
+
+import os
+import tempfile
+import time
+
+from onixos.agents.base_agent import BaseAgent
+
+MAX_LIST = 50
+
+
+def _resolve(path) -> str:
+    return os.path.abspath(os.path.expanduser(str(path or ".")))
+
+
+def _human_size(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return ("%d %s" % (size, unit)) if unit == "B" else ("%.1f %s" % (size, unit))
+        size /= 1024
+    return "%d B" % n
+
+
+class FilesAgent(BaseAgent):
+    name = "files"
+    description = "arquivos e pastas"
+    capabilities = {"list", "read", "write", "mkdir"}
+
+    def _max_chars(self) -> int:
+        return getattr(self.config, "max_read_chars", 4000) if self.config else 4000
+
+    def do_list(self, path=".") -> str:
+        target = _resolve(path)
+        if not os.path.isdir(target):
+            return "[ERRO] pasta nao encontrada: %s" % target
+        dirs, files = [], []
+        with os.scandir(target) as it:
+            for entry in it:
+                try:
+                    if entry.is_dir():
+                        dirs.append(entry.name)
+                    else:
+                        st = entry.stat()
+                        files.append((entry.name, st.st_size, st.st_mtime))
+                except OSError:
+                    files.append((entry.name, 0, 0))
+        dirs.sort(key=str.lower)
+        files.sort(key=lambda f: f[0].lower())
+
+        lines = ["Conteudo de %s:" % target]
+        for d in dirs[:MAX_LIST]:
+            lines.append("  [DIR]  %s" % d)
+        if len(dirs) > MAX_LIST:
+            lines.append("  ... (+%d pastas)" % (len(dirs) - MAX_LIST))
+        for fname, size, mtime in files[:MAX_LIST]:
+            date = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)) if mtime else "?"
+            lines.append("  %-40s %10s  %s" % (fname, _human_size(size), date))
+        if len(files) > MAX_LIST:
+            lines.append("  ... (+%d arquivos)" % (len(files) - MAX_LIST))
+        lines.append("%d pasta(s), %d arquivo(s)" % (len(dirs), len(files)))
+        return "\n".join(lines)
+
+    def do_read(self, path) -> str:
+        target = _resolve(path)
+        if not os.path.isfile(target):
+            return "[ERRO] arquivo nao encontrado: %s" % target
+        limit = self._max_chars()
+        with open(target, "r", encoding="utf-8", errors="replace") as fh:
+            data = fh.read(limit + 1)
+        if len(data) > limit:
+            data = data[:limit] + "\n... (truncado em %d caracteres)" % limit
+        return data
+
+    def do_write(self, path, content="") -> str:
+        target = _resolve(path)
+        parent = os.path.dirname(target) or "."
+        if not os.path.isdir(parent):
+            return "[ERRO] diretorio pai nao encontrado: %s" % parent
+        # Escrita atomica (temp + fsync + os.replace) para evitar corrupcao em falhas
+        fd, tmp_path = tempfile.mkstemp(prefix=".onix_tmp_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+        return "Arquivo gravado: %s (%d bytes)" % (target, os.path.getsize(target))
+
+    def do_mkdir(self, path) -> str:
+        target = _resolve(path)
+        os.makedirs(target, exist_ok=True)
+        return "Pasta pronta: %s" % target
