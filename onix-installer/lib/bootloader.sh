@@ -35,5 +35,22 @@ bootloader_install() {
         grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=ONIX --removable --no-nvram
         grub-mkconfig -o /boot/grub/grub.cfg
     "
-    log_ok "Bootloader GRUB EFI instalado com sucesso."
+    bootloader_verify "${bios_mode}"
+    log_ok "Bootloader GRUB EFI instalado e verificado com sucesso."
+}
+
+# Verificacao pos-instalacao antes de desmontar o disco
+bootloader_verify() {
+    local bios_mode="${1:-0}"
+    log_info "Verificando artefatos criticos de boot e sistema em ${MOUNT_ROOT}..."
+    [ -s "${MOUNT_ROOT}/etc/fstab" ] || die "Pos-verificacao falhou: /etc/fstab ausente ou vazio."
+    [ -s "${MOUNT_ROOT}/boot/grub/grub.cfg" ] || die "Pos-verificacao falhou: /boot/grub/grub.cfg ausente."
+    [ -f "${MOUNT_ROOT}${ONIX_TARGET_DIR}/main.py" ] || die "Pos-verificacao falhou: ${ONIX_TARGET_DIR}/main.py ausente."
+    [ -L "${MOUNT_ROOT}/etc/systemd/system/multi-user.target.wants/onix-os.service" ] \
+        || die "Pos-verificacao falhou: onix-os.service nao habilitado."
+    if [ "${bios_mode}" -eq 0 ]; then
+        [ -s "${MOUNT_ROOT}/boot/efi/EFI/BOOT/BOOTX64.EFI" ] \
+            || die "Pos-verificacao falhou: BOOTX64.EFI ausente em /boot/efi."
+    fi
+    log_ok "Pos-verificacao de boot e integridade aprovada."
 }

@@ -31,6 +31,7 @@ source "${SCRIPT_DIR}/lib/bootloader.sh"
 # Variaveis de CLI
 DISK=""
 DRY_RUN=0
+CHECK_ENV=0
 AUTO_YES=0
 NO_SWAP=0
 PRESERVE_ONIX=0
@@ -41,6 +42,7 @@ TIMEZONE="${TIMEZONE_DEFAULT}"
 HOSTNAME_VAL="${HOSTNAME_DEFAULT}"
 PASSWORD_ONIX=""
 ONIX_SRC=""
+INSTALL_START_TS=0
 
 usage() {
     cat <<EOF
@@ -50,6 +52,7 @@ Obrigatorio:
   --disk <dev>            Disco alvo (ex.: /dev/sdb, /dev/nvme0n1, /dev/loop0)
 
 Opcoes:
+  --check-env             Diagnostico somente leitura do ambiente live (ferramentas/UEFI/rede)
   --dry-run               Executa fases 0 e 1 (plano) sem tocar no disco
   --yes                   Modo automatizado/VM (dispensa confirmacao digitada)
   --no-swap               Nao cria particao SWAP
@@ -73,6 +76,10 @@ parse_args() {
                 [ $# -ge 2 ] || die "--disk exige um argumento."
                 DISK="$2"
                 shift 2
+                ;;
+            --check-env)
+                CHECK_ENV=1
+                shift
                 ;;
             --dry-run)
                 DRY_RUN=1
@@ -151,18 +158,39 @@ detect_onix_src() {
     fi
 }
 
+check_live_env() {
+    echo "=== Diagnostico do ambiente live (Onix Installer v${INSTALLER_VERSION}) ==="
+    echo "  Firmware  : $([ -d /sys/firmware/efi ] && echo 'UEFI' || echo 'BIOS/nao-UEFI')"
+    echo "  RAM       : $(sizing_detect_ram_mib) MiB"
+    local missing=0 cmd
+    for cmd in sfdisk partprobe mkfs.vfat mkfs.ext4 mkswap blkid debootstrap rsync mount umount chroot lsblk findmnt; do
+        if command -v "${cmd}" >/dev/null 2>&1; then
+            printf '  [OK]     %s\n' "${cmd}"
+        else
+            printf '  [FALTA]  %s\n' "${cmd}"
+            missing=$((missing + 1))
+        fi
+    done
+    if [ "${missing}" -eq 0 ]; then
+        log_ok "Todas as ferramentas obrigatorias estao presentes."
+    else
+        log_warn "${missing} ferramenta(s) ausente(s) neste ambiente."
+    fi
+}
+
 # Fase 0: validacao + travas + calculo de particoes
 phase_validate() {
     log_info "=== Fase 0: Validacao e travas de seguranca ==="
     detect_onix_src
     onix_layer_validate_src "${ONIX_SRC}"
-    safety_validate_all "${DISK}" "${DRY_RUN}"
+    safety_validate_all "${DISK}" "${DRY_RUN}" "${HOSTNAME_VAL}" "${TIMEZONE}"
 
     if [ "${DRY_RUN}" -eq 0 ]; then
         local cmd
         for cmd in sfdisk partprobe mkfs.vfat mkfs.ext4 mkswap blkid debootstrap rsync mount umount chroot; do
             require_cmd "${cmd}"
         done
+        safety_check_mirror "${DEBIAN_MIRROR}"
     fi
 
     local disk_mib ram_mib
@@ -238,30 +266,41 @@ phase_finish() {
     if [ -z "${PASSWORD_ONIX}" ]; then
         echo "  [AVISO]  Usuario '${ONIX_USER}' sem senha (login local). Defina com 'sudo passwd ${ONIX_USER}'."
     fi
+    local total_s=$(( $(date +%s) - INSTALL_START_TS ))
+    echo "  Duracao  : ${total_s}s"
     echo "  Log      : ${INSTALL_LOG}"
     echo "Proximo passo: remova a midia live e reinicie a maquina (UEFI)."
     echo "============================================================"
-    log_ok "Instalacao concluida."
+    log_ok "Instalacao concluida em ${total_s}s."
 }
 
 main() {
     parse_args "$@"
-    register_cleanup_trap
+    if [ "${CHECK_ENV}" -eq 1 ]; then
+        check_live_env
+        exit 0
+    fi
 
-    phase_validate
-    phase_plan
+    INSTALL_START_TS="$(date +%s)"
+    register_cleanup_trap
+    if [ "${DRY_RUN}" -eq 0 ]; then
+        acquire_lock
+    fi
+
+    run_phase "phase_validate" phase_validate
+    run_phase "phase_plan" phase_plan
 
     if [ "${DRY_RUN}" -eq 1 ]; then
         log_ok "[DRY-RUN] Simulacao concluida. Nenhum byte foi escrito em ${DISK}."
         exit 0
     fi
 
-    phase_partition
-    phase_mount
-    phase_base
-    phase_onix
-    phase_boot
-    phase_finish
+    run_phase "phase_partition" phase_partition
+    run_phase "phase_mount" phase_mount
+    run_phase "phase_base" phase_base
+    run_phase "phase_onix" phase_onix
+    run_phase "phase_boot" phase_boot
+    run_phase "phase_finish" phase_finish
 }
 
 main "$@"

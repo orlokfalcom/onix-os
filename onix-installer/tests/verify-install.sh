@@ -13,6 +13,8 @@ INSTALLER_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${INSTALLER_DIR}/install.conf"
 # shellcheck source=../lib/common.sh
 source "${INSTALLER_DIR}/lib/common.sh"
+# shellcheck source=../lib/safety.sh
+source "${INSTALLER_DIR}/lib/safety.sh"
 # shellcheck source=../lib/sizing.sh
 source "${INSTALLER_DIR}/lib/sizing.sh"
 
@@ -112,11 +114,59 @@ run_unit_tests() {
         fail "sfdisk script" "saida inesperada"
     fi
 
-    echo "=== 3. Travas de seguranca basicas ==="
+    echo "=== 3. Travas de seguranca, validadores e helpers ==="
     if "${INSTALLER_DIR}/onix-install.sh" --dry-run >/dev/null 2>&1; then
         fail "trava --disk obrigatorio" "aceitou execucao sem --disk"
     else
         pass "trava --disk obrigatorio"
+    fi
+
+    if (safety_validate_hostname "onix-os-01") 2>/dev/null; then
+        pass "validacao hostname valido (RFC 1123)"
+    else
+        fail "validacao hostname valido" "recusou onix-os-01"
+    fi
+
+    if (safety_validate_hostname "invalido_com espaço!") 2>/dev/null; then
+        fail "validacao hostname invalido" "aceitou hostname invalido"
+    else
+        pass "validacao hostname invalido recusado"
+    fi
+
+    if (safety_validate_timezone "America/Sao_Paulo") 2>/dev/null && ! (safety_validate_timezone "../etc/passwd") 2>/dev/null; then
+        pass "validacao timezone (aceita valido, recusa traversal)"
+    else
+        fail "validacao timezone" "comportamento inesperado"
+    fi
+
+    if [ "$(part_dev /dev/sda 1)" = "/dev/sda1" ] \
+        && [ "$(part_dev /dev/nvme0n1 3)" = "/dev/nvme0n1p3" ] \
+        && [ "$(part_dev /dev/loop0 4)" = "/dev/loop0p4" ]; then
+        pass "part_dev (SATA, NVMe, loop)"
+    else
+        fail "part_dev" "mapeamento incorreto"
+    fi
+
+    if "${INSTALLER_DIR}/onix-install.sh" --check-env >/dev/null 2>&1; then
+        pass "diagnostico --check-env"
+    else
+        fail "diagnostico --check-env" "retornou erro"
+    fi
+
+    local lock_test="/tmp/onix-unit-lock-$$"
+    rm -rf "${lock_test}"
+    acquire_lock "${lock_test}"
+    if (acquire_lock "${lock_test}") >/dev/null 2>&1; then
+        fail "lock atomico concorrencia" "permitiu segundo lock simultaneo"
+    else
+        pass "lock atomico concorrencia"
+    fi
+    release_lock
+
+    if retry_cmd 2 0 true >/dev/null 2>&1 && ! retry_cmd 2 0 false >/dev/null 2>&1; then
+        pass "retry_cmd (sucesso e falha apos tentativas)"
+    else
+        fail "retry_cmd" "comportamento inesperado"
     fi
 
     if [ "${FAILS}" -gt 0 ]; then
@@ -178,6 +228,12 @@ verify_loop_install() {
         pass "onix-firstboot.sh executavel"
     else
         fail "onix-firstboot.sh" "ausente ou sem permissao +x"
+    fi
+
+    if [ -f "${verify_mnt}/opt/onixos/.install.sha256" ]; then
+        pass "manifesto SHA-256 .install.sha256 presente"
+    else
+        fail ".install.sha256" "ausente"
     fi
 
     local root_uuid

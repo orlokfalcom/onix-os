@@ -49,6 +49,10 @@ partition_apply() {
             log_info "[DRY-RUN] sfdisk --wipe=always ${disk} <<"
             printf '%s\n' "${script_content}"
         else
+            if command -v wipefs >/dev/null 2>&1; then
+                _write_log "DISK_WRITE" "wipefs -a ${disk}"
+                wipefs -a "${disk}" >/dev/null 2>&1 || true
+            fi
             _write_log "DISK_WRITE" "sfdisk --wipe=always ${disk}"
             printf '%s\n' "${script_content}" | sfdisk --wipe=always "${disk}"
             partprobe "${disk}" || true

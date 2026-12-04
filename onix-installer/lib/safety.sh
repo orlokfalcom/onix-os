@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# Travas de seguranca obrigatorias (secao 8).
-# Toda gravacao em disco so pode ocorrer apos passar por TODAS as travas.
+# Travas de seguranca obrigatorias (secao 8) + validacoes estritas de entrada.
 
 set -euo pipefail
 
 safety_require_root() {
     if [ "${EUID:-$(id -u)}" -ne 0 ]; then
         die "Trava de seguranca: execute o instalador como root (EUID=0)."
+    fi
+}
+
+safety_validate_hostname() {
+    local name="${1:-}"
+    if [[ ! "${name}" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; then
+        die "Hostname invalido (RFC 1123): '${name}'. Use apenas letras, numeros e hifen."
+    fi
+}
+
+safety_validate_timezone() {
+    local tz="${1:-}"
+    if [[ ! "${tz}" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then
+        die "Timezone invalido: '${tz}' (ex.: America/Sao_Paulo, UTC)."
     fi
 }
 
@@ -18,9 +31,24 @@ safety_require_disk_arg() {
     if [ ! -b "${disk}" ]; then
         die "Trava de seguranca: '${disk}' nao e um dispositivo de bloco valido."
     fi
+    if command -v lsblk >/dev/null 2>&1; then
+        local dtype
+        dtype="$(lsblk -ndo TYPE "${disk}" 2>/dev/null | head -n 1 || true)"
+        if [ -n "${dtype}" ] && [ "${dtype}" != "disk" ] && [ "${dtype}" != "loop" ]; then
+            die "Trava de seguranca: '${disk}' e do tipo '${dtype}'. Informe o disco inteiro (disk/loop), nao uma particao."
+        fi
+    fi
+    local base_name
+    base_name="$(basename "$(readlink -f "${disk}" 2>/dev/null || printf '%s' "${disk}")")"
+    if [ -r "/sys/block/${base_name}/ro" ]; then
+        local ro
+        ro="$(cat "/sys/block/${base_name}/ro" 2>/dev/null || echo 0)"
+        if [ "${ro}" = "1" ]; then
+            die "Trava de seguranca: '${disk}' esta em modo somente leitura (ro=1)."
+        fi
+    fi
 }
 
-# Retorna o dispositivo de bloco pai de uma particao ou o proprio dispositivo
 _resolve_base_disk() {
     local dev="$1"
     local real
@@ -33,7 +61,6 @@ _resolve_base_disk() {
             return 0
         fi
     fi
-    # Fallback deterministico por nome
     printf '%s\n' "${real}" | sed -E 's/p?[0-9]+$//'
 }
 
@@ -68,7 +95,7 @@ safety_refuse_mounted_or_swap() {
         local mounted
         mounted="$(awk -v d="${target_real}" '$1 == d || index($1, d) == 1 {print $1 " -> " $2}' /proc/mounts || true)"
         if [ -n "${mounted}" ]; then
-            die "Trava de seguranca: particoes montadas em ${target_disk}:\n${mounted}"
+            die "Trava de seguranca: particoes montadas em ${target_disk}: ${mounted}"
         fi
     fi
 
@@ -78,6 +105,22 @@ safety_refuse_mounted_or_swap() {
         if [ -n "${swaps}" ]; then
             die "Trava de seguranca: swap ativo em ${target_disk}: ${swaps}"
         fi
+    fi
+}
+
+safety_check_mirror() {
+    local mirror_url="$1"
+    local release_url="${mirror_url%/}/dists/${DEBIAN_SUITE}/Release"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsI --connect-timeout 8 --max-time 15 "${release_url}" >/dev/null 2>&1 \
+            || die "Mirror Debian inacessivel (${release_url}). Verifique rede antes de particionar."
+        log_ok "Mirror Debian acessivel (${DEBIAN_SUITE})."
+    elif command -v wget >/dev/null 2>&1; then
+        wget --spider --quiet --timeout=10 "${release_url}" \
+            || die "Mirror Debian inacessivel (${release_url}). Verifique rede antes de particionar."
+        log_ok "Mirror Debian acessivel (${DEBIAN_SUITE})."
+    else
+        log_warn "curl/wget ausentes: pulando pre-check do mirror (${release_url})."
     fi
 }
 
@@ -137,7 +180,11 @@ safety_confirm_or_abort() {
 safety_validate_all() {
     local target_disk="${1:-}"
     local dry_run="${2:-0}"
+    local hostname_val="${3:-${HOSTNAME_DEFAULT}}"
+    local tz_val="${4:-${TIMEZONE_DEFAULT}}"
 
+    safety_validate_hostname "${hostname_val}"
+    safety_validate_timezone "${tz_val}"
     safety_require_disk_arg "${target_disk}"
     if [ "${dry_run}" -eq 0 ]; then
         safety_require_root

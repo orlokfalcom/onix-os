@@ -26,14 +26,23 @@ mkdir -p "${STATE_DIR}"
         echo "[INFO] /etc/machine-id ja presente."
     fi
 
-    # 2. Executa selftest do Onix OS
+    # 2. Verifica integridade SHA-256 da instalacao (se manifesto existir)
+    if [ -f "${ONIX_DIR}/.install.sha256" ] && command -v sha256sum >/dev/null 2>&1; then
+        if (cd "${ONIX_DIR}" && sha256sum -c --quiet .install.sha256); then
+            echo "[OK] integridade SHA-256 de ${ONIX_DIR} verificada."
+        else
+            echo "[ALERTA] divergencia nos checksums SHA-256 de ${ONIX_DIR}!"
+        fi
+    fi
+
+    # 3. Executa selftest do Onix OS
     if python3 "${ONIX_DIR}/main.py" --selftest; then
         echo "[OK] selftest aprovado."
     else
         echo "[AVISO] selftest retornou falha (verificar log)."
     fi
 
-    # 3. Detecta presenca do nucleo Onix real vs stub
+    # 4. Detecta presenca do nucleo Onix real vs stub
     if [ -f "${ONIX_DIR}/integrations/onix_core.py" ]; then
         echo "nucleo: onix (integrations/onix_core.py presente)"
     else

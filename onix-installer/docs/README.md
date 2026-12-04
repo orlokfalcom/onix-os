@@ -42,6 +42,7 @@ sudo apt-get update && sudo apt-get install -y debootstrap dosfstools rsync gdis
 | Flag | Obrigatória | Descrição |
 |---|---|---|
 | `--disk <dev>` | Sim | Disco alvo (`/dev/sdb`, `/dev/nvme0n1`, `/dev/loop0`). Nunca há padrão. |
+| `--check-env` | Não | Diagnóstico somente leitura do ambiente live (UEFI, RAM e ferramentas). |
 | `--dry-run` | Não | Executa fases 0 e 1 (validação + plano) sem escrever um byte no disco. |
 | `--yes` | Não | Modo automatizado/VM — dispensa digitar `MODEL SERIAL`. |
 | `--no-swap` | Não | Omite a partição SWAP. |

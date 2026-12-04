@@ -38,6 +38,24 @@ onix_layer_install() {
     "
     log_ok "Codigo Python validado com py_compile."
 
+    # Gera manifesto criptografico SHA-256 dos arquivos .py instalados
+    if command -v sha256sum >/dev/null 2>&1; then
+        log_info "Gerando checksums SHA-256 da instalacao (${ONIX_TARGET_DIR}/.install.sha256)..."
+        (
+            cd "${MOUNT_ROOT}${ONIX_TARGET_DIR}"
+            find . -type f -name '*.py' | sort | xargs sha256sum > "${MOUNT_ROOT}${ONIX_TARGET_DIR}/.install.sha256"
+        )
+        chmod 644 "${MOUNT_ROOT}${ONIX_TARGET_DIR}/.install.sha256"
+    fi
+
+    # Aplica hardening de kernel (sysctl) do proprio Onix OS se presente
+    if [ -f "${onix_src}/linux/sysctl-onix-hardening.conf" ]; then
+        mkdir -p "${MOUNT_ROOT}/etc/sysctl.d"
+        install -m 0644 "${onix_src}/linux/sysctl-onix-hardening.conf" \
+            "${MOUNT_ROOT}/etc/sysctl.d/99-onix-hardening.conf"
+        log_ok "Hardening de kernel aplicado em /etc/sysctl.d/99-onix-hardening.conf."
+    fi
+
     log_info "Criando usuario '${ONIX_USER}' (grupo sudo) e configurando ${ONIX_DATA_DIR}..."
     chroot "${MOUNT_ROOT}" /bin/bash -c "
         set -euo pipefail
@@ -59,7 +77,7 @@ onix_layer_install() {
         log_warn "Usuario '${ONIX_USER}' criado SEM senha (login local apenas). Defina uma senha com 'passwd' ou --password-onix."
     fi
 
-    # Servico principal do Onix OS no tty1 (contrato exato da secao 7.3)
+    # Servico principal do Onix OS no tty1 (contrato secao 7.3 + resiliencia/hardening systemd)
     log_info "Instalando servico systemd onix-os.service..."
     cat > "${MOUNT_ROOT}/etc/systemd/system/onix-os.service" <<'EOF'
 [Unit]
@@ -75,6 +93,14 @@ TTYPath=/dev/tty1
 StandardOutput=journal
 StandardError=journal
 ExecStart=/usr/bin/python3 /opt/onixos/main.py
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ReadWritePaths=/var/onix /home/onix
 
 [Install]
 WantedBy=multi-user.target
@@ -106,5 +132,21 @@ EOF
         systemctl enable onix-os.service
         systemctl enable onix-firstboot.service
     "
+
+    # Grava manifesto estruturado da instalacao em /var/onix/state/install-manifest.json
+    cat > "${MOUNT_ROOT}${ONIX_DATA_DIR}/state/install-manifest.json" <<EOF
+{
+  "installer_version": "${INSTALLER_VERSION}",
+  "installed_at_utc": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
+  "debian_suite": "${DEBIAN_SUITE}",
+  "debian_arch": "${DEBIAN_ARCH}",
+  "partition_tier": "${PLAN_TIER:-unknown}",
+  "onix_target_dir": "${ONIX_TARGET_DIR}",
+  "onix_data_dir": "${ONIX_DATA_DIR}"
+}
+EOF
+    chroot "${MOUNT_ROOT}" chown "${ONIX_USER}:${ONIX_USER}" "${ONIX_DATA_DIR}/state/install-manifest.json"
+    chmod 640 "${MOUNT_ROOT}${ONIX_DATA_DIR}/state/install-manifest.json"
+
     log_ok "Camada Onix instalada e servicos systemd habilitados."
 }

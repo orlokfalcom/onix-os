@@ -24,15 +24,15 @@ base_generate_fstab() {
 
     {
         echo "# /etc/fstab gerado automaticamente pelo instalador do Onix OS"
-        echo "UUID=${uuid_root}  /          ext4  errors=remount-ro  0  1"
-        echo "UUID=${uuid_efi}   /boot/efi  vfat  umask=0077         0  2"
+        echo "UUID=${uuid_root}  /          ext4  errors=remount-ro            0  1"
+        echo "UUID=${uuid_efi}   /boot/efi  vfat  umask=0077,nodev,nosuid,noexec  0  2"
         if [ -n "${PART_SWAP}" ]; then
             uuid_swap="$(blkid -s UUID -o value "${PART_SWAP}")"
-            echo "UUID=${uuid_swap}  none       swap  sw                 0  0"
+            echo "UUID=${uuid_swap}  none       swap  sw                           0  0"
         fi
         if [ -n "${PART_ONIX}" ]; then
             uuid_onix="$(blkid -s UUID -o value "${PART_ONIX}")"
-            echo "UUID=${uuid_onix}  ${ONIX_DATA_DIR}  ext4  defaults,noatime  0  2"
+            echo "UUID=${uuid_onix}  ${ONIX_DATA_DIR}  ext4  defaults,noatime,nodev,nosuid  0  2"
         fi
     } > "${fstab}"
 
@@ -84,14 +84,14 @@ EOF
     fi
 
     log_info "Instalando pacotes base no chroot (${#pkgs[@]} pacotes)..."
-    DEBIAN_FRONTEND=noninteractive chroot "${MOUNT_ROOT}" /bin/bash -c "
+    retry_cmd 3 4 chroot "${MOUNT_ROOT}" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -c "
         set -euo pipefail
         apt-get update
         apt-get install -y --no-install-recommends ${pkgs[*]}
         ln -sf /usr/share/zoneinfo/${tz_val} /etc/localtime
         printf '%s\n' '${tz_val}' > /etc/timezone
         sed -i 's/^# *${LOCALE_DEFAULT}/${LOCALE_DEFAULT}/' /etc/locale.gen || true
-        echo '${LOCALE_DEFAULT} UTF-8' >> /etc/locale.gen
+        grep -q '^${LOCALE_DEFAULT} ' /etc/locale.gen || echo '${LOCALE_DEFAULT} UTF-8' >> /etc/locale.gen
         locale-gen || true
         update-locale LANG=${LOCALE_DEFAULT} || true
         systemctl enable systemd-networkd.service || true
@@ -109,7 +109,7 @@ base_install() {
     local include_firmware="${3:-0}"
 
     log_info "Executando debootstrap (${DEBIAN_SUITE} / ${DEBIAN_ARCH}) em ${MOUNT_ROOT}..."
-    run_disk_cmd debootstrap --arch="${DEBIAN_ARCH}" --variant=minbase \
+    retry_cmd 3 5 run_disk_cmd debootstrap --arch="${DEBIAN_ARCH}" --variant=minbase \
         "${DEBIAN_SUITE}" "${MOUNT_ROOT}" "${DEBIAN_MIRROR}"
 
     base_mount_pseudo_fs
