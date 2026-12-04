@@ -59,6 +59,7 @@ sudo apt-get update && sudo apt-get install -y debootstrap dosfstools rsync gdis
 | `--password-onix <senha>` | Não | Define a senha do usuário `onix` (sem ela, exibe aviso explícito). |
 | `--onix-src <dir>` | Não | Caminho do projeto Onix OS (`main.py` + `onixos/`). |
 | `--firmware` | Não | Instala pacotes `firmware-linux` / `non-free` para hardware real. |
+| `--blue-team` | Não | Pré-instala defesa ativa Blue Team (`ufw`, `fail2ban`, `lynis`) com entrada bloqueada por padrão. |
 | `--log <arquivo>` | Não | Arquivo de log (padrão: `/var/log/onix-install.log`). |
 | `--encrypt` | Futura | Gancho reservado para criptografia LUKS (seção 12). |
 | `--bios` | Futura | Gancho reservado para boot BIOS/Legacy (`i386-pc`). |

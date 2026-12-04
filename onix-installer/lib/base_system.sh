@@ -47,6 +47,7 @@ base_configure_system() {
     local include_firmware="${3:-0}"
     local dual_boot="${4:-0}"
     local bios_mode="${5:-0}"
+    local blue_team="${6:-0}"
 
     log_info "Configurando hostname (${hostname_val}), timezone (${tz_val}) e rede DHCP..."
     printf '%s\n' "${hostname_val}" > "${MOUNT_ROOT}/etc/hostname"
@@ -89,6 +90,9 @@ EOF
     if [ "${dual_boot}" -eq 1 ]; then
         pkgs+=("${DUALBOOT_PACKAGES[@]}")
     fi
+    if [ "${blue_team}" -eq 1 ]; then
+        pkgs+=("${BLUETEAM_PACKAGES[@]}")
+    fi
     if [ "${bios_mode}" -eq 1 ]; then
         # Substitui grub-efi-amd64 por grub-pc em sistemas BIOS/Legacy
         local filtered=() p
@@ -113,6 +117,18 @@ EOF
         apt-get clean
     "
 
+    if [ "${blue_team}" -eq 1 ]; then
+        log_info "Ativando defesa Blue Team (UFW bloqueio padrao de entrada + Fail2Ban)..."
+        chroot "${MOUNT_ROOT}" /bin/bash -c "
+            set -euo pipefail
+            ufw default deny incoming || true
+            ufw default allow outgoing || true
+            systemctl enable ufw.service || true
+            systemctl enable fail2ban.service || true
+        "
+        log_ok "Pacotes Blue Team (ufw, fail2ban, lynis) instalados e configurados."
+    fi
+
     # Trunca /etc/machine-id para regeneracao limpa no primeiro boot (secao 7.4)
     : > "${MOUNT_ROOT}/etc/machine-id"
     log_ok "Sistema base Debian configurado."
@@ -124,6 +140,7 @@ base_install() {
     local include_firmware="${3:-0}"
     local dual_boot="${4:-0}"
     local bios_mode="${5:-0}"
+    local blue_team="${6:-0}"
 
     log_info "Executando debootstrap (${DEBIAN_SUITE} / ${DEBIAN_ARCH}) em ${MOUNT_ROOT}..."
     retry_cmd 3 5 run_disk_cmd debootstrap --arch="${DEBIAN_ARCH}" --variant=minbase \
@@ -131,5 +148,5 @@ base_install() {
 
     base_mount_pseudo_fs
     base_generate_fstab
-    base_configure_system "${hostname_val}" "${tz_val}" "${include_firmware}" "${dual_boot}" "${bios_mode}"
+    base_configure_system "${hostname_val}" "${tz_val}" "${include_firmware}" "${dual_boot}" "${bios_mode}" "${blue_team}"
 }

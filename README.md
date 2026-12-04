@@ -49,6 +49,9 @@ python main.py --selftest                        # bateria de testes (exit 0 = O
 | `auditoria log [n]` | Exibe os últimos `n` eventos da trilha de auditoria | `defense.audit_tail` |
 | `hardening` / `postura` | Avalia postura defensiva local e gera pontuação + recomendações | `defense.hardening_check` |
 | `simular <agente> <verbo>` | Simula decisão da política de permissões sem executar nada | `defense.policy_sim` |
+| `senha <candidata>` | Avalia força e entropia de senha (nunca exibe nem grava a senha) | `defense.password_audit` |
+| `hexdump <arquivo> [bytes]` | Visualizador hexadecimal somente leitura (até 1024 bytes) | `defense.hexdump` |
+| `cabecalho <arquivo>` | Inspeção forense de magic bytes / cabeçalhos (ELF, PE, PDF, ZIP, PNG, etc.) | `defense.bin_header` |
 
 ### Base Linux/Debian, hardening e forense (`LinuxAgent`)
 

@@ -45,6 +45,7 @@ AUTO_YES=0
 NO_SWAP=0
 PRESERVE_ONIX=0
 INCLUDE_FIRMWARE=0
+BLUE_TEAM=0
 ENCRYPT_ROOT=0
 BIOS_MODE=0
 TIMEZONE="${TIMEZONE_DEFAULT}"
@@ -82,6 +83,7 @@ Opcoes gerais:
   --password-onix <senha> Define senha do usuario '${ONIX_USER}'
   --onix-src <dir>        Diretorio do projeto Onix OS (main.py + onixos/)
   --firmware              Instala pacotes firmware-linux (hardware real)
+  --blue-team             Pre-instala defesa ativa (ufw, fail2ban, lynis)
   --bios                  Usa bootloader BIOS/Legacy (GRUB i386-pc)
   --log <arquivo>         Caminho do log (padrao: ${INSTALL_LOG})
   --encrypt               [Extensao futura] Criptografia LUKS
@@ -171,6 +173,10 @@ parse_args() {
                 ;;
             --firmware)
                 INCLUDE_FIRMWARE=1
+                shift
+                ;;
+            --blue-team)
+                BLUE_TEAM=1
                 shift
                 ;;
             --log)
@@ -309,7 +315,7 @@ phase_mount() {
 # Fase 4: sistema base Debian
 phase_base() {
     log_info "=== Fase 4: Sistema base Debian (${DEBIAN_SUITE}) ==="
-    base_install "${HOSTNAME_VAL}" "${TIMEZONE}" "${INCLUDE_FIRMWARE}" "${DUAL_BOOT}" "${BIOS_MODE}"
+    base_install "${HOSTNAME_VAL}" "${TIMEZONE}" "${INCLUDE_FIRMWARE}" "${DUAL_BOOT}" "${BIOS_MODE}" "${BLUE_TEAM}"
     if [ "${WINDOWS_RTC}" -eq 1 ]; then
         dualboot_configure_windows_rtc
     fi

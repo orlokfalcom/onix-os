@@ -24,6 +24,9 @@ HELP_TEXT = (
     "  auditoria [verificar | log [n]]\n"
     "  hardening | postura\n"
     "  simular <agente> <verbo>\n"
+    "  senha <candidata>\n"
+    "  hexdump <arquivo> [bytes]\n"
+    "  cabecalho <arquivo>\n"
     "Base Linux / hardening / forense:\n"
     "  linux info | servicos | kernel | forense | privacidade | recursos | systemd | compat\n"
     "Prompts avancados:\n"
@@ -179,6 +182,44 @@ class StubCore(AICore):
                 )
             else:
                 intent.reply = "Uso: simular <agente> <verbo>"
+        elif cmd in ("senha", "password"):
+            if rest:
+                intent.reply = "Avaliando forca/entropia da senha..."
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "password_audit",
+                        {"password": rest},
+                        description="avaliar forca de senha",
+                    )
+                )
+            else:
+                intent.reply = "Uso: senha <candidata>"
+        elif cmd == "hexdump" and rest:
+            hparts = rest.rsplit(None, 1)
+            if len(hparts) == 2 and hparts[1].isdigit():
+                fpath, nbytes = hparts[0], int(hparts[1])
+            else:
+                fpath, nbytes = rest, 256
+            intent.reply = "Gerando hexdump de %s..." % fpath
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "hexdump",
+                    {"path": fpath, "length": nbytes},
+                    description="hexdump %s (%d bytes)" % (fpath, nbytes),
+                )
+            )
+        elif cmd in ("cabecalho", "header", "elf", "pe") and rest:
+            intent.reply = "Inspecionando cabecalho forense de %s..." % rest
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "bin_header",
+                    {"path": rest},
+                    description="inspecionar cabecalho de %s" % rest,
+                )
+            )
         elif cmd == "linux":
             sub = rest.split()[0].lower() if rest else "info"
             mapping = {

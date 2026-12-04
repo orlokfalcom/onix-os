@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+import struct
 import sys
 import time
 import urllib.parse
@@ -88,6 +89,9 @@ class DefenseAgent(BaseAgent):
         "audit_tail",
         "hardening_check",
         "policy_sim",
+        "password_audit",
+        "hexdump",
+        "bin_header",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -400,3 +404,151 @@ class DefenseAgent(BaseAgent):
         if probe.requires_confirm:
             return "[SIMULACAO] CONFIRMACAO EXIGIDA (%s.%s) - %s" % (agent_name, verb_name, reason)
         return "[SIMULACAO] PERMITIDO (%s.%s) - %s" % (agent_name, verb_name, reason)
+
+    def do_password_audit(self, password="") -> str:
+        """Avaliador defensivo de forca/entropia de senha (nunca exibe a senha)."""
+        pw = str(password or "")
+        if not pw:
+            return "[ERRO] informe uma senha para avaliar (ex.: senha MinhaSenha!2026)"
+
+        length = len(pw)
+        has_lower = any("a" <= c <= "z" for c in pw)
+        has_upper = any("A" <= c <= "Z" for c in pw)
+        has_digit = any("0" <= c <= "9" for c in pw)
+        has_symbol = any(not c.isalnum() for c in pw)
+
+        pool = (
+            (26 if has_lower else 0)
+            + (26 if has_upper else 0)
+            + (10 if has_digit else 0)
+            + (32 if has_symbol else 0)
+        )
+        entropy_bits = length * math.log2(pool) if pool > 0 else 0.0
+
+        weak_words = ("123456", "password", "senha", "admin", "qwerty", "onix", "root", "letmein")
+        lower_pw = pw.lower()
+        has_weak = any(w in lower_pw for w in weak_words)
+
+        score = 0
+        if length >= 12:
+            score += 2
+        elif length >= 8:
+            score += 1
+        classes = sum((has_lower, has_upper, has_digit, has_symbol))
+        if classes >= 3:
+            score += 2
+        elif classes == 2:
+            score += 1
+        if entropy_bits >= 60:
+            score += 1
+        if has_weak:
+            score = max(0, score - 2)
+
+        if score >= 5:
+            rating = "MUITO FORTE"
+        elif score >= 4:
+            rating = "FORTE"
+        elif score >= 2:
+            rating = "MEDIA"
+        else:
+            rating = "FRACA"
+
+        advice = []
+        if length < 12:
+            advice.append("use pelo menos 12 caracteres")
+        if classes < 3:
+            advice.append("combine maiusculas, minusculas, numeros e simbolos")
+        if has_weak:
+            advice.append("evite palavras comuns ou sequencias previsiveis")
+
+        lines = [
+            "Auditoria defensiva de senha: %s (%.1f bits estimados)" % (rating, entropy_bits),
+            "  Comprimento : %d | Classes: %d/4 (a-z:%s A-Z:%s 0-9:%s simb:%s)"
+            % (
+                length,
+                classes,
+                "sim" if has_lower else "nao",
+                "sim" if has_upper else "nao",
+                "sim" if has_digit else "nao",
+                "sim" if has_symbol else "nao",
+            ),
+        ]
+        if advice:
+            lines.append("  Recomendacoes: %s" % "; ".join(advice))
+        else:
+            lines.append("  [OK] Atende boas praticas de complexidade e entropia.")
+        return "\n".join(lines)
+
+    def do_hexdump(self, path, offset=0, length=256) -> str:
+        """Visualizador hexadecimal somente leitura (limitado a 1024 bytes)."""
+        target = _resolve(path)
+        if not os.path.isfile(target):
+            return "[ERRO] arquivo nao encontrado: %s" % target
+        off = max(0, int(offset))
+        nbytes = min(max(16, int(length)), 1024)
+        with open(target, "rb") as fh:
+            fh.seek(off)
+            data = fh.read(nbytes)
+        if not data:
+            return "[INFO] nenhum byte lido em %s (offset=%d)" % (target, off)
+
+        lines = ["Hexdump de %s (offset=%d, %d bytes):" % (target, off, len(data))]
+        for i in range(0, len(data), 16):
+            chunk = data[i:i + 16]
+            hex_part = " ".join("%02x" % b for b in chunk)
+            ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+            lines.append("  %08x  %-47s  |%s|" % (off + i, hex_part, ascii_part))
+        return "\n".join(lines)
+
+    def do_bin_header(self, path) -> str:
+        """Inspecao forense somente leitura de cabecalho/magic bytes (ELF, PE, etc.)."""
+        target = _resolve(path)
+        if not os.path.isfile(target):
+            return "[ERRO] arquivo nao encontrado: %s" % target
+        size = os.path.getsize(target)
+        digest = _sha256_file(target)
+        with open(target, "rb") as fh:
+            head = fh.read(512)
+
+        fmt = "Desconhecido / binario generico"
+        details = []
+
+        if head.startswith(b"\x7fELF") and len(head) >= 20:
+            ei_class = {1: "ELF32", 2: "ELF64"}.get(head[4], "ELF?")
+            ei_data = {1: "little-endian", 2: "big-endian"}.get(head[5], "?")
+            fmt = "%s (%s)" % (ei_class, ei_data)
+            endian = "<" if head[5] == 1 else ">"
+            e_type, e_machine = struct.unpack(endian + "HH", head[16:20])
+            machines = {3: "x86", 62: "x86_64", 40: "ARM", 183: "AArch64", 243: "RISC-V"}
+            types = {1: "Relocatable", 2: "Executable", 3: "Shared/PIE", 4: "Core"}
+            details.append("Tipo ELF   : %s | Arquit.: %s" % (types.get(e_type, str(e_type)), machines.get(e_machine, str(e_machine))))
+        elif head.startswith(b"MZ") and len(head) >= 64:
+            fmt = "Windows PE/MZ"
+            pe_off = struct.unpack("<I", head[60:64])[0]
+            if pe_off + 24 <= len(head) and head[pe_off:pe_off + 4] == b"PE\x00\x00":
+                machine, sections = struct.unpack("<HH", head[pe_off + 4:pe_off + 8])
+                m_map = {0x014C: "x86 (i386)", 0x8664: "x86_64 (AMD64)", 0xAA64: "ARM64"}
+                details.append("Arquit. PE : %s | Secoes: %d" % (m_map.get(machine, hex(machine)), sections))
+        elif head.startswith(b"PK\x03\x04"):
+            fmt = "Arquivo ZIP / PYZ / JAR"
+        elif head.startswith(b"%PDF-"):
+            fmt = "Documento PDF"
+        elif head.startswith(b"\x89PNG\r\n\x1a\n"):
+            fmt = "Imagem PNG"
+        elif head.startswith(b"\x1f\x8b"):
+            fmt = "Arquivo GZIP"
+        elif head.startswith(b"SQLite format 3\x00"):
+            fmt = "Banco SQLite 3"
+        elif b"\x00" not in head:
+            fmt = "Texto / Script (sem bytes nulos no cabecalho)"
+
+        lines = [
+            "Inspecao forense de cabecalho: %s" % target,
+            "  Formato    : %s" % fmt,
+            "  Tamanho    : %d bytes" % size,
+            "  SHA-256    : %s" % digest,
+            "  Magic hex  : %s" % " ".join("%02x" % b for b in head[:16]),
+        ]
+        for d in details:
+            lines.append("  %s" % d)
+        return "\n".join(lines)

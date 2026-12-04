@@ -174,6 +174,28 @@ def run_selftest() -> int:
                 and replayed == "sistema"
             )
 
+        def t_password_and_forensics():
+            pw_weak = real.execute(
+                Intent("x", "", [Action("defense", "password_audit", {"password": "123456"}, description="avaliar senha")])
+            )
+            pw_strong = real.execute(
+                Intent("x", "", [Action("defense", "password_audit", {"password": "X9!kL#2mP8@qR4zW"}, description="avaliar senha")])
+            )
+            elf_path = os.path.join(tmpdir_root, "sample.elf")
+            # Cabecalho ELF64 little-endian x86_64 minimo (24 bytes)
+            with open(elf_path, "wb") as fh:
+                fh.write(b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 8 + b"\x02\x00\x3e\x00" + b"\x00" * 4)
+            hx = real.execute(Intent("x", "", [Action("defense", "hexdump", {"path": elf_path, "length": 32})]))
+            bh = real.execute(Intent("x", "", [Action("defense", "bin_header", {"path": elf_path})]))
+            return (
+                "FRACA" in pw_weak
+                and "123456" not in pw_weak
+                and ("FORTE" in pw_strong)
+                and "7f 45 4c 46" in hx
+                and "ELF64" in bh
+                and "x86_64" in bh
+            )
+
         check("interpretacao", t_interpret)
         check("roteamento dry-run", t_dry_run)
         check("verbo perigoso negado", t_dangerous)
@@ -186,6 +208,7 @@ def run_selftest() -> int:
         check("hardening e simulacao de politica", t_hardening_and_sim)
         check("base linux hardening privacidade forense", t_linux_agent)
         check("prompts avancados templates e encadeamento", t_prompt_engine)
+        check("auditoria de senha hexdump e cabecalho ELF", t_password_and_forensics)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
