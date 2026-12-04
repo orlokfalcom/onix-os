@@ -5,6 +5,7 @@ deve produzir.
 """
 
 from onixos.core.ai_core import AICore
+from onixos.core.help_system import HelpSystem
 from onixos.core.intent import Action, Intent
 
 HELP_TEXT = (
@@ -37,6 +38,9 @@ HELP_TEXT = (
 
 class StubCore(AICore):
     name = "stub"
+
+    def __init__(self):
+        self._help = HelpSystem()
 
     def interpret(self, user_input: str) -> Intent:
         text = (user_input or "").strip()
@@ -249,8 +253,21 @@ class StubCore(AICore):
                     "Uso: linux info | servicos | kernel | forense | "
                     "privacidade | recursos | systemd | compat"
                 )
+        elif cmd in ("ajuda", "help"):
+            intent.reply = self._help.search(rest)
+        elif cmd in ("guia", "guide"):
+            intent.reply = self._help.guide(rest)
+        elif cmd == "tour":
+            intent.reply = self._help.tour()
         elif cmd == "eco":
             intent.reply = rest
         else:
-            intent.reply = "Nao entendi '%s'.\n%s" % (text, HELP_TEXT)
+            sugg = self._help.suggest(text)
+            if sugg:
+                intent.reply = "Nao entendi '%s'. Voce quis dizer: %s?\nUse 'ajuda <tema>' ou '/help'." % (
+                    text,
+                    ", ".join(sugg),
+                )
+            else:
+                intent.reply = "Nao entendi '%s'.\n%s" % (text, HELP_TEXT)
         return intent

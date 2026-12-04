@@ -23,6 +23,7 @@ if ROOT not in sys.path:
 from onixos.agents import BaseAgent, build_agents  # noqa: E402
 from onixos.config import Config  # noqa: E402
 from onixos.core.event_bus import EventBus  # noqa: E402
+from onixos.core.help_system import HelpSystem  # noqa: E402
 from onixos.core.intent import Action, Intent  # noqa: E402
 from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine  # noqa: E402
 from onixos.core.router import Router  # noqa: E402
@@ -240,6 +241,21 @@ def run_selftest() -> int:
                 and "supervisor.circuit_open" in events
             )
 
+        def t_help_system():
+            hs = HelpSystem()
+            ov = hs.search("", active_mode="defesa")
+            card = hs.search("fim")
+            fuzzy = hs.search("hardenig")
+            guide = hs.guide("auditoria")
+            tour = hs.tour()
+            return (
+                "Central de Ajuda" in ov
+                and "Sintaxe" in card
+                and "hardening" in fuzzy
+                and "fim baseline" in guide
+                and "5 Camadas" in tour
+            )
+
         check("interpretacao", t_interpret)
         check("roteamento dry-run", t_dry_run)
         check("verbo perigoso negado", t_dangerous)
@@ -254,6 +270,7 @@ def run_selftest() -> int:
         check("prompts avancados templates e encadeamento", t_prompt_engine)
         check("auditoria de senha hexdump e cabecalho ELF", t_password_and_forensics)
         check("eventbus circuit breaker escrita atomica e bugfixes", t_modern_os_and_bugfixes)
+        check("sistema de ajuda busca fuzzy guias e tour", t_help_system)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

@@ -98,6 +98,8 @@ class OnixCore(AICore):
         # 1. Comandos diretos ja reconhecidos pelo parser deterministico
         if norm.startswith("eco "):
             return Intent(raw_input=raw_input, reply=raw_input.split(None, 1)[1].strip())
+        if norm in ("ajuda", "help", "guia", "guide", "tour") or norm.startswith(("ajuda ", "help ", "guia ", "guide ")):
+            return self._fallback_parser.interpret(raw_input)
         stub_intent = self._fallback_parser.interpret(raw_input)
         if stub_intent.actions:
             stub_intent.reply = "[ONIX] %s" % stub_intent.reply
