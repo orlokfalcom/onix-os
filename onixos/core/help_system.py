@@ -197,6 +197,15 @@ HELP_ENTRIES = [
         "examples": ["/mode defesa", "/mode linux"],
         "tags": ["perfil", "prompt", "modo"],
     },
+    {
+        "cmd": "/theme",
+        "category": "console",
+        "safety": "interno",
+        "summary": "Alterna a paleta visual do terminal (cyber, obsidian, emerald, amber, mono) ou abra Desktop HUD com --gui.",
+        "syntax": "/theme [cyber|obsidian|emerald|amber|mono]",
+        "examples": ["/theme cyber", "/theme emerald", "python main.py --gui"],
+        "tags": ["visual", "tema", "cor", "ansi", "gui", "desktop", "hud"],
+    },
 ]
 
 HELP_GUIDES = {

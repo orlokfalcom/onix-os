@@ -33,6 +33,8 @@ from onixos.core_loader import load_core  # noqa: E402
 from onixos.security.audit import AuditLog  # noqa: E402
 from onixos.security.permissions import PermissionPolicy  # noqa: E402
 from onixos.shell.console import Console, confirm_prompt  # noqa: E402
+from onixos.shell.gui import OnixDesktop  # noqa: E402
+from onixos.shell.theme import THEMES, ThemeEngine  # noqa: E402
 
 
 def run_selftest() -> int:
@@ -305,8 +307,24 @@ def run_selftest() -> int:
         check("prompts avancados templates e encadeamento", t_prompt_engine)
         check("auditoria de senha hexdump e cabecalho ELF", t_password_and_forensics)
         check("eventbus circuit breaker escrita atomica e bugfixes", t_modern_os_and_bugfixes)
+        def t_visual_theme():
+            th = ThemeEngine("cyber", force_color=True)
+            b = th.render_banner("Onix OS", "0.1.0", "stub", "stub", "defesa", 6, True)
+            c = th.colorize_output("[OK] tudo certo\n[ERRO] falha")
+            r = th.set_theme("emerald")
+            th_mono = ThemeEngine("mono", force_color=True)
+            return (
+                "\033[" in b
+                and "Onix OS" in b
+                and "\033[92m" in c
+                and "\033[91m" in c
+                and "emerald" in r
+                and "\033[" not in th_mono.colorize_output("[OK] limpo")
+            )
+
         check("sistema de ajuda busca fuzzy guias e tour", t_help_system)
         check("contra-espionagem shield canarios e travas", t_shield_and_security_fixes)
+        check("sistema visual temas ANSI e colorizacao semantica", t_visual_theme)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -330,6 +348,17 @@ def main(argv=None) -> int:
         choices=sorted(PROMPT_MODES),
         default="padrao",
         help="modo inicial de prompt (padrao, defesa, linux, conciso)",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=sorted(THEMES),
+        default="cyber",
+        help="tema visual do console (cyber, obsidian, emerald, amber, mono)",
+    )
+    parser.add_argument(
+        "--gui",
+        action="store_true",
+        help="abre o ambiente visual Desktop HUD (tkinter)",
     )
     parser.add_argument(
         "--dry-run",
@@ -365,7 +394,17 @@ def main(argv=None) -> int:
             core.shutdown()
         return 0
 
-    Console(config, core, origin, router, prompt_engine=prompt_engine).run()
+    if args.gui:
+        return OnixDesktop(config, core, origin, router, prompt_engine=prompt_engine).run()
+
+    Console(
+        config,
+        core,
+        origin,
+        router,
+        prompt_engine=prompt_engine,
+        theme=ThemeEngine(args.theme),
+    ).run()
     return 0
 
 

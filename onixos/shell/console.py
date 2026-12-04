@@ -6,6 +6,7 @@ import sys
 
 from onixos.core.help_system import HelpSystem
 from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine
+from onixos.shell.theme import THEMES, ThemeEngine
 
 YES = {"s", "sim", "y", "yes"}
 
@@ -42,6 +43,7 @@ COMPLETION_WORDS = [
     "/events",
     "/reset",
     "/mode",
+    "/theme",
     "/templates",
     "/run",
     "/history",
@@ -92,13 +94,14 @@ def confirm_prompt(action) -> bool:
 
 
 class Console:
-    def __init__(self, config, core, origin, router, prompt_engine=None):
+    def __init__(self, config, core, origin, router, prompt_engine=None, theme=None):
         self.config = config
         self.core = core
         self.origin = origin
         self.router = router
         self.prompt_engine = prompt_engine or PromptEngine()
         self.help_system = HelpSystem()
+        self.theme = theme or ThemeEngine()
         self._running = True
         self._readline = None
         self._history_file = os.path.join(os.path.expanduser("~"), ".onix_history")
@@ -162,24 +165,20 @@ class Console:
             pass
 
     def _prompt_label(self) -> str:
-        if self.prompt_engine.mode == "padrao":
-            return "onix> "
-        return "onix[%s]> " % self.prompt_engine.mode
+        return self.theme.prompt(self.prompt_engine.mode)
 
     def banner(self) -> str:
-        return (
-            "==============================================\n"
-            " %s v%s\n"
-            " nucleo ativo: %s (%s) | modo: %s\n"
-            " digite /help para ajuda ou /templates\n"
-            "=============================================="
-            % (
-                self.config.system_name,
-                self.config.version,
-                self.core.name,
-                self.origin,
-                self.prompt_engine.mode,
-            )
+        audit_ok = True
+        if self.router.audit_log is not None:
+            audit_ok, _, _ = self.router.audit_log.verify_chain()
+        return self.theme.render_banner(
+            self.config.system_name,
+            self.config.version,
+            self.core.name,
+            self.origin,
+            self.prompt_engine.mode,
+            len(self.router.agents),
+            audit_ok,
         )
 
     def handle_internal(self, line: str) -> bool:
@@ -233,6 +232,13 @@ class Console:
                     print("  %-8s %s" % (m, desc))
             else:
                 print(self.prompt_engine.set_mode(parts[1]))
+        elif cmd == "/theme":
+            if len(parts) < 2:
+                print("Tema atual: %s (ANSI: %s)" % (self.theme.name, "ativo" if self.theme.enabled else "off"))
+                for tname, meta in sorted(THEMES.items()):
+                    print("  %-10s %s" % (tname, meta["desc"]))
+            else:
+                print(self.theme.set_theme(parts[1]))
         elif cmd == "/templates":
             print(self.prompt_engine.list_templates())
         elif cmd == "/run":
@@ -261,10 +267,10 @@ class Console:
         self.prompt_engine.record(resolved)
         intent = self.prompt_engine.interpret(self.core, resolved)
         if intent.reply and intent.actions:
-            print(intent.reply)
+            print(self.theme.colorize_output(intent.reply))
         result = self.router.execute(intent, confirm_fn=confirm_prompt)
         if result:
-            print(result)
+            print(self.theme.colorize_output(result))
 
     def run(self) -> None:
         self._setup_posix_and_readline()
