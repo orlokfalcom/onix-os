@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Instalacao do sistema base Debian minimo (debootstrap + pacotes + fstab + rede).
+
+set -euo pipefail
+
+base_mount_pseudo_fs() {
+    local root="${MOUNT_ROOT}"
+    for fs in dev dev/pts proc sys run; do
+        mkdir -p "${root}/${fs}"
+    done
+    mount --bind /dev "${root}/dev"
+    mount --bind /dev/pts "${root}/dev/pts"
+    mount -t proc proc "${root}/proc"
+    mount -t sysfs sysfs "${root}/sys"
+    mount --bind /run "${root}/run"
+}
+
+base_generate_fstab() {
+    local fstab="${MOUNT_ROOT}/etc/fstab"
+    local uuid_root uuid_efi uuid_swap uuid_onix
+
+    uuid_root="$(blkid -s UUID -o value "${PART_ROOT}")"
+    uuid_efi="$(blkid -s UUID -o value "${PART_EFI}")"
+
+    {
+        echo "# /etc/fstab gerado automaticamente pelo instalador do Onix OS"
+        echo "UUID=${uuid_root}  /          ext4  errors=remount-ro  0  1"
+        echo "UUID=${uuid_efi}   /boot/efi  vfat  umask=0077         0  2"
+        if [ -n "${PART_SWAP}" ]; then
+            uuid_swap="$(blkid -s UUID -o value "${PART_SWAP}")"
+            echo "UUID=${uuid_swap}  none       swap  sw                 0  0"
+        fi
+        if [ -n "${PART_ONIX}" ]; then
+            uuid_onix="$(blkid -s UUID -o value "${PART_ONIX}")"
+            echo "UUID=${uuid_onix}  ${ONIX_DATA_DIR}  ext4  defaults,noatime  0  2"
+        fi
+    } > "${fstab}"
+
+    log_ok "Arquivo /etc/fstab gerado com UUIDs reais."
+}
+
+base_configure_system() {
+    local hostname_val="$1"
+    local tz_val="$2"
+    local include_firmware="${3:-0}"
+
+    log_info "Configurando hostname (${hostname_val}), timezone (${tz_val}) e rede DHCP..."
+    printf '%s\n' "${hostname_val}" > "${MOUNT_ROOT}/etc/hostname"
+    cat > "${MOUNT_ROOT}/etc/hosts" <<EOF
+127.0.0.1   localhost
+127.0.1.1   ${hostname_val}
+::1         localhost ip6-localhost ip6-loopback
+EOF
+
+    # Fontes APT deterministicas
+    local components="main"
+    if [ "${include_firmware}" -eq 1 ]; then
+        components="main contrib non-free non-free-firmware"
+    fi
+    cat > "${MOUNT_ROOT}/etc/apt/sources.list" <<EOF
+deb ${DEBIAN_MIRROR} ${DEBIAN_SUITE} ${components}
+deb ${DEBIAN_MIRROR} ${DEBIAN_SUITE}-updates ${components}
+deb http://security.debian.org/debian-security ${DEBIAN_SUITE}-security ${components}
+EOF
+
+    # Rede basica via systemd-networkd (DHCP em interfaces Ethernet)
+    mkdir -p "${MOUNT_ROOT}/etc/systemd/network"
+    cat > "${MOUNT_ROOT}/etc/systemd/network/20-wired.network" <<'EOF'
+[Match]
+Name=en* eth*
+
+[Network]
+DHCP=yes
+EOF
+
+    # Copia resolv.conf temporario para apt no chroot
+    if [ -r /etc/resolv.conf ]; then
+        cp -L /etc/resolv.conf "${MOUNT_ROOT}/etc/resolv.conf" || true
+    fi
+
+    local pkgs=("${BASE_PACKAGES[@]}")
+    if [ "${include_firmware}" -eq 1 ]; then
+        pkgs+=("${FIRMWARE_PACKAGES[@]}")
+    fi
+
+    log_info "Instalando pacotes base no chroot (${#pkgs[@]} pacotes)..."
+    DEBIAN_FRONTEND=noninteractive chroot "${MOUNT_ROOT}" /bin/bash -c "
+        set -euo pipefail
+        apt-get update
+        apt-get install -y --no-install-recommends ${pkgs[*]}
+        ln -sf /usr/share/zoneinfo/${tz_val} /etc/localtime
+        printf '%s\n' '${tz_val}' > /etc/timezone
+        sed -i 's/^# *${LOCALE_DEFAULT}/${LOCALE_DEFAULT}/' /etc/locale.gen || true
+        echo '${LOCALE_DEFAULT} UTF-8' >> /etc/locale.gen
+        locale-gen || true
+        update-locale LANG=${LOCALE_DEFAULT} || true
+        systemctl enable systemd-networkd.service || true
+        apt-get clean
+    "
+
+    # Trunca /etc/machine-id para regeneracao limpa no primeiro boot (secao 7.4)
+    : > "${MOUNT_ROOT}/etc/machine-id"
+    log_ok "Sistema base Debian configurado."
+}
+
+base_install() {
+    local hostname_val="$1"
+    local tz_val="$2"
+    local include_firmware="${3:-0}"
+
+    log_info "Executando debootstrap (${DEBIAN_SUITE} / ${DEBIAN_ARCH}) em ${MOUNT_ROOT}..."
+    run_disk_cmd debootstrap --arch="${DEBIAN_ARCH}" --variant=minbase \
+        "${DEBIAN_SUITE}" "${MOUNT_ROOT}" "${DEBIAN_MIRROR}"
+
+    base_mount_pseudo_fs
+    base_generate_fstab
+    base_configure_system "${hostname_val}" "${tz_val}" "${include_firmware}"
+}
