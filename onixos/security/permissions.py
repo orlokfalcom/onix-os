@@ -16,12 +16,14 @@ class PermissionPolicy:
         self.confirm_verbs = set(
             confirm_verbs
             if confirm_verbs is not None
-            else {"write", "mkdir", "fim_baseline"}
+            else {"write", "mkdir", "fim_baseline", "canary_deploy"}
         )
 
     def check(self, agent, action):
         """Retorna (permitido, motivo)."""
-        verb = action.verb
+        verb = str(action.verb or "").strip().lower()
+        if not verb:
+            return False, "verbo vazio nao permitido"
         if verb in self.denied_verbs:
             return False, "verbo '%s' proibido pela politica" % verb
         if verb not in getattr(agent, "capabilities", set()):

@@ -167,9 +167,20 @@ class PromptEngine:
             segments.append(tail)
         return segments or [text]
 
+    def sanitize_input(self, text: str) -> str:
+        """Remove caracteres de controle perigosos e overrides bidi (Trojan Source)."""
+        blocked = {
+            "\x00", "\x1b",
+            "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+            "\u2066", "\u2067", "\u2068", "\u2069",
+            "\u200b", "\u200c", "\u200d", "\ufeff",
+        }
+        return "".join(ch for ch in (text or "") if ch not in blocked)
+
     def interpret(self, core, raw_line: str) -> Intent:
-        """Executa expansao de variaveis, templates (@nome) e encadeamento (a ; b)."""
-        expanded = self.expand_vars((raw_line or "").strip())
+        """Executa sanitizacao, expansao de variaveis, templates (@nome) e encadeamento."""
+        cleaned = self.sanitize_input(raw_line)
+        expanded = self.expand_vars(cleaned.strip())
         if not expanded:
             return Intent(raw_input=raw_line or "", reply="")
 

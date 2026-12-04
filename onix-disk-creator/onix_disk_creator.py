@@ -331,6 +331,8 @@ def verify_install_disk(target_dir: str):
             line = line.strip()
             if not line:
                 continue
+            if "  " not in line:
+                return False, total, "linha malformada em SHA256SUMS.txt"
             expected, rel = line.split("  ", 1)
             full = os.path.join(out, rel.replace("/", os.sep))
             if not os.path.isfile(full):
