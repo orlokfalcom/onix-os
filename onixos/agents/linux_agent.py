@@ -17,6 +17,7 @@ Verbos fechados:
 import json
 import os
 import platform
+import shutil
 import socket
 import stat
 import subprocess
@@ -90,12 +91,12 @@ def _parse_proc_net_tcp(path: str, is_v6: bool = False) -> list:
 def _windows_listeners() -> list:
     listeners = []
     try:
-        out = subprocess.check_output(
+        raw = subprocess.check_output(
             ["netstat", "-ano", "-p", "TCP"],
             stderr=subprocess.DEVNULL,
-            text=True,
             timeout=5,
         )
+        out = raw.decode("utf-8", errors="replace")
     except Exception:
         return listeners
     for line in out.splitlines():
@@ -126,6 +127,9 @@ class LinuxAgent(BaseAgent):
         "kernel_hardening",
         "forensic_snapshot",
         "privacy_check",
+        "resources",
+        "systemd_check",
+        "env_compat",
     }
 
     def __init__(self, config=None, audit_log=None):
@@ -285,3 +289,83 @@ class LinuxAgent(BaseAgent):
             "audit_status": audit_msg,
         }
         return json.dumps(snapshot, indent=2, sort_keys=True)
+
+    def do_resources(self) -> str:
+        lines = ["Recursos locais (disco, carga e uptime):"]
+        try:
+            usage = shutil.disk_usage(os.getcwd())
+            total_gb = usage.total / (1024 ** 3)
+            free_gb = usage.free / (1024 ** 3)
+            used_pct = int((usage.used / usage.total) * 100) if usage.total else 0
+            lines.append(
+                "  Disco (%s): %.2f GB livres de %.2f GB (%d%% em uso)"
+                % (os.getcwd(), free_gb, total_gb, used_pct)
+            )
+        except OSError as exc:
+            lines.append("  Disco: indisponivel (%s)" % type(exc).__name__)
+
+        if os.path.isfile("/proc/loadavg"):
+            try:
+                with open("/proc/loadavg", "r", encoding="ascii", errors="replace") as fh:
+                    parts = fh.read().split()[:3]
+                lines.append("  Load avg (1m/5m/15m): %s" % " / ".join(parts))
+            except OSError:
+                pass
+        else:
+            lines.append("  CPUs disponiveis: %s" % (os.cpu_count() or "?"))
+
+        if os.path.isfile("/proc/uptime"):
+            try:
+                with open("/proc/uptime", "r", encoding="ascii", errors="replace") as fh:
+                    secs = int(float(fh.read().split()[0]))
+                hours, rem = divmod(secs, 3600)
+                mins, _ = divmod(rem, 60)
+                lines.append("  Uptime: %dh %dm" % (hours, mins))
+            except OSError:
+                pass
+        return "\n".join(lines)
+
+    def do_systemd_check(self) -> str:
+        if not sys.platform.startswith("linux"):
+            return "[INFO] systemd disponivel apenas em sistemas Linux (atual: %s)." % platform.system()
+        if shutil.which("systemctl") is None:
+            return "[INFO] systemctl nao encontrado neste ambiente Linux (container ou init alternativo)."
+        try:
+            raw = subprocess.check_output(
+                ["systemctl", "--failed", "--no-legend", "--no-pager"],
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            out = raw.decode("utf-8", errors="replace").strip()
+        except Exception as exc:
+            return "[AVISO] nao foi possivel consultar systemd (%s)" % type(exc).__name__
+        if not out:
+            return "[OK] systemd: nenhuma unidade com falha."
+        lines = ["[AVISO] Unidades systemd com falha:"]
+        for ln in out.splitlines()[:20]:
+            lines.append("  %s" % ln)
+        return "\n".join(lines)
+
+    def do_env_compat(self) -> str:
+        has_readline = False
+        try:
+            import readline  # noqa: F401
+            has_readline = True
+        except Exception:
+            has_readline = False
+
+        in_container = os.path.isfile("/.dockerenv") or os.path.isfile("/run/.containerenv")
+        items = [
+            ("SO", "%s %s" % (platform.system(), platform.release())),
+            ("POSIX", "sim" if os.name == "posix" else "nao (Windows)"),
+            ("TTY interativo", "sim" if sys.stdout.isatty() else "nao (pipe/nao-interativo)"),
+            ("readline (tab/historico)", "disponivel" if has_readline else "indisponivel (fallback ativo)"),
+            ("WSL2", "sim" if _is_wsl() else "nao"),
+            ("Container", "sim" if in_container else "nao"),
+            ("systemctl", "disponivel" if shutil.which("systemctl") else "nao encontrado"),
+            ("ufw", "disponivel" if shutil.which("ufw") else "nao encontrado"),
+        ]
+        lines = ["Compatibilidade do ambiente Linux/POSIX:"]
+        for k, v in items:
+            lines.append("  %-26s: %s" % (k, v))
+        return "\n".join(lines)

@@ -96,6 +96,8 @@ class OnixCore(AICore):
             return None
 
         # 1. Comandos diretos ja reconhecidos pelo parser deterministico
+        if norm.startswith("eco "):
+            return Intent(raw_input=raw_input, reply=raw_input.split(None, 1)[1].strip())
         stub_intent = self._fallback_parser.interpret(raw_input)
         if stub_intent.actions:
             stub_intent.reply = "[ONIX] %s" % stub_intent.reply
@@ -194,6 +196,18 @@ class OnixCore(AICore):
                 raw_input=raw_input,
                 reply="[ONIX] Avaliando postura de privacidade e menor privilegio...",
                 actions=[Action("linux", "privacy_check", {}, description="verificacao de privacidade")],
+            )
+        if any(k in norm for k in ("uso de disco", "load average", "uptime", "recursos linux")):
+            return Intent(
+                raw_input=raw_input,
+                reply="[ONIX] Consultando disco, carga e uptime...",
+                actions=[Action("linux", "resources", {}, description="recursos do sistema")],
+            )
+        if any(k in norm for k in ("compatibilidade linux", "ambiente posix", "verificar compatibilidade")):
+            return Intent(
+                raw_input=raw_input,
+                reply="[ONIX] Verificando compatibilidade do ambiente Linux/POSIX...",
+                actions=[Action("linux", "env_compat", {}, description="compatibilidade Linux/POSIX")],
             )
 
         return None

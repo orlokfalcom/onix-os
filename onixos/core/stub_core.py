@@ -25,7 +25,10 @@ HELP_TEXT = (
     "  hardening | postura\n"
     "  simular <agente> <verbo>\n"
     "Base Linux / hardening / forense:\n"
-    "  linux info | servicos | kernel | forense | privacidade"
+    "  linux info | servicos | kernel | forense | privacidade | recursos | systemd | compat\n"
+    "Prompts avancados:\n"
+    "  @<template> [arg]  (ex: @auditoria-completa, @triagem-pasta .)\n"
+    "  cmd1 ; cmd2        (encadeamento seguro) | variaveis $PWD $HOME $USER"
 )
 
 
@@ -189,6 +192,10 @@ class StubCore(AICore):
                 "forensic": ("forensic_snapshot", "Gerando snapshot forense local..."),
                 "privacidade": ("privacy_check", "Verificando postura de privacidade..."),
                 "privacy": ("privacy_check", "Verificando postura de privacidade..."),
+                "recursos": ("resources", "Coletando disco, carga e uptime..."),
+                "resources": ("resources", "Coletando disco, carga e uptime..."),
+                "systemd": ("systemd_check", "Verificando unidades systemd..."),
+                "compat": ("env_compat", "Verificando compatibilidade Linux/POSIX..."),
             }
             if sub in mapping:
                 verb, msg = mapping[sub]
@@ -197,7 +204,10 @@ class StubCore(AICore):
                     Action("linux", verb, {}, description="linux %s" % sub)
                 )
             else:
-                intent.reply = "Uso: linux info | servicos | kernel | forense | privacidade"
+                intent.reply = (
+                    "Uso: linux info | servicos | kernel | forense | "
+                    "privacidade | recursos | systemd | compat"
+                )
         elif cmd == "eco":
             intent.reply = rest
         else:

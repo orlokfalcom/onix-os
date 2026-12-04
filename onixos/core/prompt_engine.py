@@ -1,0 +1,185 @@
+"""PromptEngine - recursos avancados de prompts para o Onix OS.
+
+Recursos (100% stdlib, sem execucao arbitraria):
+- Perfis/modos de prompt: padrao, defesa, linux, conciso
+- Templates multi-acao reutilizaveis (planos defensivos e de diagnostico)
+- Encadeamento seguro de prompts separados por ';'
+- Expansao deterministica de variaveis ($PWD, $HOME, $USER, $OS, $HOST)
+- Historico de prompts em memoria com reexecucao (!n e !!)
+"""
+
+import getpass
+import os
+import platform
+import socket
+
+from onixos.core.intent import Action, Intent
+
+PROMPT_MODES = {
+    "padrao": "Modo equilibrado para administracao e consultas gerais.",
+    "defesa": "Foco em seguranca defensiva, hardening, integridade e auditoria.",
+    "linux": "Foco em base Linux/Debian, kernel, servicos e diagnostico POSIX.",
+    "conciso": "Respostas curtas e objetivas.",
+}
+
+PROMPT_TEMPLATES = {
+    "auditoria-completa": {
+        "description": "Hardening local + cadeia SHA-256 + servicos TCP + privacidade",
+        "actions": lambda arg: [
+            Action("defense", "hardening_check", {}, description="avaliar postura defensiva"),
+            Action("defense", "audit_verify", {}, description="verificar cadeia de auditoria"),
+            Action("linux", "services_audit", {}, description="auditar servicos TCP locais"),
+            Action("linux", "privacy_check", {}, description="verificar postura de privacidade"),
+        ],
+    },
+    "triagem-pasta": {
+        "description": "Lista pasta + scanner de segredos + analise de entropia (arg: pasta)",
+        "actions": lambda arg: [
+            Action("files", "list", {"path": arg or "."}, description="listar %s" % (arg or ".")),
+            Action("defense", "secret_scan", {"path": arg or "."}, description="escanear segredos em %s" % (arg or ".")),
+            Action("defense", "entropy_scan", {"path": arg or "."}, description="analisar entropia em %s" % (arg or ".")),
+        ],
+    },
+    "saude-sistema": {
+        "description": "Telemetria de SO/CPU/RAM + base Linux + recursos + kernel hardening",
+        "actions": lambda arg: [
+            Action("system", "info", {}, description="informacoes do sistema"),
+            Action("linux", "distro_info", {}, description="informacoes da base Linux"),
+            Action("linux", "resources", {}, description="carga, uptime e disco"),
+            Action("linux", "kernel_hardening", {}, description="hardening do kernel Linux"),
+        ],
+    },
+    "snapshot-defensivo": {
+        "description": "Verificacao de auditoria + snapshot forense JSON",
+        "actions": lambda arg: [
+            Action("defense", "audit_verify", {}, description="verificar cadeia de auditoria"),
+            Action("linux", "forensic_snapshot", {}, description="gerar snapshot forense"),
+        ],
+    },
+}
+
+
+class PromptEngine:
+    def __init__(self, mode: str = "padrao"):
+        self.mode = mode if mode in PROMPT_MODES else "padrao"
+        self.history = []
+
+    def set_mode(self, mode: str) -> str:
+        key = (mode or "").strip().lower()
+        if key not in PROMPT_MODES:
+            opts = ", ".join(sorted(PROMPT_MODES))
+            return "[ERRO] modo desconhecido: '%s'. Opcoes: %s" % (key, opts)
+        self.mode = key
+        return "Modo de prompt ativo: %s - %s" % (key, PROMPT_MODES[key])
+
+    def list_templates(self) -> str:
+        lines = ["Templates de prompt disponiveis (use /run <nome> [arg] ou @<nome> [arg]):"]
+        for name, meta in sorted(PROMPT_TEMPLATES.items()):
+            lines.append("  %-20s %s" % (name, meta["description"]))
+        return "\n".join(lines)
+
+    def expand_vars(self, text: str) -> str:
+        """Expande variaveis de contexto seguras ($PWD, $HOME, $USER, $OS, $HOST)."""
+        try:
+            user = getpass.getuser()
+        except Exception:
+            user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
+        mapping = {
+            "$PWD": os.getcwd(),
+            "$HOME": os.path.expanduser("~"),
+            "$USER": user,
+            "$OS": platform.system(),
+            "$HOST": socket.gethostname(),
+        }
+        out = text
+        for var, val in mapping.items():
+            if var in out:
+                out = out.replace(var, val)
+        return out
+
+    def resolve_history(self, line: str) -> str:
+        """Resolve !! (ultimo comando) e !n (comando #n do historico)."""
+        stripped = (line or "").strip()
+        if stripped == "!!":
+            if not self.history:
+                raise ValueError("historico vazio")
+            return self.history[-1]
+        if stripped.startswith("!") and stripped[1:].isdigit():
+            idx = int(stripped[1:])
+            if idx < 1 or idx > len(self.history):
+                raise ValueError("indice de historico invalido: %d (total: %d)" % (idx, len(self.history)))
+            return self.history[idx - 1]
+        return line
+
+    def record(self, line: str) -> None:
+        cleaned = (line or "").strip()
+        if cleaned and not cleaned.startswith("!"):
+            self.history.append(cleaned)
+            if len(self.history) > 200:
+                self.history = self.history[-200:]
+
+    def run_template(self, name: str, arg: str = "") -> Intent:
+        key = (name or "").strip().lower()
+        meta = PROMPT_TEMPLATES.get(key)
+        if meta is None:
+            opts = ", ".join(sorted(PROMPT_TEMPLATES))
+            return Intent(
+                raw_input="@%s %s" % (name, arg),
+                reply="[ERRO] template desconhecido: '%s'. Disponiveis: %s" % (key, opts),
+            )
+        expanded_arg = self.expand_vars(arg.strip()) if arg else ""
+        actions = meta["actions"](expanded_arg)
+        return Intent(
+            raw_input="@%s %s" % (key, expanded_arg),
+            reply="[TEMPLATE:%s] Executando plano com %d acao(oes)..." % (key, len(actions)),
+            actions=actions,
+        )
+
+    def _apply_mode_reply(self, reply: str) -> str:
+        if not reply:
+            return reply
+        if self.mode == "conciso":
+            lines = [ln for ln in reply.splitlines() if ln.strip()]
+            return "\n".join(lines[:4])
+        return reply
+
+    def interpret(self, core, raw_line: str) -> Intent:
+        """Executa expansao de variaveis, templates (@nome) e encadeamento (a ; b)."""
+        expanded = self.expand_vars((raw_line or "").strip())
+        if not expanded:
+            return Intent(raw_input=raw_line or "", reply="")
+
+        # Encadeamento seguro com ';' (exceto quando usado dentro de 'escrever ... : ...')
+        segments = [expanded]
+        if ";" in expanded and not expanded.lower().startswith("escrever "):
+            segments = [s.strip() for s in expanded.split(";") if s.strip()]
+
+        if len(segments) == 1:
+            seg = segments[0]
+            if seg.startswith("@"):
+                parts = seg[1:].split(None, 1)
+                tpl_name = parts[0] if parts else ""
+                tpl_arg = parts[1] if len(parts) > 1 else ""
+                return self.run_template(tpl_name, tpl_arg)
+            intent = core.interpret(seg)
+            intent.reply = self._apply_mode_reply(intent.reply)
+            return intent
+
+        # Multi-etapas: consolida replies e actions em um unico Intent
+        replies = []
+        actions = []
+        for seg in segments:
+            if seg.startswith("@"):
+                parts = seg[1:].split(None, 1)
+                sub = self.run_template(parts[0] if parts else "", parts[1] if len(parts) > 1 else "")
+            else:
+                sub = core.interpret(seg)
+            if sub.reply:
+                replies.append(self._apply_mode_reply(sub.reply))
+            actions.extend(sub.actions)
+
+        return Intent(
+            raw_input=raw_line,
+            reply="\n".join(replies),
+            actions=actions,
+        )

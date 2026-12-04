@@ -27,9 +27,11 @@ def _default_known_apps() -> dict:
         }
     return {
         "gedit": "gedit",
+        "editor": "nano",
         "calc": "gnome-calculator",
         "files": "nautilus",
         "terminal": "x-terminal-emulator",
+        "monitor": "gnome-system-monitor",
     }
 
 

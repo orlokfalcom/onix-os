@@ -1,11 +1,13 @@
 """Onix OS - ponto de entrada.
 
 Uso:
-    python main.py                       console interativo
-    python main.py --exec "sistema"      executa um comando e sai
-    python main.py --exec "hardening"    avalia postura defensiva local
-    python main.py --exec "abrir notepad" --dry-run
-    python main.py --selftest            bateria de testes
+    python main.py                                  console interativo
+    python main.py --mode defesa                    console no modo defesa
+    python main.py --exec "sistema ; linux compat"  encadeamento seguro
+    python main.py --exec "@auditoria-completa"     template multi-acao
+    echo "sistema" | python main.py --exec -        leitura via pipe stdin
+    python main.py --exec "abrir notepad" --dry-run plano sem execucao
+    python main.py --selftest                       bateria de testes
 """
 
 import argparse
@@ -21,6 +23,7 @@ if ROOT not in sys.path:
 from onixos.agents import build_agents  # noqa: E402
 from onixos.config import Config  # noqa: E402
 from onixos.core.intent import Action, Intent  # noqa: E402
+from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine  # noqa: E402
 from onixos.core.router import Router  # noqa: E402
 from onixos.core.stub_core import StubCore  # noqa: E402
 from onixos.core_loader import load_core  # noqa: E402
@@ -145,11 +148,30 @@ def run_selftest() -> int:
             k_out = real.execute(Intent("x", "", [Action("linux", "kernel_hardening", {})]))
             f_out = real.execute(Intent("x", "", [Action("linux", "forensic_snapshot", {})]))
             p_out = real.execute(Intent("x", "", [Action("linux", "privacy_check", {})]))
+            r_out = real.execute(Intent("x", "", [Action("linux", "resources", {})]))
+            c_out = real.execute(Intent("x", "", [Action("linux", "env_compat", {})]))
             return (
                 "Plataforma :" in d_out
                 and "kernel.randomize_va_space" in k_out
                 and '"audit_chain_ok"' in f_out
                 and "Postura de privacidade" in p_out
+                and "Recursos locais" in r_out
+                and "Compatibilidade do ambiente Linux/POSIX" in c_out
+            )
+
+        def t_prompt_engine():
+            pe = PromptEngine(mode="defesa")
+            stub = StubCore()
+            # Expansao de variaveis + encadeamento seguro + template multi-acao + historico
+            chained = pe.interpret(stub, "listar $PWD ; linux compat")
+            tpl = pe.interpret(stub, "@auditoria-completa")
+            pe.record("sistema")
+            replayed = pe.resolve_history("!!")
+            return (
+                len(chained.actions) == 2
+                and chained.actions[0].args["path"] == os.getcwd()
+                and len(tpl.actions) == 4
+                and replayed == "sistema"
             )
 
         check("interpretacao", t_interpret)
@@ -163,6 +185,7 @@ def run_selftest() -> int:
         check("auditoria encadeada anti-adulteracao", t_audit_tamper)
         check("hardening e simulacao de politica", t_hardening_and_sim)
         check("base linux hardening privacidade forense", t_linux_agent)
+        check("prompts avancados templates e encadeamento", t_prompt_engine)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -179,7 +202,13 @@ def main(argv=None) -> int:
         "--exec",
         dest="exec_cmd",
         metavar="COMANDO",
-        help="interpreta e executa um comando e sai",
+        help="interpreta e executa um comando (ou '-' para ler de stdin) e sai",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=sorted(PROMPT_MODES),
+        default="padrao",
+        help="modo inicial de prompt (padrao, defesa, linux, conciso)",
     )
     parser.add_argument(
         "--dry-run",
@@ -202,10 +231,12 @@ def main(argv=None) -> int:
     audit_log = AuditLog(config.audit_log_path)
     agents = build_agents(config, audit_log=audit_log, policy=policy)
     router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
+    prompt_engine = PromptEngine(mode=args.mode)
 
     if args.exec_cmd is not None:
+        cmd_text = sys.stdin.read().strip() if args.exec_cmd == "-" else args.exec_cmd
         try:
-            intent = core.interpret(args.exec_cmd)
+            intent = prompt_engine.interpret(core, cmd_text)
             if intent.reply and intent.actions:
                 print(intent.reply)
             print(router.execute(intent, confirm_fn=confirm_prompt))
@@ -213,7 +244,7 @@ def main(argv=None) -> int:
             core.shutdown()
         return 0
 
-    Console(config, core, origin, router).run()
+    Console(config, core, origin, router, prompt_engine=prompt_engine).run()
     return 0
 
 

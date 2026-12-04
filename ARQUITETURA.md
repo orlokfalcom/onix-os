@@ -48,6 +48,7 @@ O núcleo de IA **decide** (texto livre → `Intent`); o sistema **executa**
 | `onixos/core/intent.py` | `Action` e `Intent` — linguagem franca do sistema |
 | `onixos/core/ai_core.py` | Contrato abstrato `AICore` (o contrato da Onix) |
 | `onixos/core/stub_core.py` | Núcleo provisório determinístico em português |
+| `onixos/core/prompt_engine.py` | Prompts avançados: modos, templates multi-ação, encadeamento `;`, variáveis e histórico |
 | `onixos/core/router.py` | Orquestrador: agente → política → dry-run → confirmação → execução + auditoria |
 | `onixos/security/permissions.py` | Política central de permissões |
 | `onixos/security/audit.py` | Trilha de auditoria encadeada por SHA-256 (anti-adulteração) |
@@ -56,6 +57,8 @@ O núcleo de IA **decide** (texto livre → `Intent`); o sistema **executa**
 | `onixos/agents/apps_agent.py` | Apps: `open` (somente `known_apps`) |
 | `onixos/agents/system_agent.py` | Sistema: `info` (SO, CPU, memória) |
 | `onixos/agents/defense_agent.py` | Defesa local: FIM, scanner de segredos, entropia, auditoria, hardening, simulação |
+| `onixos/agents/linux_agent.py` | Base Linux/Debian: hardening de kernel, auditoria de serviços locais, privacidade e forense |
+| `linux/` | Blueprints Debian endurecidos (`Dockerfile`, `debian_hardening.sh`, `sysctl-onix-hardening.conf`) |
 | `onixos/shell/console.py` | REPL interativo, confirmação s/N e `/audit` |
 | `integrations/onix_core_template.py` | Gabarito do núcleo Onix (via HTTP) |
 

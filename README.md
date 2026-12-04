@@ -50,6 +50,35 @@ python main.py --selftest                        # bateria de testes (exit 0 = O
 | `hardening` / `postura` | Avalia postura defensiva local e gera pontuação + recomendações | `defense.hardening_check` |
 | `simular <agente> <verbo>` | Simula decisão da política de permissões sem executar nada | `defense.policy_sim` |
 
+### Base Linux/Debian, hardening e forense (`LinuxAgent`)
+
+Inspirado nos princípios defensivos de distribuições Debian endurecidas (serviços de rede desativados por padrão, menor privilégio, privacidade e análise forense local):
+
+| Entrada | O que faz | Action gerada |
+|---|---|---|
+| `linux info` | Identifica base Linux/Debian/WSL2 ou SO hospedeiro | `linux.distro_info` |
+| `linux servicos` | Audita portas TCP em escuta local (sinaliza exposição fora de loopback) | `linux.services_audit` |
+| `linux kernel` | Verifica parâmetros `sysctl` de endurecimento do kernel Linux | `linux.kernel_hardening` |
+| `linux forense` | Gera snapshot forense local somente leitura em JSON | `linux.forensic_snapshot` |
+| `linux privacidade` | Avalia menor privilégio, proxy e higiene local | `linux.privacy_check` |
+| `linux recursos` | Disco, load average (`/proc/loadavg`) e uptime (`/proc/uptime`) | `linux.resources` |
+| `linux systemd` | Consulta unidades `systemd` com falha (Linux) | `linux.systemd_check` |
+| `linux compat` | Matriz de compatibilidade Linux/POSIX (`readline`, TTY, WSL2, container, `ufw`) | `linux.env_compat` |
+
+### Prompts avançados (`PromptEngine`)
+
+- **Modos de prompt:** `/mode <padrao|defesa|linux|conciso>` (ou `--mode` na CLI).
+- **Templates multi-ação:** `@auditoria-completa`, `@triagem-pasta <pasta>`, `@saude-sistema`, `@snapshot-defensivo` (ou `/templates` e `/run <tpl> [arg]`).
+- **Encadeamento seguro:** `sistema ; hardening ; linux compat` — cada ação continua passando pela `PermissionPolicy` e pela trilha `AuditLog`.
+- **Variáveis de contexto:** `$PWD`, `$HOME`, `$USER`, `$OS`, `$HOST` (expansão determinística sem shell).
+- **Histórico e Linux `readline`:** `/history [n]`, `!!`, `!n`, tab-completion nativo e histórico persistido em `~/.onix_history` (`chmod 600` em POSIX).
+- **Pipe estilo Unix:** `echo "sistema ; linux compat" | python main.py --exec -`.
+
+Blueprints prontos para Debian/WSL2/Container em `linux/`:
+- `linux/sysctl-onix-hardening.conf` — endurecimento de kernel (ASLR, SYN cookies, `kptr_restrict`, `dmesg_restrict`, `rp_filter`).
+- `linux/debian_hardening.sh` — script de preparação Debian (usuário dedicado sem root, desativação de serviços de rede desnecessários, UFW bloqueando entrada por padrão).
+- `linux/Dockerfile` — container `debian:bookworm-slim` rodando como usuário não-root `onix` sem portas expostas.
+
 Apps permitidos no Windows: `notepad`, `calc`, `explorer`, `cmd`, `paint`, `taskmgr`
 (definidos em `onixos/config.py`).
 
