@@ -1,83 +1,95 @@
+"""Console - REPL interativo do Onix OS."""
+
+YES = {"s", "sim", "y", "yes"}
+
+INTERNAL_HELP = (
+    "Comandos internos:\n"
+    "  /help    esta ajuda\n"
+    "  /status  nucleo, agentes e modo dry-run\n"
+    "  /agents  agentes e capabilities\n"
+    "  /core    nucleo de IA ativo\n"
+    "  /exit    sair (tambem /sair, /quit, Ctrl+C, Ctrl+D)\n"
+    "Qualquer outra linha e enviada ao nucleo de IA."
+)
+
+
+def confirm_prompt(action) -> bool:
+    try:
+        answer = input("Confirmar: %s? (s/N) " % (action.description or
+                                                   "%s.%s" % (action.agent, action.verb)))
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return False
+    return answer.strip().lower() in YES
+
+
 class Console:
-    """Shell interativo do Onix OS.
-
-    Toda entrada livre do usuario vai para o nucleo ativo (stub ou Onix).
-    Comandos internos comecam com '/':
-      /help   - ajuda
-      /status - estado do sistema
-      /agents - agentes carregados e capabilities
-      /core   - nucleo ativo
-      /exit   - encerrar
-    """
-
-    def __init__(self, config, core, core_origin: str, router):
+    def __init__(self, config, core, origin, router):
         self.config = config
         self.core = core
-        self.core_origin = core_origin
+        self.origin = origin
         self.router = router
 
-    def _banner(self) -> str:
+    def banner(self) -> str:
         return (
-            "\n=========================================\n"
-            f"  {self.config.system_name} v{self.config.version}\n"
-            f"  nucleo ativo: {self.core.name} ({self.core_origin})\n"
-            "=========================================\n"
-            "  /help  /status  /agents  /core  /exit"
+            "==============================================\n"
+            " %s v%s\n"
+            " nucleo ativo: %s (%s)\n"
+            " digite /help para ajuda\n"
+            "=============================================="
+            % (self.config.system_name, self.config.version, self.core.name, self.origin)
         )
 
-    def _confirm(self, action) -> bool:
-        try:
-            ans = input(f"  Confirmar: {action.description}? (s/N): ")
-        except (EOFError, KeyboardInterrupt):
-            print()
+    def handle_internal(self, line: str) -> bool:
+        """Processa comando /x. Retorna False para encerrar."""
+        cmd = line.split()[0].lower()
+        if cmd in ("/exit", "/sair", "/quit"):
             return False
-        return ans.strip().lower() in ("s", "sim", "y", "yes")
-
-    def _builtin(self, line: str) -> bool:
-        low = line.lower()
-        if low in ("/exit", "/sair", "/quit"):
-            return False
-        if low == "/help":
-            print(
-                "Digite qualquer frase/comando para o nucleo interpretar.\n"
-                "Com o nucleo stub: abrir <app> | listar <pasta> | ler <arquivo> | "
-                "escrever <arquivo> : <texto> | criar pasta <nome> | sistema"
-            )
-        elif low == "/status":
-            print(f"nucleo: {self.core.name} ({self.core_origin}) | agentes: {len(self.router.agents)} | dry-run: {self.router.dry_run}")
-        elif low == "/agents":
-            for agent in self.router.agents.values():
-                caps = ", ".join(sorted(agent.capabilities))
-                print(f"  {agent.name:<8} [{caps}]")
-        elif low == "/core":
-            print(f"nucleo ativo: {self.core.name} (origem: {self.core_origin})")
+        if cmd == "/help":
+            print(INTERNAL_HELP)
+        elif cmd == "/status":
+            print("nucleo  : %s (%s)" % (self.core.name, self.origin))
+            print("agentes : %d" % len(self.router.agents))
+            print("dry-run : %s" % ("sim" if self.router.dry_run else "nao"))
+        elif cmd == "/agents":
+            for name, agent in sorted(self.router.agents.items()):
+                print("  %-8s %s" % (name, ", ".join(sorted(agent.capabilities))))
+        elif cmd == "/core":
+            print("nucleo ativo: %s (%s)" % (self.core.name, self.origin))
         else:
-            return True
+            print("comando interno desconhecido: %s (use /help)" % cmd)
         return True
 
+    def process(self, line: str) -> None:
+        intent = self.core.interpret(line)
+        if intent.reply and intent.actions:
+            print(intent.reply)
+        result = self.router.execute(intent, confirm_fn=confirm_prompt)
+        if result:
+            print(result)
+
     def run(self) -> None:
-        print(self._banner())
-        while True:
-            try:
-                line = input("onix> ").strip()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                break
-
-            if not line:
-                continue
-
-            if line.startswith("/"):
-                if not self._builtin(line):
+        print(self.banner())
+        try:
+            while True:
+                try:
+                    line = input("onix> ").strip()
+                except (KeyboardInterrupt, EOFError):
+                    print()
                     break
-                continue
-
-            intent = self.core.interpret(line)
-            result = self.router.execute(intent, confirm_fn=self._confirm)
-            if intent.reply:
-                print(intent.reply)
-            if result and result != "(nada a fazer)":
-                print(result)
-
-        print("Encerrando...")
-        self.core.shutdown()
+                if not line:
+                    continue
+                if line.startswith("/"):
+                    if not self.handle_internal(line):
+                        break
+                    continue
+                try:
+                    self.process(line)
+                except Exception as exc:
+                    print("[ERRO] %s: %s" % (type(exc).__name__, exc))
+        finally:
+            try:
+                self.core.shutdown()
+            except Exception as exc:
+                print("[AVISO] erro no shutdown do nucleo: %s" % exc)
+            print("Ate logo.")

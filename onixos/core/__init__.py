@@ -1,6 +1,6 @@
-from onixos.core.intent import Intent, Action
-from onixos.core.ai_core import AICore
-from onixos.core.stub_core import StubCore
-from onixos.core.router import Router
+"""Nucleo: contrato AICore, linguagem franca (Intent/Action) e Router."""
 
-__all__ = ["Intent", "Action", "AICore", "StubCore", "Router"]
+from onixos.core.intent import Action, Intent
+from onixos.core.ai_core import AICore
+
+__all__ = ["Action", "Intent", "AICore"]

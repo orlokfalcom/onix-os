@@ -1,28 +1,23 @@
+"""Linguagem franca do sistema: Action e Intent.
+
+Todo nucleo de IA (stub ou Onix) produz Intent contendo Actions.
+Nenhum nucleo executa nada: so descreve o que deve ser feito.
+"""
+
 from dataclasses import dataclass, field
-from typing import Any
 
 
 @dataclass
 class Action:
-    """Uma acao concreta que o sistema deve executar.
-
-    agent  -> nome do agente executor ("files", "apps", "system", ...)
-    verb   -> o que fazer ("list", "open", "read", "write", "info", ...)
-    args   -> argumentos do verbo
-    description -> texto legivel sobre a acao (usado em confirmacoes/log)
-    """
-
-    agent: str
-    verb: str
-    args: dict[str, Any] = field(default_factory=dict)
-    description: str = ""
+    agent: str                      # "files" | "apps" | "system" | ...
+    verb: str                       # "list" | "read" | "write" | "mkdir" | "open" | "info"
+    args: dict = field(default_factory=dict)
+    description: str = ""           # texto legivel (confirmacoes e logs)
     requires_confirm: bool = False
 
 
 @dataclass
 class Intent:
-    """Resultado da interpretacao de uma entrada do usuario pelo nucleo."""
-
-    raw_input: str = ""
-    reply: str = ""          # resposta textual da Onix para o usuario
-    actions: list[Action] = field(default_factory=list)
+    raw_input: str = ""             # entrada original do usuario
+    reply: str = ""                 # resposta textual da IA
+    actions: list = field(default_factory=list)  # list[Action]

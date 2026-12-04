@@ -1,37 +1,32 @@
+"""AppsAgent - abre apenas aplicativos da lista fechada config.known_apps."""
+
 import os
-import platform
 import subprocess
+import sys
 
 from onixos.agents.base_agent import BaseAgent
 
 
 class AppsAgent(BaseAgent):
-    """Abre aplicativos conhecidos definidos na configuracao."""
-
     name = "apps"
-    description = "Abrir aplicativos da lista conhecida (config.known_apps)"
+    description = "abre aplicativos da lista fechada"
     capabilities = {"open"}
 
-    def __init__(self, config):
-        self.config = config
+    def _known(self) -> dict:
+        return dict(getattr(self.config, "known_apps", {}) or {})
 
-    def describe(self) -> str:
-        return f"{self.name}: {self.description} | apps: {', '.join(sorted(self.config.known_apps))}"
+    def do_open(self, app) -> str:
+        known = self._known()
+        key = str(app or "").strip().lower()
+        exe = known.get(key)
+        if exe is None:
+            options = ", ".join(sorted(known)) or "(nenhum)"
+            return "[ERRO] app desconhecido: '%s'. Permitidos: %s" % (key, options)
 
-    def do_open(self, app: str) -> str:
-        key = app.strip().lower()
-        target = self.config.known_apps.get(key)
-        if target is None:
-            return (
-                f"[ERRO] app desconhecido: '{app}'. "
-                f"Conhecidos: {', '.join(sorted(self.config.known_apps))}"
-            )
-
-        if platform.system() == "Windows":
-            os.startfile(target)  # noqa: S606 - lista fechada em config.known_apps
-        elif platform.system() == "Darwin":
-            subprocess.Popen(["open", target])
+        if sys.platform.startswith("win"):
+            os.startfile(exe)  # noqa: S606 - lista fechada
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-a", exe])
         else:
-            subprocess.Popen([target])
-
-        return f"[OK] aberto: {target}"
+            subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "Aplicativo aberto: %s (%s)" % (key, exe)

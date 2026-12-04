@@ -1,49 +1,59 @@
-from onixos.core.intent import Intent, Action
+"""Router - orquestrador validador.
+
+Recebe um Intent, valida cada Action contra a politica e despacha
+para o agente correspondente. Um agente nunca derruba o sistema.
+"""
+
 from onixos.security.permissions import PermissionPolicy
 
 
 class Router:
-    """Recebe um Intent do nucleo e executa as acoes nos agentes.
-
-    Regras aplicadas a TODA acao, venha de quem vier (stub ou Onix):
-      1. agente precisa existir;
-      2. politica de permissoes precisa permitir;
-      3. acoes perigosas exigem confirmacao humana.
-    """
-
-    def __init__(self, agents, policy: PermissionPolicy | None = None, dry_run: bool = False):
-        self.agents = {a.name: a for a in agents}
+    def __init__(self, agents, policy=None, dry_run=False):
+        if isinstance(agents, dict):
+            self.agents = dict(agents)
+        else:
+            self.agents = {a.name: a for a in agents}
         self.policy = policy or PermissionPolicy()
         self.dry_run = dry_run
 
-    def execute(self, intent: Intent, confirm_fn=None) -> str:
+    def execute(self, intent, confirm_fn=None) -> str:
         if not intent.actions:
             return intent.reply or "(nada a fazer)"
 
-        out = []
+        results = []
         for action in intent.actions:
+            desc = action.description or "%s.%s" % (action.agent, action.verb)
+
             agent = self.agents.get(action.agent)
             if agent is None:
-                out.append(f"[ERRO] agente desconhecido: {action.agent}")
+                results.append("[ERRO] agente desconhecido: %s" % action.agent)
                 continue
 
             allowed, reason = self.policy.check(agent, action)
             if not allowed:
-                out.append(f"[NEGADO] {action.description or action.verb} - {reason}")
+                results.append("[NEGADO] %s - %s" % (desc, reason))
                 continue
 
             if self.dry_run:
-                out.append(f"[DRY-RUN] {action.agent}.{action.verb} {action.args}")
+                results.append(
+                    "[DRY-RUN] %s.%s %s" % (action.agent, action.verb, action.args)
+                )
                 continue
 
             if action.requires_confirm:
-                if confirm_fn is None or not confirm_fn(action):
-                    out.append(f"[CANCELADO] {action.description or action.verb}")
+                ok = False
+                if confirm_fn is not None:
+                    try:
+                        ok = bool(confirm_fn(action))
+                    except (KeyboardInterrupt, EOFError):
+                        ok = False
+                if not ok:
+                    results.append("[CANCELADO] %s" % desc)
                     continue
 
             try:
-                out.append(agent.handle(action))
-            except Exception as exc:  # um agente nao derruba o sistema
-                out.append(f"[ERRO] {type(exc).__name__}: {exc}")
+                results.append(str(agent.handle(action)))
+            except Exception as exc:  # isolamento de falhas
+                results.append("[ERRO] %s: %s" % (type(exc).__name__, exc))
 
-        return "\n".join(out)
+        return "\n".join(results)

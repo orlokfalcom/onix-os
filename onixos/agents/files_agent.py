@@ -1,61 +1,83 @@
+"""FilesAgent - list/read/write/mkdir."""
+
 import os
 import time
 
 from onixos.agents.base_agent import BaseAgent
 
+MAX_LIST = 50
+
+
+def _resolve(path) -> str:
+    return os.path.abspath(os.path.expanduser(str(path or ".")))
+
+
+def _human_size(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return ("%d %s" % (size, unit)) if unit == "B" else ("%.1f %s" % (size, unit))
+        size /= 1024
+    return "%d B" % n
+
 
 class FilesAgent(BaseAgent):
-    """Operacoes no sistema de arquivos."""
-
     name = "files"
-    description = "Operacoes no sistema de arquivos (listar, ler, escrever, criar pasta)"
+    description = "arquivos e pastas"
     capabilities = {"list", "read", "write", "mkdir"}
 
-    def __init__(self, config):
-        self.config = config
+    def _max_chars(self) -> int:
+        return getattr(self.config, "max_read_chars", 4000) if self.config else 4000
 
-    def describe(self) -> str:
-        return f"{self.name}: {self.description}"
+    def do_list(self, path=".") -> str:
+        target = _resolve(path)
+        if not os.path.isdir(target):
+            return "[ERRO] pasta nao encontrada: %s" % target
+        dirs, files = [], []
+        with os.scandir(target) as it:
+            for entry in it:
+                try:
+                    if entry.is_dir():
+                        dirs.append(entry.name)
+                    else:
+                        st = entry.stat()
+                        files.append((entry.name, st.st_size, st.st_mtime))
+                except OSError:
+                    files.append((entry.name, 0, 0))
+        dirs.sort(key=str.lower)
+        files.sort(key=lambda f: f[0].lower())
 
-    def do_list(self, path: str = ".") -> str:
-        path = os.path.abspath(os.path.expanduser(path))
-        entries = os.listdir(path)
-        dirs = sorted(e for e in entries if os.path.isdir(os.path.join(path, e)))
-        files = sorted(e for e in entries if not os.path.isdir(os.path.join(path, e)))
-
-        lines = [f"Pasta: {path}", f"  {len(dirs)} pasta(s), {len(files)} arquivo(s)"]
-        for d in dirs[:50]:
-            lines.append(f"  [DIR]  {d}")
-        for f in files[:50]:
-            try:
-                size = os.path.getsize(os.path.join(path, f))
-                mtime = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(os.path.join(path, f))))
-                lines.append(f"  {size:>10,}  {mtime}  {f}".replace(",", "."))
-            except OSError:
-                lines.append(f"  {'?':>10}            {f}")
-
-        if len(dirs) > 50 or len(files) > 50:
-            lines.append("  ... (saida truncada em 50+50 entradas)")
+        lines = ["Conteudo de %s:" % target]
+        for d in dirs[:MAX_LIST]:
+            lines.append("  [DIR]  %s" % d)
+        if len(dirs) > MAX_LIST:
+            lines.append("  ... (+%d pastas)" % (len(dirs) - MAX_LIST))
+        for fname, size, mtime in files[:MAX_LIST]:
+            date = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)) if mtime else "?"
+            lines.append("  %-40s %10s  %s" % (fname, _human_size(size), date))
+        if len(files) > MAX_LIST:
+            lines.append("  ... (+%d arquivos)" % (len(files) - MAX_LIST))
+        lines.append("%d pasta(s), %d arquivo(s)" % (len(dirs), len(files)))
         return "\n".join(lines)
 
-    def do_read(self, path: str) -> str:
-        path = os.path.abspath(os.path.expanduser(path))
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            data = fh.read()
-        if len(data) > self.config.max_read_chars:
-            return (
-                data[: self.config.max_read_chars]
-                + f"\n... [truncado: {len(data)} chars no total, limite {self.config.max_read_chars}]"
-            )
-        return f"[OK] {path} ({len(data)} chars):\n{data}" if data else f"[OK] {path} (arquivo vazio)"
+    def do_read(self, path) -> str:
+        target = _resolve(path)
+        if not os.path.isfile(target):
+            return "[ERRO] arquivo nao encontrado: %s" % target
+        limit = self._max_chars()
+        with open(target, "r", encoding="utf-8", errors="replace") as fh:
+            data = fh.read(limit + 1)
+        if len(data) > limit:
+            data = data[:limit] + "\n... (truncado em %d caracteres)" % limit
+        return data
 
-    def do_write(self, path: str, content: str = "") -> str:
-        path = os.path.abspath(os.path.expanduser(path))
-        with open(path, "w", encoding="utf-8") as fh:
+    def do_write(self, path, content="") -> str:
+        target = _resolve(path)
+        with open(target, "w", encoding="utf-8") as fh:
             fh.write(content)
-        return f"[OK] gravado: {path} ({len(content)} chars)"
+        return "Arquivo gravado: %s (%d bytes)" % (target, os.path.getsize(target))
 
-    def do_mkdir(self, path: str) -> str:
-        path = os.path.abspath(os.path.expanduser(path))
-        os.makedirs(path, exist_ok=True)
-        return f"[OK] pasta criada: {path}"
+    def do_mkdir(self, path) -> str:
+        target = _resolve(path)
+        os.makedirs(target, exist_ok=True)
+        return "Pasta pronta: %s" % target

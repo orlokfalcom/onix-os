@@ -1,24 +1,29 @@
-from abc import ABC, abstractmethod
+"""Contrato BaseAgent.
+
+Um verbo so executa se estiver em `capabilities` E existir o metodo
+`do_<verb>`. Nao ha caminho de execucao arbitraria.
+"""
+
+from abc import ABC
 
 
 class BaseAgent(ABC):
-    """Agente = as 'maos' do sistema.
-
-    O nucleo de IA decide o que fazer; o agente executa no mundo real.
-    Cada agente declara suas capabilities (verbos que sabe executar).
-    Verbos nao declarados sao negados pela politica de permissoes.
-    """
-
     name: str = "base"
     description: str = ""
     capabilities: set = set()
 
-    def handle(self, action) -> str:
-        method = getattr(self, f"do_{action.verb}", None)
-        if method is None:
-            raise NotImplementedError(f"agente '{self.name}' nao implementa '{action.verb}'")
-        return method(**action.args)
+    def __init__(self, config=None):
+        self.config = config
 
-    @abstractmethod
+    def handle(self, action) -> str:
+        verb = action.verb
+        if verb not in self.capabilities:
+            return "[ERRO] verbo '%s' nao suportado pelo agente '%s'" % (verb, self.name)
+        method = getattr(self, "do_" + verb, None)
+        if method is None or not callable(method):
+            return "[ERRO] agente '%s' nao implementa '%s'" % (self.name, verb)
+        return method(**(action.args or {}))
+
     def describe(self) -> str:
-        ...
+        caps = ", ".join(sorted(self.capabilities))
+        return "%s: %s [%s]" % (self.name, self.description, caps)

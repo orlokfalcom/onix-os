@@ -1,134 +1,127 @@
-"""Onix OS - base do sistema. Ponto de entrada.
+"""Onix OS - ponto de entrada.
 
 Uso:
-  python main.py                        -> shell interativo
-  python main.py --exec "sistema"       -> executa um comando e sai
-  python main.py --exec "..." --dry-run -> mostra o plano sem executar
-  python main.py --selftest             -> bateria de testes da base
+    python main.py                       console interativo
+    python main.py --exec "sistema"      executa um comando e sai
+    python main.py --exec "abrir notepad" --dry-run
+    python main.py --selftest            bateria de testes
 """
 
 import argparse
+import os
+import shutil
 import sys
+import tempfile
 
-from onixos.config import Config
-from onixos.core_loader import load_core, ONIX_CORE_FILE
-from onixos.core.router import Router
-from onixos.core.stub_core import StubCore
-from onixos.agents import AppsAgent, FilesAgent, SystemAgent
-from onixos.shell.console import Console
+ROOT = os.path.dirname(os.path.abspath(__file__))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
-
-def build_system(config, core=None, dry_run: bool = False):
-    agents = [FilesAgent(config), AppsAgent(config), SystemAgent(config)]
-    if core is None:
-        core, origin = load_core(config)
-    else:
-        origin = "override"
-    router = Router(agents, dry_run=dry_run)
-    return core, origin, router
+from onixos.agents import build_agents  # noqa: E402
+from onixos.config import Config  # noqa: E402
+from onixos.core.intent import Action, Intent  # noqa: E402
+from onixos.core.router import Router  # noqa: E402
+from onixos.core.stub_core import StubCore  # noqa: E402
+from onixos.core_loader import load_core  # noqa: E402
+from onixos.security.permissions import PermissionPolicy  # noqa: E402
+from onixos.shell.console import Console, confirm_prompt  # noqa: E402
 
 
-def selftest() -> int:
+def run_selftest() -> int:
     config = Config()
+    agents = build_agents(config)
+    dry = Router(agents, PermissionPolicy(), dry_run=True)
+    real = Router(agents, PermissionPolicy(), dry_run=False)
     failures = []
 
-    core = StubCore()
-    core.startup()
-    _, origin, router = build_system(config, core=core, dry_run=True)
+    def check(name, fn):
+        try:
+            ok = bool(fn())
+        except Exception as exc:
+            print("    excecao: %s: %s" % (type(exc).__name__, exc))
+            ok = False
+        print("[TEST] %s -> %s" % (name, "OK" if ok else "FALHOU"))
+        if not ok:
+            failures.append(name)
 
-    # 1. interpretacao basica -> plano correto
-    intent = core.interpret("abrir notepad")
-    ok = (
-        len(intent.actions) == 1
-        and intent.actions[0].agent == "apps"
-        and intent.actions[0].verb == "open"
-        and intent.actions[0].args.get("app") == "notepad"
-    )
-    print(f"[TEST] interpret 'abrir notepad' -> {'OK' if ok else 'FALHOU'}")
-    if not ok:
-        failures.append("interpret abrir")
+    def t_interpret():
+        intent = StubCore().interpret("abrir notepad")
+        if len(intent.actions) != 1:
+            return False
+        a = intent.actions[0]
+        return (a.agent, a.verb, a.args) == ("apps", "open", {"app": "notepad"})
 
-    # 2. roteamento em dry-run
-    out = router.execute(intent)
-    ok = "[DRY-RUN] apps.open" in out
-    print(f"[TEST] roteamento dry-run   -> {'OK' if ok else 'FALHOU'} ({out!r})")
-    if not ok:
-        failures.append("router dry-run")
+    def t_dry_run():
+        out = dry.execute(StubCore().interpret("abrir notepad"))
+        return "[DRY-RUN] apps.open" in out
 
-    # 3. verbo perigoso e negado mesmo se o nucleo pedir
-    from onixos.core.intent import Intent, Action
+    def t_dangerous():
+        intent = Intent("x", "", [Action("files", "delete", {"path": "qualquer"})])
+        return "[NEGADO]" in dry.execute(intent) and "[NEGADO]" in real.execute(intent)
 
-    bad = Intent(raw_input="apagar tudo", actions=[Action("files", "delete", {"path": "C:/"}, "apagar C:/")])
-    out = router.execute(bad)
-    ok = "[NEGADO]" in out
-    print(f"[TEST] verbo perigoso       -> {'OK' if ok else 'FALHOU'} ({out!r})")
-    if not ok:
-        failures.append("politica denied")
+    def t_capability():
+        intent = Intent("x", "", [Action("system", "list", {"path": "."})])
+        return "[NEGADO]" in dry.execute(intent)
 
-    # 4. capability nao declarada e negada
-    bad = Intent(raw_input="x", actions=[Action("system", "list", {"path": "."}, "list via system")])
-    out = router.execute(bad)
-    ok = "[NEGADO]" in out
-    print(f"[TEST] capability invalida  -> {'OK' if ok else 'FALHOU'} ({out!r})")
-    if not ok:
-        failures.append("politica capabilities")
+    def t_confirm():
+        tmpdir = tempfile.mkdtemp(prefix="onix_selftest_")
+        try:
+            target = os.path.join(tmpdir, "nao_deve_existir.txt")
+            intent = Intent("x", "", [
+                Action("files", "write", {"path": target, "content": "x"},
+                       description="escrever teste")
+            ])
+            out = real.execute(intent, confirm_fn=lambda a: False)
+            return "[CANCELADO]" in out and not os.path.exists(target)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
-    # 5. escrita exige confirmacao; negada a confirmacao, o arquivo NAO e gravado
-    import os, tempfile
+    def t_unknown_agent():
+        intent = Intent("x", "", [Action("fantasma", "list", {})])
+        return "[ERRO]" in real.execute(intent)
 
-    router_real = Router([FilesAgent(config), AppsAgent(config), SystemAgent(config)], dry_run=False)
-    target = os.path.join(tempfile.mkdtemp(prefix="onixos_test_"), "nao_deve_existir.txt")
-    bad = Intent(raw_input="x", actions=[Action("files", "write", {"path": target, "content": "x"}, "gravar")])
-    out = router_real.execute(bad, confirm_fn=lambda a: False)
-    ok = "[CANCELADO]" in out and not os.path.exists(target)
-    print(f"[TEST] confirmacao humana   -> {'OK' if ok else 'FALHOU'} ({out!r})")
-    if not ok:
-        failures.append("politica confirm")
+    check("interpretacao", t_interpret)
+    check("roteamento dry-run", t_dry_run)
+    check("verbo perigoso negado", t_dangerous)
+    check("capability nao declarada", t_capability)
+    check("confirmacao humana", t_confirm)
+    check("agente desconhecido", t_unknown_agent)
 
-    # 6. agente desconhecido e rejeitado com erro, sem quebrar
-    bad = Intent(raw_input="x", actions=[Action("fantasma", "list", {}, "list")])
-    out = router.execute(bad)
-    ok = "[ERRO]" in out
-    print(f"[TEST] agente desconhecido  -> {'OK' if ok else 'FALHOU'} ({out!r})")
-    if not ok:
-        failures.append("agente desconhecido")
-
-    core.shutdown()
-
-    print()
     if failures:
-        print(f"SELFTEST FALHOU: {failures}")
+        print("SELFTEST FALHOU: %s" % ", ".join(failures))
         return 1
-    print("SELFTEST OK - base integra (interpreta, roteia, aplica permissoes).")
-    print(f"Ponto de encaixe da Onix: {ONIX_CORE_FILE}")
+    print("SELFTEST OK")
     return 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Onix OS base")
-    parser.add_argument("--exec", dest="command", help="executa um comando e sai")
-    parser.add_argument("--dry-run", action="store_true", help="mostra o plano sem executar")
-    parser.add_argument("--selftest", action="store_true", help="testes internos da base")
-    args = parser.parse_args()
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Onix OS - sistema orientado a IA")
+    parser.add_argument("--exec", dest="exec_cmd", metavar="COMANDO",
+                        help="interpreta e executa um comando e sai")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="mostra o plano sem executar (use com --exec)")
+    parser.add_argument("--selftest", action="store_true",
+                        help="roda a bateria de testes")
+    args = parser.parse_args(argv)
 
     if args.selftest:
-        return selftest()
+        return run_selftest()
 
     config = Config()
-    core, origin, router = build_system(config, dry_run=args.dry_run)
+    core, origin = load_core(config)
+    router = Router(build_agents(config), PermissionPolicy(), dry_run=args.dry_run)
 
-    if args.command:
-        intent = core.interpret(args.command)
-        result = router.execute(intent)
-        if intent.reply:
-            print(intent.reply)
-        if result and result != "(nada a fazer)":
-            print(result)
-        core.shutdown()
+    if args.exec_cmd is not None:
+        try:
+            intent = core.interpret(args.exec_cmd)
+            if intent.reply and intent.actions:
+                print(intent.reply)
+            print(router.execute(intent, confirm_fn=confirm_prompt))
+        finally:
+            core.shutdown()
         return 0
 
-    console = Console(config, core, origin, router)
-    console.run()
+    Console(config, core, origin, router).run()
     return 0
 
 

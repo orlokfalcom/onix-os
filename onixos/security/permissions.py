@@ -1,31 +1,33 @@
+"""Politica central de permissoes.
+
+Aplicada a TODA action, venha do stub ou da Onix.
+"""
+
+
 class PermissionPolicy:
-    """Politica de seguranca central.
+    def __init__(self, denied_verbs=None, confirm_verbs=None):
+        # NUNCA executados, mesmo com confirmacao humana.
+        self.denied_verbs = set(
+            denied_verbs
+            if denied_verbs is not None
+            else {"delete", "remove", "rmdir", "shutdown", "reboot", "format", "kill"}
+        )
+        # Exigem confirmacao humana (marca requires_confirm).
+        self.confirm_verbs = set(
+            confirm_verbs if confirm_verbs is not None else {"write", "mkdir"}
+        )
 
-    Com um nucleo de IA no comando, o principio e: negar por padrao,
-    permitir explicitamente. Tres niveis:
-
-      denied_verbs   -> nunca executa, nem com confirmacao
-      confirm_verbs  -> executa so apos confirmacao humana
-      capabilities   -> cada agente declara o que sabe fazer; o que nao
-                        esta declarado e negado automaticamente
-    """
-
-    def __init__(self):
-        self.denied_verbs = {
-            "delete", "remove", "rmdir", "shutdown", "reboot", "format", "kill",
-        }
-        self.confirm_verbs = {"write", "mkdir"}
-
-    def check(self, agent, action) -> tuple[bool, str]:
-        if action.verb in self.denied_verbs:
-            return False, f"verbo '{action.verb}' bloqueado pela politica"
-
-        if action.verb not in agent.capabilities:
-            return False, (
-                f"agente '{agent.name}' nao declara a capability '{action.verb}'"
+    def check(self, agent, action):
+        """Retorna (permitido, motivo)."""
+        verb = action.verb
+        if verb in self.denied_verbs:
+            return False, "verbo '%s' proibido pela politica" % verb
+        if verb not in getattr(agent, "capabilities", set()):
+            return False, "verbo '%s' nao declarado pelo agente '%s' (negar por padrao)" % (
+                verb,
+                getattr(agent, "name", "?"),
             )
-
-        if action.verb in self.confirm_verbs:
+        if verb in self.confirm_verbs:
             action.requires_confirm = True
-
-        return True, ""
+            return True, "permitido mediante confirmacao"
+        return True, "permitido"

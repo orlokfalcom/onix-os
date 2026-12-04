@@ -1,23 +1,48 @@
-# integrations/
+# Ponto de encaixe da Onix
 
-Pasta de encaixe do nucleo da Onix.
+Este diretório é onde o núcleo de IA real — a **Onix** — se conecta ao Onix OS.
 
-- `onix_core_template.py` — gabarito comentado com um exemplo de integracao
-  via HTTP (Onix como servico local).
+## Como funciona
 
-## Como ligar a Onix
+No boot, `onixos/core_loader.py` verifica se existe **`integrations/onix_core.py`**:
 
-1. Copie `onix_core_template.py` para `onix_core.py` (neste diretorio).
-2. Adapte o metodo `_ask_onix()` para conversar com o seu nucleo
-   (biblioteca Python, ollama local, API HTTP, processo separado...).
-3. Rode `python main.py` — o banner mostrara `nucleo ativo: onix`.
+| Situação | Resultado |
+|---|---|
+| Arquivo existe e carrega | Núcleo `onix` assume o sistema |
+| Arquivo existe mas falha (erro de import, sem classe `OnixCore`, erro no `startup()`) | `[AVISO]` no console e volta para o `stub` |
+| Arquivo não existe | Núcleo `stub` (parser determinístico) |
 
-O sistema so conversa com a interface `AICore` (em `onixos/core/ai_core.py`).
-Nenhuma outra parte do codigo precisa mudar.
+## Passo a passo
 
-## Regras que a Onix obedecera
+1. Copie o gabarito:
+   ```bash
+   cp integrations/onix_core_template.py integrations/onix_core.py
+   ```
+   No Windows (PowerShell): `Copy-Item integrations\onix_core_template.py integrations\onix_core.py`
+2. Adapte `_ask_onix()` ao seu núcleo real (HTTP, biblioteca, ollama, processo separado...).
+   Ele precisa devolver:
+   ```json
+   {"reply": "texto para o usuário",
+    "actions": [{"agent": "files", "verb": "list", "args": {"path": "."}, "description": "listar pasta atual"}]}
+   ```
+3. Rode `python main.py` — o banner deve mostrar `nucleo ativo: onix (onix)`.
 
-- Toda acao passa pelo `Router`, que aplica a `PermissionPolicy`.
-- Verbos bloqueados (delete, shutdown, ...) nunca sao executados.
-- Verbos de risco (write, mkdir) exigem confirmacao humana no console.
-- Agentes so executam verbs que declaram em `capabilities`.
+## Contrato
+
+A classe `OnixCore` deve herdar de `onixos.core.ai_core.AICore` e implementar:
+
+- `name: str`
+- `startup() -> None` — chamado 1x no boot
+- `interpret(user_input: str) -> Intent` — **obrigatório**
+- `shutdown() -> None` — chamado no encerramento
+
+O construtor pode receber `config` (`OnixCore(config)`) ou nenhum argumento.
+
+## Segurança
+
+A Onix **não executa nada**: ela só produz `Intent`/`Action`. Toda ação passa pela
+`PermissionPolicy` — verbos proibidos são negados, verbos não declarados pelos agentes
+são negados e `write`/`mkdir` exigem confirmação humana, independentemente do que a
+Onix responder.
+
+> `onix_core_template.py` **não** é carregado automaticamente — apenas `onix_core.py`.

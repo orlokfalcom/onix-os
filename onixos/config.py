@@ -1,29 +1,45 @@
+"""Configuracao central do Onix OS."""
+
 import os
+import sys
+from dataclasses import dataclass, field
+
+from onixos import __version__
 
 
-class Config:
-    """Configuracao central do sistema."""
-
-    system_name = "Onix OS"
-    version = "0.1.0-base"
-
-    # Diretorio base para operacoes do agente de arquivos
-    workdir = os.path.expanduser("~")
-
-    # Limite de leitura para nao despejar arquivos gigantes no console
-    max_read_chars = 4000
-
-    # Aplicativos que o agente de apps pode abrir (chave -> executavel)
-    known_apps = {
-        "notepad": "notepad.exe",
-        "calc": "calc.exe",
-        "explorer": "explorer.exe",
-        "cmd": "cmd.exe",
-        "paint": "mspaint.exe",
-        "taskmgr": "taskmgr.exe",
+def _default_known_apps() -> dict:
+    """Lista FECHADA de aplicativos que o AppsAgent pode abrir."""
+    if sys.platform.startswith("win"):
+        return {
+            "notepad": "notepad.exe",
+            "calc": "calc.exe",
+            "explorer": "explorer.exe",
+            "cmd": "cmd.exe",
+            "paint": "mspaint.exe",
+            "taskmgr": "taskmgr.exe",
+        }
+    if sys.platform == "darwin":
+        return {
+            "textedit": "TextEdit",
+            "calculator": "Calculator",
+            "finder": "Finder",
+            "terminal": "Terminal",
+        }
+    return {
+        "gedit": "gedit",
+        "calc": "gnome-calculator",
+        "files": "nautilus",
+        "terminal": "x-terminal-emulator",
     }
 
-    # --- Integracao futura da Onix -------------------------------------
-    # Quando a Onix rodar como servico HTTP local, aponte aqui.
-    # Ver integrations/onix_core_template.py
-    onix_api_url = "http://127.0.0.1:8710/interpret"
+
+@dataclass
+class Config:
+    system_name: str = "Onix OS"
+    version: str = __version__
+    workdir: str = field(default_factory=os.getcwd)
+    max_read_chars: int = 4000
+    known_apps: dict = field(default_factory=_default_known_apps)
+    onix_api_url: str = os.environ.get(
+        "ONIX_API_URL", "http://127.0.0.1:8710/interpret"
+    )
