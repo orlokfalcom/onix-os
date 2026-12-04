@@ -41,7 +41,14 @@ sudo apt-get update && sudo apt-get install -y debootstrap dosfstools rsync gdis
 
 | Flag | Obrigatória | Descrição |
 |---|---|---|
-| `--disk <dev>` | Sim | Disco alvo (`/dev/sdb`, `/dev/nvme0n1`, `/dev/loop0`). Nunca há padrão. |
+| `--disk <dev>` | Modo dedicado | Disco alvo (`/dev/sdb`, `/dev/nvme0n1`, `/dev/loop0`). Nunca há padrão. |
+| `--dual-boot` | Modo 2º SO | Instala como segundo SO preservando Windows e outras distros Linux (veja [DUAL_BOOT.md](DUAL_BOOT.md)). |
+| `--root-part <dev>` | Com `--dual-boot` | Partição destino do Onix OS (formatada como `ext4`; recusa NTFS por segurança). |
+| `--efi-part <dev>` | Dual-boot UEFI | Partição EFI existente (montada **sem formatar**). |
+| `--swap-part <dev>` | Não | Reutiliza partição `swap` existente no modo `--dual-boot`. |
+| `--onix-part <dev>` | Não | Partição dedicada para `/var/onix` no modo `--dual-boot`. |
+| `--windows-rtc` | Não | Configura RTC em hora local (`/etc/adjtime`) para dual-boot com Windows. |
+| `--bios` | Não | Instala GRUB em modo BIOS/Legacy (`i386-pc`) em vez de UEFI. |
 | `--check-env` | Não | Diagnóstico somente leitura do ambiente live (UEFI, RAM e ferramentas). |
 | `--dry-run` | Não | Executa fases 0 e 1 (validação + plano) sem escrever um byte no disco. |
 | `--yes` | Não | Modo automatizado/VM — dispensa digitar `MODEL SERIAL`. |

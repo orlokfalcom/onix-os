@@ -27,9 +27,18 @@ source "${SCRIPT_DIR}/lib/base_system.sh"
 source "${SCRIPT_DIR}/lib/onix_layer.sh"
 # shellcheck source=lib/bootloader.sh
 source "${SCRIPT_DIR}/lib/bootloader.sh"
+# shellcheck source=lib/dualboot.sh
+source "${SCRIPT_DIR}/lib/dualboot.sh"
 
 # Variaveis de CLI
 DISK=""
+DUAL_BOOT=0
+ROOT_PART=""
+EFI_PART=""
+SWAP_PART=""
+ONIX_PART=""
+WINDOWS_RTC=0
+FORCE_FORMAT_ROOT=0
 DRY_RUN=0
 CHECK_ENV=0
 AUTO_YES=0
@@ -46,25 +55,36 @@ INSTALL_START_TS=0
 
 usage() {
     cat <<EOF
-Uso: sudo ./onix-install.sh --disk /dev/sdX [opcoes]
+Uso:
+  Disco dedicado: sudo ./onix-install.sh --disk /dev/sdX [opcoes]
+  Dual-Boot:      sudo ./onix-install.sh --dual-boot --root-part /dev/sdX5 [--efi-part /dev/sdX1] [opcoes]
 
-Obrigatorio:
+Modo disco dedicado:
   --disk <dev>            Disco alvo (ex.: /dev/sdb, /dev/nvme0n1, /dev/loop0)
 
-Opcoes:
+Modo segundo sistema operacional (Dual-Boot Windows / Linux):
+  --dual-boot             Instala sem apagar Windows ou outras distros Linux
+  --root-part <dev>       Particao destino do Onix OS (sera formatada ext4)
+  --efi-part <dev>        Particao EFI existente (montada SEM formatar; obrigatoria em UEFI)
+  --swap-part <dev>       Particao swap existente (opcional)
+  --onix-part <dev>       Particao dedicada para /var/onix (opcional)
+  --windows-rtc           Configura RTC em hora local para compatibilidade com Windows
+  --force-format-root     Permite formatar --root-part mesmo se contiver NTFS
+
+Opcoes gerais:
   --check-env             Diagnostico somente leitura do ambiente live (ferramentas/UEFI/rede)
   --dry-run               Executa fases 0 e 1 (plano) sem tocar no disco
   --yes                   Modo automatizado/VM (dispensa confirmacao digitada)
-  --no-swap               Nao cria particao SWAP
+  --no-swap               Nao cria particao SWAP (modo disco dedicado)
   --preserve-onix         Reinstala EFI/ROOT preservando a particao /var/onix
   --tz <timezone>         Timezone (padrao: ${TIMEZONE_DEFAULT})
   --hostname <nome>       Hostname (padrao: ${HOSTNAME_DEFAULT})
   --password-onix <senha> Define senha do usuario '${ONIX_USER}'
   --onix-src <dir>        Diretorio do projeto Onix OS (main.py + onixos/)
   --firmware              Instala pacotes firmware-linux (hardware real)
+  --bios                  Usa bootloader BIOS/Legacy (GRUB i386-pc)
   --log <arquivo>         Caminho do log (padrao: ${INSTALL_LOG})
   --encrypt               [Extensao futura] Criptografia LUKS
-  --bios                  [Extensao futura] Boot BIOS/Legacy
   -h, --help              Mostra esta ajuda
 EOF
 }
@@ -76,6 +96,38 @@ parse_args() {
                 [ $# -ge 2 ] || die "--disk exige um argumento."
                 DISK="$2"
                 shift 2
+                ;;
+            --dual-boot)
+                DUAL_BOOT=1
+                shift
+                ;;
+            --root-part)
+                [ $# -ge 2 ] || die "--root-part exige um argumento."
+                ROOT_PART="$2"
+                shift 2
+                ;;
+            --efi-part)
+                [ $# -ge 2 ] || die "--efi-part exige um argumento."
+                EFI_PART="$2"
+                shift 2
+                ;;
+            --swap-part)
+                [ $# -ge 2 ] || die "--swap-part exige um argumento."
+                SWAP_PART="$2"
+                shift 2
+                ;;
+            --onix-part)
+                [ $# -ge 2 ] || die "--onix-part exige um argumento."
+                ONIX_PART="$2"
+                shift 2
+                ;;
+            --windows-rtc)
+                WINDOWS_RTC=1
+                shift
+                ;;
+            --force-format-root)
+                FORCE_FORMAT_ROOT=1
+                shift
                 ;;
             --check-env)
                 CHECK_ENV=1
@@ -183,51 +235,84 @@ phase_validate() {
     log_info "=== Fase 0: Validacao e travas de seguranca ==="
     detect_onix_src
     onix_layer_validate_src "${ONIX_SRC}"
-    safety_validate_all "${DISK}" "${DRY_RUN}" "${HOSTNAME_VAL}" "${TIMEZONE}"
+    safety_validate_hostname "${HOSTNAME_VAL}"
+    safety_validate_timezone "${TIMEZONE}"
+
+    if [ "${DUAL_BOOT}" -eq 1 ]; then
+        if [ "${DRY_RUN}" -eq 0 ]; then
+            safety_require_root
+        fi
+        dualboot_validate_parts "${ROOT_PART}" "${EFI_PART}" "${BIOS_MODE}" "${FORCE_FORMAT_ROOT}"
+    else
+        safety_validate_all "${DISK}" "${DRY_RUN}" "${HOSTNAME_VAL}" "${TIMEZONE}"
+    fi
 
     if [ "${DRY_RUN}" -eq 0 ]; then
         local cmd
-        for cmd in sfdisk partprobe mkfs.vfat mkfs.ext4 mkswap blkid debootstrap rsync mount umount chroot; do
+        for cmd in mkfs.ext4 blkid debootstrap rsync mount umount chroot; do
             require_cmd "${cmd}"
         done
+        if [ "${DUAL_BOOT}" -eq 0 ]; then
+            for cmd in sfdisk partprobe mkfs.vfat mkswap; do
+                require_cmd "${cmd}"
+            done
+        fi
         safety_check_mirror "${DEBIAN_MIRROR}"
     fi
 
-    local disk_mib ram_mib
-    disk_mib="$(sizing_detect_disk_mib "${DISK}")"
-    ram_mib="$(sizing_detect_ram_mib)"
-    sizing_compute "${disk_mib}" "${ram_mib}" "${NO_SWAP}" || exit 1
+    if [ "${DUAL_BOOT}" -eq 0 ]; then
+        local disk_mib ram_mib
+        disk_mib="$(sizing_detect_disk_mib "${DISK}")"
+        ram_mib="$(sizing_detect_ram_mib)"
+        sizing_compute "${disk_mib}" "${ram_mib}" "${NO_SWAP}" || exit 1
+    fi
     log_ok "Fase 0 concluida (origem Onix: ${ONIX_SRC})."
 }
 
 # Fase 1: exibicao do plano e confirmacao
 phase_plan() {
     log_info "=== Fase 1: Plano de instalacao ==="
-    sizing_print_plan "${DISK}"
-    if [ "${PRESERVE_ONIX}" -eq 0 ]; then
-        safety_show_destruction_warning "${DISK}"
+    if [ "${DUAL_BOOT}" -eq 1 ]; then
+        dualboot_print_plan "${ROOT_PART}" "${EFI_PART}" "${SWAP_PART}" "${ONIX_PART}" "${BIOS_MODE}"
+        safety_confirm_or_abort "${ROOT_PART}" "${AUTO_YES}" "${DRY_RUN}"
     else
-        log_warn "Modo --preserve-onix: EFI e ROOT serao formatadas; ONIX sera preservada."
+        sizing_print_plan "${DISK}"
+        if [ "${PRESERVE_ONIX}" -eq 0 ]; then
+            safety_show_destruction_warning "${DISK}"
+        else
+            log_warn "Modo --preserve-onix: EFI e ROOT serao formatadas; ONIX sera preservada."
+        fi
+        safety_confirm_or_abort "${DISK}" "${AUTO_YES}" "${DRY_RUN}"
     fi
-    safety_confirm_or_abort "${DISK}" "${AUTO_YES}" "${DRY_RUN}"
 }
 
 # Fase 2: particionamento e formatacao
 phase_partition() {
     log_info "=== Fase 2: Particionamento e formatacao ==="
-    partition_apply "${DISK}" "${PRESERVE_ONIX}"
+    if [ "${DUAL_BOOT}" -eq 1 ]; then
+        dualboot_prepare_and_mount "${ROOT_PART}" "${EFI_PART}" "${SWAP_PART}" "${ONIX_PART}" "${PRESERVE_ONIX}"
+    else
+        partition_apply "${DISK}" "${PRESERVE_ONIX}"
+    fi
 }
 
 # Fase 3: montagem
 phase_mount() {
     log_info "=== Fase 3: Montagem das particoes ==="
-    partition_mount_all
+    if [ "${DUAL_BOOT}" -eq 1 ]; then
+        log_ok "Particoes dual-boot ja montadas em ${MOUNT_ROOT}."
+    else
+        partition_mount_all
+    fi
 }
 
 # Fase 4: sistema base Debian
 phase_base() {
     log_info "=== Fase 4: Sistema base Debian (${DEBIAN_SUITE}) ==="
-    base_install "${HOSTNAME_VAL}" "${TIMEZONE}" "${INCLUDE_FIRMWARE}"
+    base_install "${HOSTNAME_VAL}" "${TIMEZONE}" "${INCLUDE_FIRMWARE}" "${DUAL_BOOT}" "${BIOS_MODE}"
+    if [ "${WINDOWS_RTC}" -eq 1 ]; then
+        dualboot_configure_windows_rtc
+    fi
 }
 
 # Fase 5: camada Onix
@@ -239,7 +324,7 @@ phase_onix() {
 # Fase 6: bootloader GRUB
 phase_boot() {
     log_info "=== Fase 6: Bootloader GRUB ==="
-    bootloader_install "${DISK}" "${BIOS_MODE}"
+    bootloader_install "${DISK}" "${BIOS_MODE}" "${DUAL_BOOT}"
 }
 
 # Fase 7: desmontagem e resumo final

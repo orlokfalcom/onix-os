@@ -20,12 +20,14 @@ base_generate_fstab() {
     local uuid_root uuid_efi uuid_swap uuid_onix
 
     uuid_root="$(blkid -s UUID -o value "${PART_ROOT}")"
-    uuid_efi="$(blkid -s UUID -o value "${PART_EFI}")"
 
     {
         echo "# /etc/fstab gerado automaticamente pelo instalador do Onix OS"
         echo "UUID=${uuid_root}  /          ext4  errors=remount-ro            0  1"
-        echo "UUID=${uuid_efi}   /boot/efi  vfat  umask=0077,nodev,nosuid,noexec  0  2"
+        if [ -n "${PART_EFI}" ]; then
+            uuid_efi="$(blkid -s UUID -o value "${PART_EFI}")"
+            echo "UUID=${uuid_efi}   /boot/efi  vfat  umask=0077,nodev,nosuid,noexec  0  2"
+        fi
         if [ -n "${PART_SWAP}" ]; then
             uuid_swap="$(blkid -s UUID -o value "${PART_SWAP}")"
             echo "UUID=${uuid_swap}  none       swap  sw                           0  0"
@@ -43,6 +45,8 @@ base_configure_system() {
     local hostname_val="$1"
     local tz_val="$2"
     local include_firmware="${3:-0}"
+    local dual_boot="${4:-0}"
+    local bios_mode="${5:-0}"
 
     log_info "Configurando hostname (${hostname_val}), timezone (${tz_val}) e rede DHCP..."
     printf '%s\n' "${hostname_val}" > "${MOUNT_ROOT}/etc/hostname"
@@ -82,6 +86,17 @@ EOF
     if [ "${include_firmware}" -eq 1 ]; then
         pkgs+=("${FIRMWARE_PACKAGES[@]}")
     fi
+    if [ "${dual_boot}" -eq 1 ]; then
+        pkgs+=("${DUALBOOT_PACKAGES[@]}")
+    fi
+    if [ "${bios_mode}" -eq 1 ]; then
+        # Substitui grub-efi-amd64 por grub-pc em sistemas BIOS/Legacy
+        local filtered=() p
+        for p in "${pkgs[@]}"; do
+            [ "${p}" = "grub-efi-amd64" ] || filtered+=("${p}")
+        done
+        pkgs=("${filtered[@]}" "${BIOS_GRUB_PACKAGES[@]}")
+    fi
 
     log_info "Instalando pacotes base no chroot (${#pkgs[@]} pacotes)..."
     retry_cmd 3 4 chroot "${MOUNT_ROOT}" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -c "
@@ -107,6 +122,8 @@ base_install() {
     local hostname_val="$1"
     local tz_val="$2"
     local include_firmware="${3:-0}"
+    local dual_boot="${4:-0}"
+    local bios_mode="${5:-0}"
 
     log_info "Executando debootstrap (${DEBIAN_SUITE} / ${DEBIAN_ARCH}) em ${MOUNT_ROOT}..."
     retry_cmd 3 5 run_disk_cmd debootstrap --arch="${DEBIAN_ARCH}" --variant=minbase \
@@ -114,5 +131,5 @@ base_install() {
 
     base_mount_pseudo_fs
     base_generate_fstab
-    base_configure_system "${hostname_val}" "${tz_val}" "${include_firmware}"
+    base_configure_system "${hostname_val}" "${tz_val}" "${include_firmware}" "${dual_boot}" "${bios_mode}"
 }

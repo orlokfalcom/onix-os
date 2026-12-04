@@ -17,6 +17,8 @@ source "${INSTALLER_DIR}/lib/common.sh"
 source "${INSTALLER_DIR}/lib/safety.sh"
 # shellcheck source=../lib/sizing.sh
 source "${INSTALLER_DIR}/lib/sizing.sh"
+# shellcheck source=../lib/dualboot.sh
+source "${INSTALLER_DIR}/lib/dualboot.sh"
 
 FAILS=0
 
@@ -127,7 +129,7 @@ run_unit_tests() {
         fail "validacao hostname valido" "recusou onix-os-01"
     fi
 
-    if (safety_validate_hostname "invalido_com espaço!") 2>/dev/null; then
+    if (safety_validate_hostname "invalido_com espaco!") 2>/dev/null; then
         fail "validacao hostname invalido" "aceitou hostname invalido"
     else
         pass "validacao hostname invalido recusado"
@@ -167,6 +169,30 @@ run_unit_tests() {
         pass "retry_cmd (sucesso e falha apos tentativas)"
     else
         fail "retry_cmd" "comportamento inesperado"
+    fi
+
+    if "${INSTALLER_DIR}/onix-install.sh" --dual-boot --dry-run >/dev/null 2>&1; then
+        fail "trava --dual-boot sem --root-part" "aceitou execucao sem --root-part"
+    else
+        pass "trava --dual-boot exige --root-part"
+    fi
+
+    local tmp_grub="/tmp/onix-grub-test-$$"
+    printf 'GRUB_TIMEOUT=2\n#GRUB_DISABLE_OS_PROBER=true\n' > "${tmp_grub}"
+    dualboot_configure_grub_defaults "${tmp_grub}"
+    if grep -q '^GRUB_TIMEOUT=8$' "${tmp_grub}" && grep -q '^GRUB_DISABLE_OS_PROBER=false$' "${tmp_grub}"; then
+        pass "dualboot GRUB os-prober e timeout=8"
+    else
+        fail "dualboot GRUB config" "configuracao incorreta"
+    fi
+    rm -f "${tmp_grub}"
+
+    local fw
+    fw="$(dualboot_detect_firmware)"
+    if [ "${fw}" = "uefi" ] || [ "${fw}" = "bios" ]; then
+        pass "dualboot_detect_firmware (${fw})"
+    else
+        fail "dualboot_detect_firmware" "retorno inesperado: ${fw}"
     fi
 
     if [ "${FAILS}" -gt 0 ]; then
