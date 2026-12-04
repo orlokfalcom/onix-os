@@ -43,3 +43,7 @@ class Config:
     onix_api_url: str = os.environ.get(
         "ONIX_API_URL", "http://127.0.0.1:8710/interpret"
     )
+    audit_log_path: str = ".onix_audit.jsonl"
+    fim_baseline_path: str = ".onix_fim_baseline.json"
+    max_scan_files: int = 500
+    max_scan_bytes: int = 1048576

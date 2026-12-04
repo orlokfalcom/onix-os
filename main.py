@@ -3,6 +3,7 @@
 Uso:
     python main.py                       console interativo
     python main.py --exec "sistema"      executa um comando e sai
+    python main.py --exec "hardening"    avalia postura defensiva local
     python main.py --exec "abrir notepad" --dry-run
     python main.py --selftest            bateria de testes
 """
@@ -23,85 +24,160 @@ from onixos.core.intent import Action, Intent  # noqa: E402
 from onixos.core.router import Router  # noqa: E402
 from onixos.core.stub_core import StubCore  # noqa: E402
 from onixos.core_loader import load_core  # noqa: E402
+from onixos.security.audit import AuditLog  # noqa: E402
 from onixos.security.permissions import PermissionPolicy  # noqa: E402
 from onixos.shell.console import Console, confirm_prompt  # noqa: E402
 
 
 def run_selftest() -> int:
-    config = Config()
-    agents = build_agents(config)
-    dry = Router(agents, PermissionPolicy(), dry_run=True)
-    real = Router(agents, PermissionPolicy(), dry_run=False)
-    failures = []
+    tmpdir_root = tempfile.mkdtemp(prefix="onix_selftest_root_")
+    try:
+        config = Config(
+            audit_log_path=os.path.join(tmpdir_root, "audit.jsonl"),
+            fim_baseline_path=os.path.join(tmpdir_root, "fim.json"),
+        )
+        policy = PermissionPolicy()
+        audit_log = AuditLog(config.audit_log_path)
+        agents = build_agents(config, audit_log=audit_log, policy=policy)
+        dry = Router(agents, policy, dry_run=True, audit_log=audit_log)
+        real = Router(agents, policy, dry_run=False, audit_log=audit_log)
+        failures = []
 
-    def check(name, fn):
-        try:
-            ok = bool(fn())
-        except Exception as exc:
-            print("    excecao: %s: %s" % (type(exc).__name__, exc))
-            ok = False
-        print("[TEST] %s -> %s" % (name, "OK" if ok else "FALHOU"))
-        if not ok:
-            failures.append(name)
+        def check(name, fn):
+            try:
+                ok = bool(fn())
+            except Exception as exc:
+                print("    excecao: %s: %s" % (type(exc).__name__, exc))
+                ok = False
+            print("[TEST] %s -> %s" % (name, "OK" if ok else "FALHOU"))
+            if not ok:
+                failures.append(name)
 
-    def t_interpret():
-        intent = StubCore().interpret("abrir notepad")
-        if len(intent.actions) != 1:
-            return False
-        a = intent.actions[0]
-        return (a.agent, a.verb, a.args) == ("apps", "open", {"app": "notepad"})
+        def t_interpret():
+            intent = StubCore().interpret("abrir notepad")
+            if len(intent.actions) != 1:
+                return False
+            a = intent.actions[0]
+            return (a.agent, a.verb, a.args) == ("apps", "open", {"app": "notepad"})
 
-    def t_dry_run():
-        out = dry.execute(StubCore().interpret("abrir notepad"))
-        return "[DRY-RUN] apps.open" in out
+        def t_dry_run():
+            out = dry.execute(StubCore().interpret("abrir notepad"))
+            return "[DRY-RUN] apps.open" in out
 
-    def t_dangerous():
-        intent = Intent("x", "", [Action("files", "delete", {"path": "qualquer"})])
-        return "[NEGADO]" in dry.execute(intent) and "[NEGADO]" in real.execute(intent)
+        def t_dangerous():
+            intent = Intent("x", "", [Action("files", "delete", {"path": "qualquer"})])
+            return "[NEGADO]" in dry.execute(intent) and "[NEGADO]" in real.execute(intent)
 
-    def t_capability():
-        intent = Intent("x", "", [Action("system", "list", {"path": "."})])
-        return "[NEGADO]" in dry.execute(intent)
+        def t_capability():
+            intent = Intent("x", "", [Action("system", "list", {"path": "."})])
+            return "[NEGADO]" in dry.execute(intent)
 
-    def t_confirm():
-        tmpdir = tempfile.mkdtemp(prefix="onix_selftest_")
-        try:
-            target = os.path.join(tmpdir, "nao_deve_existir.txt")
-            intent = Intent("x", "", [
-                Action("files", "write", {"path": target, "content": "x"},
-                       description="escrever teste")
-            ])
-            out = real.execute(intent, confirm_fn=lambda a: False)
-            return "[CANCELADO]" in out and not os.path.exists(target)
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
+        def t_confirm():
+            tmpdir = tempfile.mkdtemp(prefix="onix_selftest_")
+            try:
+                target = os.path.join(tmpdir, "nao_deve_existir.txt")
+                intent = Intent(
+                    "x",
+                    "",
+                    [
+                        Action(
+                            "files",
+                            "write",
+                            {"path": target, "content": "x"},
+                            description="escrever teste",
+                        )
+                    ],
+                )
+                out = real.execute(intent, confirm_fn=lambda a: False)
+                return "[CANCELADO]" in out and not os.path.exists(target)
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
 
-    def t_unknown_agent():
-        intent = Intent("x", "", [Action("fantasma", "list", {})])
-        return "[ERRO]" in real.execute(intent)
+        def t_unknown_agent():
+            intent = Intent("x", "", [Action("fantasma", "list", {})])
+            return "[ERRO]" in real.execute(intent)
 
-    check("interpretacao", t_interpret)
-    check("roteamento dry-run", t_dry_run)
-    check("verbo perigoso negado", t_dangerous)
-    check("capability nao declarada", t_capability)
-    check("confirmacao humana", t_confirm)
-    check("agente desconhecido", t_unknown_agent)
+        def t_fim_detect():
+            sandbox = os.path.join(tmpdir_root, "fim_box")
+            os.makedirs(sandbox, exist_ok=True)
+            sample = os.path.join(sandbox, "config.txt")
+            with open(sample, "w", encoding="utf-8") as fh:
+                fh.write("versao=1\n")
+            base_intent = Intent("x", "", [Action("defense", "fim_baseline", {"path": sandbox})])
+            r1 = real.execute(base_intent, confirm_fn=lambda a: True)
+            ver_intent = Intent("x", "", [Action("defense", "fim_verify", {"path": sandbox})])
+            r2 = real.execute(ver_intent)
+            with open(sample, "w", encoding="utf-8") as fh:
+                fh.write("versao=2-modificada\n")
+            r3 = real.execute(ver_intent)
+            return "FIM baseline criado" in r1 and "[OK]" in r2 and "[ALERTA]" in r3 and "[MOD]" in r3
 
-    if failures:
-        print("SELFTEST FALHOU: %s" % ", ".join(failures))
-        return 1
-    print("SELFTEST OK")
-    return 0
+        def t_secret_scan():
+            sandbox = os.path.join(tmpdir_root, "sec_box")
+            os.makedirs(sandbox, exist_ok=True)
+            with open(os.path.join(sandbox, "env.py"), "w", encoding="utf-8") as fh:
+                fh.write('api_key = "supersecretvalue12345"\n')
+            out = real.execute(Intent("x", "", [Action("defense", "secret_scan", {"path": sandbox})]))
+            return "[ALERTA]" in out and "generic_secret" in out and "supersecretvalue12345" not in out
+
+        def t_audit_tamper():
+            log_path = os.path.join(tmpdir_root, "tamper.jsonl")
+            alog = AuditLog(log_path)
+            alog.record("system", "info", "ALLOW", "ok1")
+            alog.record("files", "list", "ALLOW", "ok2")
+            ok_before, count_before, _ = alog.verify_chain()
+            with open(log_path, "r", encoding="utf-8") as fh:
+                raw = fh.read()
+            with open(log_path, "w", encoding="utf-8") as fh:
+                fh.write(raw.replace("ok1", "adulterado", 1))
+            ok_after, _, msg_after = alog.verify_chain()
+            return ok_before and count_before == 2 and (not ok_after) and "adulterado" in msg_after
+
+        def t_hardening_and_sim():
+            h_out = real.execute(Intent("x", "", [Action("defense", "hardening_check", {})]))
+            s_out = real.execute(
+                Intent("x", "", [Action("defense", "policy_sim", {"agent": "files", "verb": "delete"})])
+            )
+            return "Postura defensiva local:" in h_out and "NEGADO" in s_out
+
+        check("interpretacao", t_interpret)
+        check("roteamento dry-run", t_dry_run)
+        check("verbo perigoso negado", t_dangerous)
+        check("capability nao declarada", t_capability)
+        check("confirmacao humana", t_confirm)
+        check("agente desconhecido", t_unknown_agent)
+        check("FIM integridade e deteccao", t_fim_detect)
+        check("scanner de segredos redigido", t_secret_scan)
+        check("auditoria encadeada anti-adulteracao", t_audit_tamper)
+        check("hardening e simulacao de politica", t_hardening_and_sim)
+
+        if failures:
+            print("SELFTEST FALHOU: %s" % ", ".join(failures))
+            return 1
+        print("SELFTEST OK")
+        return 0
+    finally:
+        shutil.rmtree(tmpdir_root, ignore_errors=True)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Onix OS - sistema orientado a IA")
-    parser.add_argument("--exec", dest="exec_cmd", metavar="COMANDO",
-                        help="interpreta e executa um comando e sai")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="mostra o plano sem executar (use com --exec)")
-    parser.add_argument("--selftest", action="store_true",
-                        help="roda a bateria de testes")
+    parser.add_argument(
+        "--exec",
+        dest="exec_cmd",
+        metavar="COMANDO",
+        help="interpreta e executa um comando e sai",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="mostra o plano sem executar (use com --exec)",
+    )
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="roda a bateria de testes",
+    )
     args = parser.parse_args(argv)
 
     if args.selftest:
@@ -109,7 +185,10 @@ def main(argv=None) -> int:
 
     config = Config()
     core, origin = load_core(config)
-    router = Router(build_agents(config), PermissionPolicy(), dry_run=args.dry_run)
+    policy = PermissionPolicy()
+    audit_log = AuditLog(config.audit_log_path)
+    agents = build_agents(config, audit_log=audit_log, policy=policy)
+    router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
 
     if args.exec_cmd is not None:
         try:

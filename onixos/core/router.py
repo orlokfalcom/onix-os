@@ -1,20 +1,30 @@
 """Router - orquestrador validador.
 
-Recebe um Intent, valida cada Action contra a politica e despacha
-para o agente correspondente. Um agente nunca derruba o sistema.
+Recebe um Intent, valida cada Action contra a politica, registra na
+trilha de auditoria e despacha para o agente correspondente.
+Um agente nunca derruba o sistema.
 """
 
 from onixos.security.permissions import PermissionPolicy
 
 
 class Router:
-    def __init__(self, agents, policy=None, dry_run=False):
+    def __init__(self, agents, policy=None, dry_run=False, audit_log=None):
         if isinstance(agents, dict):
             self.agents = dict(agents)
         else:
             self.agents = {a.name: a for a in agents}
         self.policy = policy or PermissionPolicy()
         self.dry_run = dry_run
+        self.audit_log = audit_log
+
+    def _audit(self, action, status: str, detail: str = "") -> None:
+        if self.audit_log is None:
+            return
+        try:
+            self.audit_log.record(action.agent, action.verb, status, detail)
+        except Exception:
+            pass
 
     def execute(self, intent, confirm_fn=None) -> str:
         if not intent.actions:
@@ -26,18 +36,22 @@ class Router:
 
             agent = self.agents.get(action.agent)
             if agent is None:
-                results.append("[ERRO] agente desconhecido: %s" % action.agent)
+                msg = "[ERRO] agente desconhecido: %s" % action.agent
+                self._audit(action, "ERROR", "agente desconhecido")
+                results.append(msg)
                 continue
 
             allowed, reason = self.policy.check(agent, action)
             if not allowed:
-                results.append("[NEGADO] %s - %s" % (desc, reason))
+                msg = "[NEGADO] %s - %s" % (desc, reason)
+                self._audit(action, "DENY", reason)
+                results.append(msg)
                 continue
 
             if self.dry_run:
-                results.append(
-                    "[DRY-RUN] %s.%s %s" % (action.agent, action.verb, action.args)
-                )
+                msg = "[DRY-RUN] %s.%s %s" % (action.agent, action.verb, action.args)
+                self._audit(action, "DRY_RUN", desc)
+                results.append(msg)
                 continue
 
             if action.requires_confirm:
@@ -48,12 +62,18 @@ class Router:
                     except (KeyboardInterrupt, EOFError):
                         ok = False
                 if not ok:
-                    results.append("[CANCELADO] %s" % desc)
+                    msg = "[CANCELADO] %s" % desc
+                    self._audit(action, "CANCEL", desc)
+                    results.append(msg)
                     continue
 
             try:
-                results.append(str(agent.handle(action)))
+                out = str(agent.handle(action))
+                self._audit(action, "ALLOW", desc)
+                results.append(out)
             except Exception as exc:  # isolamento de falhas
-                results.append("[ERRO] %s: %s" % (type(exc).__name__, exc))
+                msg = "[ERRO] %s: %s" % (type(exc).__name__, exc)
+                self._audit(action, "ERROR", "%s: %s" % (type(exc).__name__, exc))
+                results.append(msg)
 
         return "\n".join(results)

@@ -8,6 +8,7 @@ INTERNAL_HELP = (
     "  /status  nucleo, agentes e modo dry-run\n"
     "  /agents  agentes e capabilities\n"
     "  /core    nucleo de IA ativo\n"
+    "  /audit   integridade da trilha de auditoria\n"
     "  /exit    sair (tambem /sair, /quit, Ctrl+C, Ctrl+D)\n"
     "Qualquer outra linha e enviada ao nucleo de IA."
 )
@@ -15,8 +16,10 @@ INTERNAL_HELP = (
 
 def confirm_prompt(action) -> bool:
     try:
-        answer = input("Confirmar: %s? (s/N) " % (action.description or
-                                                   "%s.%s" % (action.agent, action.verb)))
+        answer = input(
+            "Confirmar: %s? (s/N) "
+            % (action.description or "%s.%s" % (action.agent, action.verb))
+        )
     except (KeyboardInterrupt, EOFError):
         print()
         return False
@@ -56,6 +59,13 @@ class Console:
                 print("  %-8s %s" % (name, ", ".join(sorted(agent.capabilities))))
         elif cmd == "/core":
             print("nucleo ativo: %s (%s)" % (self.core.name, self.origin))
+        elif cmd == "/audit":
+            audit = self.router.audit_log
+            if audit is None:
+                print("auditoria: desativada")
+            else:
+                ok, _, msg = audit.verify_chain()
+                print("[%s] %s" % ("OK" if ok else "ALERTA", msg))
         else:
             print("comando interno desconhecido: %s (use /help)" % cmd)
         return True

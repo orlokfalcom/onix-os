@@ -1,8 +1,10 @@
 # Onix OS
 
-Base de um sistema operacional orientado a IA. O usuário fala em linguagem natural,
+Base de um sistema operacional orientado a IA com foco em **segurança defensiva,
+auditoria local e administração controlada**. O usuário fala em linguagem natural,
 um **núcleo de IA plugável** interpreta e **agentes** executam ações reais no sistema
-operacional — sempre sob uma **política central de permissões**.
+operacional — sempre sob uma **política central de permissões** e uma **trilha de
+auditoria encadeada por SHA-256**.
 
 Hoje roda com um núcleo provisório (`stub`, parser determinístico em português).
 Quando `integrations/onix_core.py` existir, o núcleo real **Onix** assume sem alterar
@@ -16,11 +18,14 @@ nenhuma outra linha do sistema.
 ```bash
 python main.py                                   # console interativo
 python main.py --exec "sistema"                  # executa um comando e sai
+python main.py --exec "hardening"                # avalia postura defensiva local
 python main.py --exec "abrir notepad" --dry-run  # mostra o plano sem executar
 python main.py --selftest                        # bateria de testes (exit 0 = OK)
 ```
 
 ## Comandos do núcleo stub
+
+### Sistema e arquivos
 
 | Entrada | O que faz | Action gerada |
 |---|---|---|
@@ -31,6 +36,19 @@ python main.py --selftest                        # bateria de testes (exit 0 = O
 | `criar pasta <nome>` | Cria pasta (pede confirmação) | `files.mkdir {"path": ...}` |
 | `sistema` / `status` / `sysinfo` | SO, CPU, memória | `system.info {}` |
 | `eco <texto>` | Repete o texto | — |
+
+### Ferramentas nativas de defesa e auditoria (`DefenseAgent`)
+
+| Entrada | O que faz | Action gerada |
+|---|---|---|
+| `fim baseline [pasta]` | Cria snapshot SHA-256 de integridade (pede confirmação) | `defense.fim_baseline` |
+| `fim verificar [pasta]` | Detecta arquivos modificados, adicionados ou removidos | `defense.fim_verify` |
+| `segredos [pasta]` | Escaneia código/texto local por credenciais expostas (saída redigida) | `defense.secret_scan` |
+| `entropia [pasta]` | Calcula entropia de Shannon para sinalizar arquivos anômalos | `defense.entropy_scan` |
+| `auditoria` / `auditoria verificar` | Verifica a cadeia SHA-256 anti-adulteração do log | `defense.audit_verify` |
+| `auditoria log [n]` | Exibe os últimos `n` eventos da trilha de auditoria | `defense.audit_tail` |
+| `hardening` / `postura` | Avalia postura defensiva local e gera pontuação + recomendações | `defense.hardening_check` |
+| `simular <agente> <verbo>` | Simula decisão da política de permissões sem executar nada | `defense.policy_sim` |
 
 Apps permitidos no Windows: `notepad`, `calc`, `explorer`, `cmd`, `paint`, `taskmgr`
 (definidos em `onixos/config.py`).
@@ -43,6 +61,7 @@ Apps permitidos no Windows: `notepad`, `calc`, `explorer`, `cmd`, `paint`, `task
 | `/status` | Núcleo, nº de agentes, dry-run |
 | `/agents` | Agentes e capabilities |
 | `/core` | Núcleo de IA ativo |
+| `/audit` | Integridade da trilha de auditoria |
 | `/exit`, `/sair`, `/quit` | Sair (Ctrl+C / Ctrl+D também) |
 
 ## Integrar a Onix
@@ -56,7 +75,7 @@ Veja [ARQUITETURA.md](ARQUITETURA.md).
 
 ## Roadmap
 
-1. **Base** *(atual)* — núcleo plugável, agentes, permissões, console, selftest.
+1. **Base defensiva** *(atual)* — núcleo plugável, agentes, permissões, auditoria SHA-256, FIM, scanner de segredos/entropia, hardening, selftest.
 2. **Integrar a Onix** — núcleo de IA real via `integrations/onix_core.py`.
 3. **Kiosk Linux / WSL2** — Onix OS como shell único de uma sessão Linux mínima.
 4. **ISO própria** — distribuição inicializável com o Onix OS como interface principal.

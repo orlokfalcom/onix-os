@@ -14,7 +14,9 @@ class PermissionPolicy:
         )
         # Exigem confirmacao humana (marca requires_confirm).
         self.confirm_verbs = set(
-            confirm_verbs if confirm_verbs is not None else {"write", "mkdir"}
+            confirm_verbs
+            if confirm_verbs is not None
+            else {"write", "mkdir", "fim_baseline"}
         )
 
     def check(self, agent, action):

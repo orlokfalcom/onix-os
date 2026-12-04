@@ -15,7 +15,15 @@ HELP_TEXT = (
     "  escrever <arquivo> : <conteudo>\n"
     "  criar pasta <nome>\n"
     "  sistema | status | sysinfo\n"
-    "  eco <texto>"
+    "  eco <texto>\n"
+    "Defesa e auditoria local:\n"
+    "  fim baseline [pasta]\n"
+    "  fim verificar [pasta]\n"
+    "  segredos [pasta]\n"
+    "  entropia [pasta]\n"
+    "  auditoria [verificar | log [n]]\n"
+    "  hardening | postura\n"
+    "  simular <agente> <verbo>"
 )
 
 
@@ -79,6 +87,93 @@ class StubCore(AICore):
             intent.actions.append(
                 Action("system", "info", {}, description="informacoes do sistema")
             )
+        elif cmd == "fim":
+            subparts = rest.split(None, 1)
+            sub = subparts[0].lower() if subparts else ""
+            target = subparts[1].strip() if len(subparts) > 1 else "."
+            if sub == "baseline":
+                intent.reply = "Criando baseline FIM de %s..." % target
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "fim_baseline",
+                        {"path": target},
+                        description="criar baseline FIM de %s" % target,
+                    )
+                )
+            elif sub in ("verificar", "verify", "check"):
+                args = {"path": target} if len(subparts) > 1 else {}
+                intent.reply = "Verificando integridade FIM..."
+                intent.actions.append(
+                    Action("defense", "fim_verify", args, description="verificar integridade FIM")
+                )
+            else:
+                intent.reply = "Uso: fim baseline [pasta] | fim verificar [pasta]"
+        elif cmd in ("segredos", "secrets"):
+            target = rest or "."
+            intent.reply = "Analisando segredos expostos em %s..." % target
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "secret_scan",
+                    {"path": target},
+                    description="escanear segredos em %s" % target,
+                )
+            )
+        elif cmd in ("entropia", "entropy"):
+            target = rest or "."
+            intent.reply = "Analisando entropia de arquivos em %s..." % target
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "entropy_scan",
+                    {"path": target},
+                    description="analisar entropia em %s" % target,
+                )
+            )
+        elif cmd in ("auditoria", "audit"):
+            subparts = rest.split()
+            sub = subparts[0].lower() if subparts else "verificar"
+            if sub in ("verificar", "verify", "check"):
+                intent.reply = "Verificando integridade da trilha de auditoria..."
+                intent.actions.append(
+                    Action("defense", "audit_verify", {}, description="verificar auditoria")
+                )
+            elif sub in ("log", "tail"):
+                limit = 10
+                if len(subparts) > 1 and subparts[1].isdigit():
+                    limit = int(subparts[1])
+                intent.reply = "Lendo ultimos %d eventos de auditoria..." % limit
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "audit_tail",
+                        {"limit": limit},
+                        description="ler %d eventos de auditoria" % limit,
+                    )
+                )
+            else:
+                intent.reply = "Uso: auditoria [verificar | log [n]]"
+        elif cmd in ("hardening", "postura"):
+            intent.reply = "Avaliando postura defensiva local..."
+            intent.actions.append(
+                Action("defense", "hardening_check", {}, description="avaliar postura defensiva")
+            )
+        elif cmd in ("simular", "sim"):
+            subparts = rest.split()
+            if len(subparts) == 2:
+                ag, vb = subparts[0].lower(), subparts[1].lower()
+                intent.reply = "Simulando politica para %s.%s..." % (ag, vb)
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "policy_sim",
+                        {"agent": ag, "verb": vb},
+                        description="simular politica %s.%s" % (ag, vb),
+                    )
+                )
+            else:
+                intent.reply = "Uso: simular <agente> <verbo>"
         elif cmd == "eco":
             intent.reply = rest
         else:

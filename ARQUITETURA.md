@@ -13,25 +13,26 @@
                        └─────────┬─────────┘
                                  │ Intent { reply, actions[] }
                                  ▼
-                       ┌───────────────────┐
-                       │      Router       │  valida e despacha cada Action
-                       └─────────┬─────────┘
-                                 │ check(agent, action)
+                       ┌───────────────────┐     registro SHA-256
+                       │      Router       │ ─────────────────────► ┌────────────┐
+                       └─────────┬─────────┘                        │  AuditLog  │
+                                 │ check(agent, action)             └────────────┘
                                  ▼
                        ┌───────────────────┐
                        │ PermissionPolicy  │  nega / exige confirmação / permite
                        └─────────┬─────────┘
                                  │ (confirmação humana s/N se necessário)
                                  ▼
-             ┌───────────────┬───────────────┬───────────────┐
-             │  FilesAgent   │   AppsAgent   │  SystemAgent  │  verbos fechados
-             │ list/read/    │ open (lista   │ info          │
-             │ write/mkdir   │ fechada)      │               │
-             └───────┬───────┴───────┬───────┴───────┬───────┘
-                     ▼               ▼               ▼
-              ┌─────────────────────────────────────────────┐
-              │        Sistema Operacional (Win/Linux/Mac)  │
-              └─────────────────────────────────────────────┘
+       ┌──────────────┬──────────────┬──────────────┬───────────────────────┐
+       │  FilesAgent  │  AppsAgent   │ SystemAgent  │     DefenseAgent      │
+       │ list/read/   │ open (lista  │ info         │ fim / secret_scan /   │
+       │ write/mkdir  │ fechada)     │              │ entropy / audit /     │
+       │              │              │              │ hardening / policy_sim│
+       └──────┬───────┴──────┬───────┴──────┬───────┴───────────┬───────────┘
+              ▼              ▼              ▼                   ▼
+       ┌────────────────────────────────────────────────────────────────────┐
+       │               Sistema Operacional (Win/Linux/Mac)                  │
+       └────────────────────────────────────────────────────────────────────┘
 ```
 
 O núcleo de IA **decide** (texto livre → `Intent`); o sistema **executa**
@@ -42,29 +43,31 @@ O núcleo de IA **decide** (texto livre → `Intent`); o sistema **executa**
 | Arquivo | Responsabilidade |
 |---|---|
 | `main.py` | CLI (`--exec`, `--dry-run`, `--selftest`) e boot |
-| `onixos/config.py` | Configuração central (`known_apps`, `max_read_chars`, `onix_api_url`) |
+| `onixos/config.py` | Configuração central (`known_apps`, `max_read_chars`, `onix_api_url`, caminhos de auditoria/FIM) |
 | `onixos/core_loader.py` | Carrega `integrations/onix_core.py` ou cai para o stub |
 | `onixos/core/intent.py` | `Action` e `Intent` — linguagem franca do sistema |
 | `onixos/core/ai_core.py` | Contrato abstrato `AICore` (o contrato da Onix) |
 | `onixos/core/stub_core.py` | Núcleo provisório determinístico em português |
-| `onixos/core/router.py` | Orquestrador: agente → política → dry-run → confirmação → execução |
+| `onixos/core/router.py` | Orquestrador: agente → política → dry-run → confirmação → execução + auditoria |
 | `onixos/security/permissions.py` | Política central de permissões |
+| `onixos/security/audit.py` | Trilha de auditoria encadeada por SHA-256 (anti-adulteração) |
 | `onixos/agents/base_agent.py` | Contrato `BaseAgent` (`capabilities` + `do_<verb>`) |
 | `onixos/agents/files_agent.py` | Arquivos: `list`, `read`, `write`, `mkdir` |
 | `onixos/agents/apps_agent.py` | Apps: `open` (somente `known_apps`) |
 | `onixos/agents/system_agent.py` | Sistema: `info` (SO, CPU, memória) |
-| `onixos/shell/console.py` | REPL interativo e confirmação s/N |
+| `onixos/agents/defense_agent.py` | Defesa local: FIM, scanner de segredos, entropia, auditoria, hardening, simulação |
+| `onixos/shell/console.py` | REPL interativo, confirmação s/N e `/audit` |
 | `integrations/onix_core_template.py` | Gabarito do núcleo Onix (via HTTP) |
 
 ## Ordem de validação no Router
 
 Para cada `Action`:
 
-1. Agente inexistente → `[ERRO] agente desconhecido: X` (segue com as demais)
-2. Política nega → `[NEGADO] <desc> - <motivo>`
-3. `dry_run` → `[DRY-RUN] agent.verb args` (nada é executado)
-4. `requires_confirm` → `confirm_fn(action)`; recusa → `[CANCELADO]`
-5. `agent.handle(action)` em `try/except` → falha vira `[ERRO] Tipo: msg`
+1. Agente inexistente → `[ERRO] agente desconhecido: X` (registra `ERROR` e segue)
+2. Política nega → `[NEGADO] <desc> - <motivo>` (registra `DENY`)
+3. `dry_run` → `[DRY-RUN] agent.verb args` (registra `DRY_RUN`, nada é executado)
+4. `requires_confirm` → `confirm_fn(action)`; recusa → `[CANCELADO]` (registra `CANCEL`)
+5. `agent.handle(action)` em `try/except` → sucesso registra `ALLOW`; falha vira `[ERRO] Tipo: msg` e registra `ERROR`
 
 ## Modelo de segurança
 
@@ -72,10 +75,11 @@ Para cada `Action`:
    **e** implementados como `do_<verb>`.
 2. **Lista negra absoluta** — `delete`, `remove`, `rmdir`, `shutdown`, `reboot`,
    `format`, `kill` nunca passam, mesmo que o núcleo de IA insista e mesmo com confirmação.
-3. **Confirmação humana** — `write` e `mkdir` sempre pedem `s/N`. Vazio ou interrupção = não.
+3. **Confirmação humana** — `write`, `mkdir` e `fim_baseline` sempre pedem `s/N`. Vazio ou interrupção = não.
    A marcação `requires_confirm` é feita pela política, nunca confiada ao núcleo.
-4. **Isolamento de falhas** — exceção em um agente vira `[ERRO]`, o sistema continua.
-5. **Lista fechada de apps** — só abre executáveis de `config.known_apps`.
-6. **Sem execução arbitrária** — não existe verbo de shell/eval; o núcleo de IA nunca
+4. **Trilha de auditoria anti-adulteração** — todo evento do `Router` é gravado com encadeamento SHA-256 em `.onix_audit.jsonl`, verificável via `auditoria` ou `/audit`.
+5. **Isolamento de falhas** — exceção em um agente vira `[ERRO]`, o sistema continua.
+6. **Lista fechada de apps** — só abre executáveis de `config.known_apps`.
+7. **Sem execução arbitrária** — não existe verbo de shell/eval; o núcleo de IA nunca
    chama o SO diretamente.
-7. **Boot resiliente** — falha ao carregar a Onix gera `[AVISO]` e volta ao stub.
+8. **Boot resiliente** — falha ao carregar a Onix gera `[AVISO]` e volta ao stub.
