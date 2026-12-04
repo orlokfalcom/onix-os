@@ -23,7 +23,9 @@ HELP_TEXT = (
     "  entropia [pasta]\n"
     "  auditoria [verificar | log [n]]\n"
     "  hardening | postura\n"
-    "  simular <agente> <verbo>"
+    "  simular <agente> <verbo>\n"
+    "Base Linux / hardening / forense:\n"
+    "  linux info | servicos | kernel | forense | privacidade"
 )
 
 
@@ -174,6 +176,28 @@ class StubCore(AICore):
                 )
             else:
                 intent.reply = "Uso: simular <agente> <verbo>"
+        elif cmd == "linux":
+            sub = rest.split()[0].lower() if rest else "info"
+            mapping = {
+                "info": ("distro_info", "Coletando informacoes da base Linux..."),
+                "distro": ("distro_info", "Coletando informacoes da base Linux..."),
+                "servicos": ("services_audit", "Auditando servicos TCP em escuta local..."),
+                "services": ("services_audit", "Auditando servicos TCP em escuta local..."),
+                "portas": ("services_audit", "Auditando servicos TCP em escuta local..."),
+                "kernel": ("kernel_hardening", "Verificando hardening do kernel Linux..."),
+                "forense": ("forensic_snapshot", "Gerando snapshot forense local..."),
+                "forensic": ("forensic_snapshot", "Gerando snapshot forense local..."),
+                "privacidade": ("privacy_check", "Verificando postura de privacidade..."),
+                "privacy": ("privacy_check", "Verificando postura de privacidade..."),
+            }
+            if sub in mapping:
+                verb, msg = mapping[sub]
+                intent.reply = msg
+                intent.actions.append(
+                    Action("linux", verb, {}, description="linux %s" % sub)
+                )
+            else:
+                intent.reply = "Uso: linux info | servicos | kernel | forense | privacidade"
         elif cmd == "eco":
             intent.reply = rest
         else:

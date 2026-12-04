@@ -140,6 +140,18 @@ def run_selftest() -> int:
             )
             return "Postura defensiva local:" in h_out and "NEGADO" in s_out
 
+        def t_linux_agent():
+            d_out = real.execute(Intent("x", "", [Action("linux", "distro_info", {})]))
+            k_out = real.execute(Intent("x", "", [Action("linux", "kernel_hardening", {})]))
+            f_out = real.execute(Intent("x", "", [Action("linux", "forensic_snapshot", {})]))
+            p_out = real.execute(Intent("x", "", [Action("linux", "privacy_check", {})]))
+            return (
+                "Plataforma :" in d_out
+                and "kernel.randomize_va_space" in k_out
+                and '"audit_chain_ok"' in f_out
+                and "Postura de privacidade" in p_out
+            )
+
         check("interpretacao", t_interpret)
         check("roteamento dry-run", t_dry_run)
         check("verbo perigoso negado", t_dangerous)
@@ -150,6 +162,7 @@ def run_selftest() -> int:
         check("scanner de segredos redigido", t_secret_scan)
         check("auditoria encadeada anti-adulteracao", t_audit_tamper)
         check("hardening e simulacao de politica", t_hardening_and_sim)
+        check("base linux hardening privacidade forense", t_linux_agent)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

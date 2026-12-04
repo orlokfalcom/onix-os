@@ -1,0 +1,287 @@
+"""LinuxAgent - diagnostico defensivo da base Linux/Debian, hardening e forense local.
+
+Inspirado em principios defensivos de distros Linux endurecidas:
+- Servicos de rede desativados por padrao (auditoria de portas em escuta local)
+- Endurecimento de kernel (sysctl: ASLR, SYN cookies, kptr_restrict, dmesg_restrict...)
+- Privacidade e higiene local (execucao sem root, permissoes de arquivos sensiveis)
+- Coleta forense local somente leitura (snapshot estruturado)
+
+Verbos fechados:
+    distro_info       identifica base Linux/Debian/WSL2 ou SO hospedeiro
+    services_audit    audita portas em escuta local (sinaliza exposicao nao-loopback)
+    kernel_hardening  verifica parametros de hardening do kernel Linux
+    forensic_snapshot gera relatorio forense local somente leitura
+    privacy_check     avalia postura de privacidade e menor privilegio
+"""
+
+import json
+import os
+import platform
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+from onixos.agents.base_agent import BaseAgent
+
+KERNEL_BASELINE = [
+    ("kernel.randomize_va_space", "/proc/sys/kernel/randomize_va_space", "2"),
+    ("kernel.kptr_restrict", "/proc/sys/kernel/kptr_restrict", "2"),
+    ("kernel.dmesg_restrict", "/proc/sys/kernel/dmesg_restrict", "1"),
+    ("kernel.yama.ptrace_scope", "/proc/sys/kernel/yama/ptrace_scope", "1"),
+    ("net.ipv4.tcp_syncookies", "/proc/sys/net/ipv4/tcp_syncookies", "1"),
+    ("net.ipv4.conf.all.rp_filter", "/proc/sys/net/ipv4/conf/all/rp_filter", "1"),
+    ("net.ipv4.conf.all.accept_redirects", "/proc/sys/net/ipv4/conf/all/accept_redirects", "0"),
+]
+
+
+def _read_os_release() -> dict:
+    data = {}
+    if not os.path.isfile("/etc/os-release"):
+        return data
+    with open("/etc/os-release", "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            data[k.strip()] = v.strip().strip('"').strip("'")
+    return data
+
+
+def _is_wsl() -> bool:
+    rel = platform.release().lower()
+    if "microsoft" in rel or "wsl" in rel:
+        return True
+    if os.path.isfile("/proc/version"):
+        try:
+            with open("/proc/version", "r", encoding="ascii", errors="replace") as fh:
+                return "microsoft" in fh.read().lower()
+        except OSError:
+            pass
+    return False
+
+
+def _parse_proc_net_tcp(path: str, is_v6: bool = False) -> list:
+    listeners = []
+    if not os.path.isfile(path):
+        return listeners
+    try:
+        with open(path, "r", encoding="ascii", errors="replace") as fh:
+            lines = fh.readlines()[1:]
+    except OSError:
+        return listeners
+    for line in lines:
+        cols = line.split()
+        if len(cols) < 4 or cols[3] != "0A":  # 0A = TCP_LISTEN
+            continue
+        ip_hex, port_hex = cols[1].split(":")
+        port = int(port_hex, 16)
+        if not is_v6 and len(ip_hex) == 8:
+            octets = [str(int(ip_hex[i:i + 2], 16)) for i in (6, 4, 2, 0)]
+            addr = ".".join(octets)
+        else:
+            addr = "::" if ip_hex == "0" * 32 else ip_hex
+        listeners.append((addr, port))
+    return listeners
+
+
+def _windows_listeners() -> list:
+    listeners = []
+    try:
+        out = subprocess.check_output(
+            ["netstat", "-ano", "-p", "TCP"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return listeners
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[0].upper() == "TCP" and parts[3].upper() in ("LISTENING", "ESCUTANDO"):
+            local = parts[1]
+            if ":" in local:
+                addr, port_s = local.rsplit(":", 1)
+                if port_s.isdigit():
+                    listeners.append((addr, int(port_s)))
+    return listeners
+
+
+def _collect_listeners() -> list:
+    if sys.platform.startswith("linux"):
+        return _parse_proc_net_tcp("/proc/net/tcp", False) + _parse_proc_net_tcp("/proc/net/tcp6", True)
+    if sys.platform.startswith("win"):
+        return _windows_listeners()
+    return []
+
+
+class LinuxAgent(BaseAgent):
+    name = "linux"
+    description = "base Linux/Debian: hardening de kernel, servicos, privacidade e forense"
+    capabilities = {
+        "distro_info",
+        "services_audit",
+        "kernel_hardening",
+        "forensic_snapshot",
+        "privacy_check",
+    }
+
+    def __init__(self, config=None, audit_log=None):
+        super().__init__(config)
+        self.audit_log = audit_log
+
+    def do_distro_info(self) -> str:
+        os_rel = _read_os_release()
+        lines = [
+            "Plataforma : %s %s" % (platform.system(), platform.release()),
+            "Arquit.    : %s" % platform.machine(),
+        ]
+        if os_rel:
+            pretty = os_rel.get("PRETTY_NAME", os_rel.get("NAME", "Linux"))
+            id_like = os_rel.get("ID_LIKE", os_rel.get("ID", "?"))
+            lines.append("Distro     : %s (base: %s)" % (pretty, id_like))
+            lines.append("WSL2       : %s" % ("sim" if _is_wsl() else "nao"))
+        else:
+            lines.append("Base Linux : hospedeiro nao-Linux (use linux/Dockerfile ou WSL2 Debian)")
+            lines.append("Blueprints : linux/Dockerfile, linux/debian_hardening.sh, linux/sysctl-onix-hardening.conf")
+        return "\n".join(lines)
+
+    def do_services_audit(self) -> str:
+        listeners = _collect_listeners()
+        if not listeners:
+            return "[OK] Nenhuma porta TCP em escuta detectada (ou coleta indisponivel nesta plataforma)."
+        loopback = []
+        exposed = []
+        for addr, port in sorted(set(listeners), key=lambda x: (x[1], x[0])):
+            if addr in ("127.0.0.1", "::1", "[::1]") or addr.startswith("127."):
+                loopback.append((addr, port))
+            else:
+                exposed.append((addr, port))
+
+        lines = [
+            "Auditoria local de servicos TCP em escuta:",
+            "  loopback (isolados) : %d | expostos (todas interfaces): %d"
+            % (len(loopback), len(exposed)),
+        ]
+        if exposed:
+            lines.append("  [AVISO] Principio 'servicos de rede desativados por padrao': revise portas expostas:")
+            for addr, port in exposed[:20]:
+                lines.append("    [EXPOSTA]  %s:%d" % (addr, port))
+            if len(exposed) > 20:
+                lines.append("    ... (+%d portas)" % (len(exposed) - 20))
+        else:
+            lines.append("  [OK] Nenhum servico exposto fora de loopback.")
+        for addr, port in loopback[:10]:
+            lines.append("    [LOCAL]    %s:%d" % (addr, port))
+        return "\n".join(lines)
+
+    def do_kernel_hardening(self) -> str:
+        if not sys.platform.startswith("linux"):
+            lines = [
+                "Hardening de kernel Linux (modo referencia - hospedeiro atual: %s):"
+                % platform.system(),
+                "  Aplique em Debian/WSL2 com: sudo bash linux/debian_hardening.sh",
+                "  Baseline alvo (linux/sysctl-onix-hardening.conf):",
+            ]
+            for name, _, expected in KERNEL_BASELINE:
+                lines.append("    %s = %s" % (name, expected))
+            return "\n".join(lines)
+
+        ok_count = 0
+        lines = ["Auditoria de hardening do kernel Linux (/proc/sys):"]
+        for name, proc_path, expected in KERNEL_BASELINE:
+            if not os.path.isfile(proc_path):
+                lines.append("  [N/A]   %s (nao disponivel)" % name)
+                continue
+            try:
+                with open(proc_path, "r", encoding="ascii", errors="replace") as fh:
+                    val = fh.read().strip()
+            except OSError:
+                lines.append("  [N/A]   %s (sem permissao de leitura)" % name)
+                continue
+            if val == expected:
+                ok_count += 1
+                lines.append("  [OK]    %s = %s" % (name, val))
+            else:
+                lines.append("  [RISCO] %s = %s (recomendado: %s)" % (name, val, expected))
+        lines.append("Conformidade: %d/%d parametros" % (ok_count, len(KERNEL_BASELINE)))
+        return "\n".join(lines)
+
+    def do_privacy_check(self) -> str:
+        checks = []
+
+        # 1. Execucao sem privilegio de root/admin (menor privilegio)
+        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+        checks.append((
+            not is_root,
+            "Execucao sem privilegio root (menor privilegio)",
+            "execute o Onix OS com usuario dedicado sem root",
+        ))
+
+        # 2. Ausencia de variaveis de proxy nao confiaveis / telemetria
+        proxy_vars = [k for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY") if os.environ.get(k)]
+        checks.append((
+            not proxy_vars,
+            "Sem variaveis de proxy externas ativas",
+            "verifique variaveis: %s" % ", ".join(proxy_vars),
+        ))
+
+        # 3. Permissoes da pasta ~/.ssh (em sistemas POSIX)
+        ssh_dir = os.path.expanduser("~/.ssh")
+        if os.path.isdir(ssh_dir) and os.name == "posix":
+            mode = stat.S_IMODE(os.stat(ssh_dir).st_mode)
+            ssh_ok = (mode & 0o077) == 0
+            checks.append((
+                ssh_ok,
+                "Permissoes restritas em ~/.ssh (%o)" % mode,
+                "ajuste com: chmod 700 ~/.ssh",
+            ))
+        else:
+            checks.append((True, "Verificacao de ~/.ssh (nao aplicavel ou inexistente)", ""))
+
+        # 4. Historico de shell exposto no diretorio home
+        hist_files = [
+            f for f in (".bash_history", ".zsh_history", ".python_history")
+            if os.path.isfile(os.path.join(os.path.expanduser("~"), f))
+        ]
+        checks.append((
+            len(hist_files) == 0,
+            "Higiene de historico local (%d arquivo(s) encontrados)" % len(hist_files),
+            "revise ou limpe arquivos de historico se operar em sessao efemera",
+        ))
+
+        passed = sum(1 for ok, _, _ in checks if ok)
+        lines = ["Postura de privacidade e menor privilegio: %d/%d" % (passed, len(checks))]
+        for ok, label, advice in checks:
+            if ok:
+                lines.append("  [OK]     %s" % label)
+            else:
+                lines.append("  [AVISO]  %s -> %s" % (label, advice))
+        return "\n".join(lines)
+
+    def do_forensic_snapshot(self) -> str:
+        listeners = _collect_listeners()
+        exposed_count = sum(
+            1
+            for addr, _ in set(listeners)
+            if not (addr in ("127.0.0.1", "::1", "[::1]") or addr.startswith("127."))
+        )
+        audit_ok, audit_total, audit_msg = (
+            self.audit_log.verify_chain() if self.audit_log else (False, 0, "desativada")
+        )
+        snapshot = {
+            "collected_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "host": socket.gethostname(),
+            "platform": "%s %s (%s)" % (platform.system(), platform.release(), platform.machine()),
+            "python": platform.python_version(),
+            "distro": _read_os_release().get("PRETTY_NAME", platform.system()),
+            "is_wsl": _is_wsl(),
+            "tcp_listeners_total": len(set(listeners)),
+            "tcp_listeners_exposed": exposed_count,
+            "audit_chain_ok": audit_ok,
+            "audit_events": audit_total,
+            "audit_status": audit_msg,
+        }
+        return json.dumps(snapshot, indent=2, sort_keys=True)
