@@ -149,6 +149,15 @@ HELP_ENTRIES = [
         "examples": ["cabecalho main.py"],
         "tags": ["elf", "pe", "magic", "forense", "header"],
     },
+    {
+        "cmd": "escudo",
+        "category": "defesa",
+        "safety": "isca: confirmacao s/N | demais: leitura",
+        "summary": "Motor de contra-espionagem (canarios/honeytokens, anti-injection, persistencia, exfiltracao e matriz).",
+        "syntax": "escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz",
+        "examples": ["escudo matriz", "escudo persistencia", "escudo exfiltracao", "escudo isca ."],
+        "tags": ["shield", "espionagem", "honeytoken", "canario", "injection", "exfiltracao", "persistencia"],
+    },
     # --- Base Linux ---
     {
         "cmd": "linux",
