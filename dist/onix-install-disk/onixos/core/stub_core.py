@@ -5,6 +5,7 @@ deve produzir.
 """
 
 from onixos.core.ai_core import AICore
+from onixos.core.help_system import HelpSystem
 from onixos.core.intent import Action, Intent
 
 HELP_TEXT = (
@@ -27,6 +28,8 @@ HELP_TEXT = (
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
     "  cabecalho <arquivo>\n"
+    "Contra-espionagem e contra-medidas:\n"
+    "  escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz\n"
     "Base Linux / hardening / forense:\n"
     "  linux info | servicos | kernel | forense | privacidade | recursos | systemd | compat\n"
     "Prompts avancados:\n"
@@ -37,6 +40,9 @@ HELP_TEXT = (
 
 class StubCore(AICore):
     name = "stub"
+
+    def __init__(self):
+        self._help = HelpSystem()
 
     def interpret(self, user_input: str) -> Intent:
         text = (user_input or "").strip()
@@ -220,6 +226,43 @@ class StubCore(AICore):
                     description="inspecionar cabecalho de %s" % rest,
                 )
             )
+        elif cmd in ("escudo", "shield"):
+            subparts = rest.split(None, 1)
+            sub = subparts[0].lower() if subparts else "matriz"
+            arg = subparts[1].strip() if len(subparts) > 1 else ""
+            if sub in ("isca", "canary", "deploy"):
+                target = arg or "."
+                intent.reply = "Implantando honeytokens (canarios) em %s..." % target
+                intent.actions.append(
+                    Action("shield", "canary_deploy", {"path": target}, description="implantar canarios em %s" % target)
+                )
+            elif sub in ("verificar", "check"):
+                intent.reply = "Verificando integridade dos canarios anti-espionagem..."
+                intent.actions.append(
+                    Action("shield", "canary_check", {}, description="verificar canarios")
+                )
+            elif sub in ("analisar", "prompt", "scan"):
+                intent.reply = "Analisando texto no Prompt Shield..."
+                intent.actions.append(
+                    Action("shield", "prompt_shield", {"text": arg}, description="analisar texto no Prompt Shield")
+                )
+            elif sub in ("persistencia", "persistence", "hooks"):
+                intent.reply = "Auditando vetores de persistencia e hijack..."
+                intent.actions.append(
+                    Action("shield", "persistence_audit", {}, description="auditar persistencia")
+                )
+            elif sub in ("exfiltracao", "rede", "exfil"):
+                intent.reply = "Executando auditoria passiva contra exfiltracao..."
+                intent.actions.append(
+                    Action("shield", "net_exfil_audit", {}, description="auditoria anti-exfiltracao")
+                )
+            elif sub in ("matriz", "matrix"):
+                intent.reply = "Carregando matriz de contra-medidas ativas..."
+                intent.actions.append(
+                    Action("shield", "threat_matrix", {}, description="matriz de contra-medidas")
+                )
+            else:
+                intent.reply = "Uso: escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz"
         elif cmd == "linux":
             sub = rest.split()[0].lower() if rest else "info"
             mapping = {
@@ -249,8 +292,21 @@ class StubCore(AICore):
                     "Uso: linux info | servicos | kernel | forense | "
                     "privacidade | recursos | systemd | compat"
                 )
+        elif cmd in ("ajuda", "help"):
+            intent.reply = self._help.search(rest)
+        elif cmd in ("guia", "guide"):
+            intent.reply = self._help.guide(rest)
+        elif cmd == "tour":
+            intent.reply = self._help.tour()
         elif cmd == "eco":
             intent.reply = rest
         else:
-            intent.reply = "Nao entendi '%s'.\n%s" % (text, HELP_TEXT)
+            sugg = self._help.suggest(text)
+            if sugg:
+                intent.reply = "Nao entendi '%s'. Voce quis dizer: %s?\nUse 'ajuda <tema>' ou '/help'." % (
+                    text,
+                    ", ".join(sugg),
+                )
+            else:
+                intent.reply = "Nao entendi '%s'.\n%s" % (text, HELP_TEXT)
         return intent

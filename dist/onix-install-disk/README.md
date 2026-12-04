@@ -23,6 +23,16 @@ python main.py --exec "abrir notepad" --dry-run  # mostra o plano sem executar
 python main.py --selftest                        # bateria de testes (exit 0 = OK)
 ```
 
+## Gerador de Disco de Instalação (`Onix Disk Creator`)
+
+- **Interface gráfica (Windows — duplo clique):** execute `OnixDiskCreator.bat` (ou `python onix-disk-creator.pyz`).
+- **Interface gráfica (Linux/macOS):** `./OnixDiskCreator.sh` (ou `python3 onix-disk-creator.pyz`).
+- **Linha de comando (CLI):**
+  ```bash
+  python onix-disk-creator.pyz --output dist/onix-install-disk --zip dist/onix-install-disk.zip --profile dual-boot --blue-team
+  python onix-disk-creator.pyz --verify dist/onix-install-disk
+  ```
+
 ## Comandos do núcleo stub
 
 ### Sistema e arquivos

@@ -74,6 +74,11 @@ class FilesAgent(BaseAgent):
 
     def do_write(self, path, content="") -> str:
         target = _resolve(path)
+        lower_t = target.replace("\\", "/").lower()
+        protected_names = (".onix_audit.jsonl", ".onix_fim_baseline.json", ".onix_canaries.json")
+        protected_prefixes = ("/etc/shadow", "/etc/sudoers", "c:/windows/system32/")
+        if os.path.basename(lower_t) in protected_names or any(lower_t.startswith(p) for p in protected_prefixes):
+            return "[NEGADO] escrita bloqueada em arquivo protegido do sistema: %s" % target
         parent = os.path.dirname(target) or "."
         if not os.path.isdir(parent):
             return "[ERRO] diretorio pai nao encontrado: %s" % parent

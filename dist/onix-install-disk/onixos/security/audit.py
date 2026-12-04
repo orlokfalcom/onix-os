@@ -76,47 +76,49 @@ class AuditLog:
 
     def verify_chain(self):
         """Valida toda a cadeia de hashes. Retorna (integro, total, mensagem)."""
-        if not os.path.isfile(self.path):
-            return True, 0, "nenhum evento registrado ainda"
-        expected_prev = GENESIS_HASH
-        expected_seq = 1
-        total = 0
-        with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
-            for lineno, raw in enumerate(fh, 1):
-                line = raw.strip()
-                if not line:
-                    continue
-                total += 1
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    return False, total, "JSON invalido na linha %d" % lineno
-                if entry.get("seq") != expected_seq:
-                    return False, total, "sequencia quebrada na linha %d (esperado %d)" % (
-                        lineno,
-                        expected_seq,
-                    )
-                if entry.get("prev_hash") != expected_prev:
-                    return False, total, "encadeamento quebrado na linha %d" % lineno
-                calc = _compute_hash(entry)
-                if entry.get("hash") != calc:
-                    return False, total, "hash adulterado na linha %d" % lineno
-                expected_prev = calc
-                expected_seq += 1
-        return True, total, "cadeia integra (%d evento(s))" % total
+        with self._lock:
+            if not os.path.isfile(self.path):
+                return True, 0, "nenhum evento registrado ainda"
+            expected_prev = GENESIS_HASH
+            expected_seq = 1
+            total = 0
+            with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+                for lineno, raw in enumerate(fh, 1):
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    total += 1
+                    try:
+                        entry = json.loads(line)
+                    except json.JSONDecodeError:
+                        return False, total, "JSON invalido na linha %d" % lineno
+                    if entry.get("seq") != expected_seq:
+                        return False, total, "sequencia quebrada na linha %d (esperado %d)" % (
+                            lineno,
+                            expected_seq,
+                        )
+                    if entry.get("prev_hash") != expected_prev:
+                        return False, total, "encadeamento quebrado na linha %d" % lineno
+                    calc = _compute_hash(entry)
+                    if entry.get("hash") != calc:
+                        return False, total, "hash adulterado na linha %d" % lineno
+                    expected_prev = calc
+                    expected_seq += 1
+            return True, total, "cadeia integra (%d evento(s))" % total
 
     def tail(self, limit: int = 10) -> list:
-        if not os.path.isfile(self.path):
-            return []
-        entries = []
-        with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
-            for raw in fh:
-                line = raw.strip()
-                if not line:
-                    continue
-                try:
-                    entries.append(json.loads(line))
-                except json.JSONDecodeError:
-                    entries.append({"seq": "?", "ts": "?", "status": "CORROMPIDO",
-                                    "agent": "?", "verb": "?", "detail": line[:80]})
-        return entries[-max(1, int(limit)):]
+        with self._lock:
+            if not os.path.isfile(self.path):
+                return []
+            entries = []
+            with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+                for raw in fh:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    try:
+                        entries.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        entries.append({"seq": "?", "ts": "?", "status": "CORROMPIDO",
+                                        "agent": "?", "verb": "?", "detail": line[:80]})
+            return entries[-max(1, int(limit)):]

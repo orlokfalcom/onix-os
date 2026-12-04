@@ -4,6 +4,7 @@ import os
 import signal
 import sys
 
+from onixos.core.help_system import HelpSystem
 from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine
 
 YES = {"s", "sim", "y", "yes"}
@@ -31,6 +32,8 @@ INTERNAL_HELP = (
 
 COMPLETION_WORDS = [
     "/help",
+    "/guide",
+    "/tour",
     "/status",
     "/agents",
     "/core",
@@ -59,6 +62,11 @@ COMPLETION_WORDS = [
     "senha",
     "hexdump",
     "cabecalho",
+    "escudo matriz",
+    "escudo persistencia",
+    "escudo exfiltracao",
+    "escudo isca",
+    "escudo verificar",
     "linux info",
     "linux servicos",
     "linux kernel",
@@ -90,6 +98,7 @@ class Console:
         self.origin = origin
         self.router = router
         self.prompt_engine = prompt_engine or PromptEngine()
+        self.help_system = HelpSystem()
         self._running = True
         self._readline = None
         self._history_file = os.path.join(os.path.expanduser("~"), ".onix_history")
@@ -180,7 +189,13 @@ class Console:
         if cmd in ("/exit", "/sair", "/quit"):
             return False
         if cmd == "/help":
-            print(INTERNAL_HELP)
+            query = line[len(cmd):].strip()
+            print(self.help_system.search(query, active_mode=self.prompt_engine.mode))
+        elif cmd in ("/guide", "/guia"):
+            topic = line[len(cmd):].strip()
+            print(self.help_system.guide(topic))
+        elif cmd == "/tour":
+            print(self.help_system.tour())
         elif cmd == "/status":
             print("nucleo  : %s (%s)" % (self.core.name, self.origin))
             print("agentes : %d" % len(self.router.agents))

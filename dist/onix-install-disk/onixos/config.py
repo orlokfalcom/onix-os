@@ -47,5 +47,6 @@ class Config:
     )
     audit_log_path: str = ".onix_audit.jsonl"
     fim_baseline_path: str = ".onix_fim_baseline.json"
+    canary_db_path: str = ".onix_canaries.json"
     max_scan_files: int = 500
     max_scan_bytes: int = 1048576
