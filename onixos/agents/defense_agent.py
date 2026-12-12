@@ -16,13 +16,16 @@ import json
 import math
 import os
 import re
+import socket
 import struct
 import sys
+import tempfile
 import time
 import urllib.parse
 
 from onixos.agents.base_agent import BaseAgent
 from onixos.core.intent import Action
+from onixos.security.native_bridge import get_native_bridge
 from onixos.security.permissions import PermissionPolicy
 
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules"}
@@ -57,18 +60,33 @@ def _sha256_file(path: str) -> str:
 
 
 def _shannon_entropy(data: bytes) -> float:
-    if not data:
-        return 0.0
-    counts = [0] * 256
-    for b in data:
-        counts[b] += 1
-    length = len(data)
-    entropy = 0.0
-    for c in counts:
-        if c:
-            p = c / length
-            entropy -= p * math.log2(p)
-    return entropy
+    return get_native_bridge().shannon_entropy(data)
+
+
+def _atomic_write_json(path: str, payload: dict) -> None:
+    parent = os.path.dirname(path) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".onix_json_", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, sort_keys=True)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, path)
+        if os.name == "posix":
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def _redact(text: str) -> str:
@@ -92,6 +110,8 @@ class DefenseAgent(BaseAgent):
         "password_audit",
         "hexdump",
         "bin_header",
+        "security_report",
+        "native_status",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -128,13 +148,21 @@ class DefenseAgent(BaseAgent):
                     return found, truncated
         return found, truncated
 
+    def _excluded_state_files(self, bpath=None) -> list:
+        paths = [bpath or self._baseline_path()]
+        if self.audit_log is not None:
+            paths.append(self.audit_log.path)
+        canary_name = getattr(self.config, "canary_db_path", ".onix_canaries.json") if self.config else ".onix_canaries.json"
+        if canary_name:
+            paths.append(_resolve(canary_name))
+        return paths
+
     def do_fim_baseline(self, path=".", baseline=None) -> str:
         target = _resolve(path)
         if not os.path.isdir(target):
             return "[ERRO] pasta nao encontrada: %s" % target
         bpath = self._baseline_path(baseline)
-        audit_path = self.audit_log.path if self.audit_log else None
-        files, truncated = self._walk_files(target, exclude_paths=[bpath, audit_path])
+        files, truncated = self._walk_files(target, exclude_paths=self._excluded_state_files(bpath))
 
         entries = {}
         for full in files:
@@ -155,8 +183,7 @@ class DefenseAgent(BaseAgent):
             "file_count": len(entries),
             "files": entries,
         }
-        with open(bpath, "w", encoding="utf-8") as fh:
-            json.dump(snapshot, fh, indent=2, sort_keys=True)
+        _atomic_write_json(bpath, snapshot)
 
         msg = "FIM baseline criado: %s (%d arquivo(s) em %s)" % (bpath, len(entries), target)
         if truncated:
@@ -175,8 +202,7 @@ class DefenseAgent(BaseAgent):
             return "[ERRO] pasta nao encontrada: %s" % target
 
         old_files = snapshot.get("files", {})
-        audit_path = self.audit_log.path if self.audit_log else None
-        cur_list, _ = self._walk_files(target, exclude_paths=[bpath, audit_path])
+        cur_list, _ = self._walk_files(target, exclude_paths=self._excluded_state_files(bpath))
         cur_map = {os.path.relpath(p, target).replace("\\", "/"): p for p in cur_list}
 
         added = sorted(set(cur_map) - set(old_files))
@@ -215,9 +241,7 @@ class DefenseAgent(BaseAgent):
         if not os.path.isdir(target):
             return "[ERRO] pasta nao encontrada: %s" % target
         _, max_bytes = self._limits()
-        bpath = self._baseline_path()
-        audit_path = self.audit_log.path if self.audit_log else None
-        files, truncated = self._walk_files(target, exclude_paths=[bpath, audit_path])
+        files, truncated = self._walk_files(target, exclude_paths=self._excluded_state_files())
 
         findings = []
         scanned = 0
@@ -266,9 +290,7 @@ class DefenseAgent(BaseAgent):
             return "[ERRO] pasta nao encontrada: %s" % target
         limit_ent = float(threshold)
         _, max_bytes = self._limits()
-        bpath = self._baseline_path()
-        audit_path = self.audit_log.path if self.audit_log else None
-        files, truncated = self._walk_files(target, exclude_paths=[bpath, audit_path])
+        files, truncated = self._walk_files(target, exclude_paths=self._excluded_state_files())
 
         flagged = []
         scanned = 0
@@ -551,4 +573,121 @@ class DefenseAgent(BaseAgent):
         ]
         for d in details:
             lines.append("  %s" % d)
+        sig = get_native_bridge().windows_verify_signature(target)
+        if sig and sig.get("ok"):
+            if sig.get("authenticode_signed"):
+                lines.append("  Authenticode: ASSINADO (%s)" % sig.get("subject", "?"))
+            else:
+                lines.append("  Authenticode: sem assinatura digital embutida (verificado via C#/.NET)")
+        return "\n".join(lines)
+
+    def do_native_status(self) -> str:
+        """Exibe status dos aceleradores nativos poliglotas (Rust, C11, C#/.NET)."""
+        st = get_native_bridge().status()
+        lines = [
+            "=== Motores Nativos Poliglotas (NativeBridge FFI) ===",
+            "  Rust (onix_guard)     : %s" % st["rust_guard"],
+            "  C11  (onix_sandbox)   : %s (flags=0x%x)" % (st["c_sandbox"], st["c_sandbox_flags"]),
+            "  C#   (onix-win-guard) : %s" % st["csharp_win_guard"],
+        ]
+        win_posture = get_native_bridge().windows_posture()
+        if win_posture:
+            lines.append(
+                "  Postura Windows (C#)  : %d/%d | UAC=%s | Admin=%s | FW(Priv/Pub)=%s/%s | RDP_Off=%s"
+                % (
+                    win_posture.get("score", 0),
+                    win_posture.get("max_score", 5),
+                    "OK" if win_posture.get("uac_enabled") else "OFF",
+                    "SIM" if win_posture.get("is_admin") else "NAO",
+                    "ON" if win_posture.get("firewall_private") == 1 else "OFF",
+                    "ON" if win_posture.get("firewall_public") == 1 else "OFF",
+                    "SIM" if win_posture.get("rdp_disabled") else "NAO",
+                )
+            )
+        return "\n".join(lines)
+
+    def do_security_report(self, fmt="text") -> str:
+        """Gera relatorio executivo consolidado de postura, conformidade e auditoria."""
+        bridge = get_native_bridge()
+        native_st = bridge.status()
+        win_posture = bridge.windows_posture()
+        audit_summary = (
+            self.audit_log.summary()
+            if self.audit_log is not None
+            else {"chain_ok": False, "total_events": 0, "message": "auditoria desativada"}
+        )
+
+        # Avalia pilares de hardening
+        hardening_text = self.do_hardening_check()
+        ok_checks = hardening_text.count("[OK]")
+        risk_checks = hardening_text.count("[RISCO]")
+        total_checks = max(1, ok_checks + risk_checks)
+        score_pct = int((ok_checks / total_checks) * 100)
+
+        registry = self.agents_ref or {}
+        agents_meta = {
+            name: sorted(getattr(ag, "capabilities", set()))
+            for name, ag in sorted(registry.items())
+        }
+        total_verbs = sum(len(v) for v in agents_meta.values())
+
+        report = {
+            "system": getattr(self.config, "system_name", "Onix OS"),
+            "version": getattr(self.config, "version", "1.0.0"),
+            "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "host": socket.gethostname(),
+            "platform": "%s %s" % (sys.platform, "%d.%d.%d" % sys.version_info[:3]),
+            "posture_score_pct": score_pct,
+            "hardening_passed": ok_checks,
+            "hardening_total": total_checks,
+            "audit": audit_summary,
+            "agents_count": len(agents_meta),
+            "closed_verbs_count": total_verbs,
+            "denied_verbs": sorted(self.policy.denied_verbs),
+            "confirm_verbs": sorted(self.policy.confirm_verbs),
+            "native_engines": native_st,
+            "windows_native_posture": win_posture,
+        }
+
+        if str(fmt or "").strip().lower() == "json":
+            return json.dumps(report, indent=2, sort_keys=True)
+
+        grade = "EXCELENTE" if score_pct >= 95 else ("BOM" if score_pct >= 80 else "ATENCAO")
+        lines = [
+            "============================================================",
+            "  ONIX OS v%s - RELATORIO EXECUTIVO DE SEGURANCA" % report["version"],
+            "============================================================",
+            "  Gerado (UTC)    : %s | Host: %s" % (report["generated_utc"], report["host"]),
+            "  Postura Local   : %d%% (%d/%d controles) [%s]" % (score_pct, ok_checks, total_checks, grade),
+            "  Cadeia SHA-256  : %s (%d evento(s) registrados)" % (
+                "[OK] INTEGRA" if audit_summary.get("chain_ok") else "[ALERTA] ADULTERADA",
+                audit_summary.get("total_events", 0),
+            ),
+            "  Zero-Trust      : %d agente(s) | %d verbo(s) fechados | %d bloqueados | %d com confirmacao s/N"
+            % (
+                report["agents_count"],
+                report["closed_verbs_count"],
+                len(report["denied_verbs"]),
+                len(report["confirm_verbs"]),
+            ),
+            "  Motores Nativos : Rust=%s | C11=%s | C#=%s"
+            % (
+                "ATIVO" if native_st["rust_active"] else "FALLBACK",
+                "ATIVO" if native_st["c_active"] else "FALLBACK",
+                "ATIVO" if native_st["csharp_active"] else "N/A",
+            ),
+        ]
+        if win_posture:
+            lines.append(
+                "  Guarda Windows  : %d/%d [OK] (C#/.NET x64: UAC=%s, FW=%s/%s, RDP_Off=%s)"
+                % (
+                    win_posture.get("score", 0),
+                    win_posture.get("max_score", 5),
+                    "ON" if win_posture.get("uac_enabled") else "OFF",
+                    "ON" if win_posture.get("firewall_private") == 1 else "OFF",
+                    "ON" if win_posture.get("firewall_public") == 1 else "OFF",
+                    "SIM" if win_posture.get("rdp_disabled") else "NAO",
+                )
+            )
+        lines.append("============================================================")
         return "\n".join(lines)

@@ -139,8 +139,29 @@ class ShieldAgent(BaseAgent):
             }
             created.append(full)
 
-        with open(db_path, "w", encoding="utf-8") as fh:
-            json.dump({"canaries": records}, fh, indent=2, sort_keys=True)
+        parent = os.path.dirname(db_path) or "."
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_db = tempfile.mkstemp(prefix=".onix_canary_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"canaries": records}, fh, indent=2, sort_keys=True)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_db, db_path)
+            if os.name == "posix":
+                try:
+                    os.chmod(db_path, 0o600)
+                except OSError:
+                    pass
+        except Exception:
+            try:
+                os.unlink(tmp_db)
+            except OSError:
+                pass
+            raise
 
         lines = ["Honeytokens (canarios) implantados com sucesso (%d):" % len(created)]
         for c in created:
@@ -181,9 +202,10 @@ class ShieldAgent(BaseAgent):
             return "[ERRO] informe um texto para analisar (ex.: escudo analisar <texto>)"
 
         findings = []
-        if any(ch in BIDI_AND_ZW_CHARS for ch in sample):
+        tflags = get_native_bridge().scan_trojan_flags(sample)
+        if (tflags & 0x3) or any(ch in BIDI_AND_ZW_CHARS for ch in sample):
             findings.append(("trojan_source_unicode", "CRITICO", "caracteres ocultos bidi/zero-width detectados"))
-        if "\x00" in sample:
+        if (tflags & 0x4) or "\x00" in sample:
             findings.append(("null_byte", "ALTO", "byte nulo embutido"))
 
         for rule_id, sev, regex in INJECTION_RULES:

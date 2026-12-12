@@ -32,6 +32,7 @@ humana - nao importa o que a Onix responda.
 """
 
 import json
+import os
 import urllib.request
 
 from onixos.core.ai_core import AICore
@@ -46,6 +47,9 @@ class OnixCore(AICore):
     def __init__(self, config=None):
         self.config = config
         self.api_url = getattr(config, "onix_api_url", DEFAULT_URL) if config else DEFAULT_URL
+        self.api_token = (
+            getattr(config, "onix_api_token", "") if config else ""
+        ) or os.environ.get("ONIX_API_TOKEN", "")
         self.timeout = 60
 
     def startup(self) -> None:
@@ -55,15 +59,27 @@ class OnixCore(AICore):
 
     def _ask_onix(self, user_input: str) -> dict:
         """Envia a entrada ao nucleo Onix e devolve o dict de resposta."""
-        payload = json.dumps({"input": user_input}).encode("utf-8")
+        payload = json.dumps(
+            {
+                "input": user_input,
+                "system": getattr(self.config, "system_name", "Onix OS") if self.config else "Onix OS",
+                "version": getattr(self.config, "version", "1.0.0") if self.config else "1.0.0",
+            }
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.api_token:
+            headers["Authorization"] = "Bearer %s" % self.api_token
         req = urllib.request.Request(
             self.api_url,
             data=payload,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            data = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("resposta JSON invalida do nucleo Onix (esperado objeto)")
+        return data
 
     def interpret(self, user_input: str) -> Intent:
         try:
@@ -75,17 +91,20 @@ class OnixCore(AICore):
             )
 
         actions = []
-        for item in data.get("actions") or []:
-            if not isinstance(item, dict):
-                continue
-            actions.append(
-                Action(
-                    agent=str(item.get("agent", "")),
-                    verb=str(item.get("verb", "")),
-                    args=dict(item.get("args") or {}),
-                    description=str(item.get("description", "")),
+        raw_actions = data.get("actions") or []
+        if isinstance(raw_actions, list):
+            for item in raw_actions:
+                if not isinstance(item, dict):
+                    continue
+                args = item.get("args")
+                actions.append(
+                    Action(
+                        agent=str(item.get("agent", "")),
+                        verb=str(item.get("verb", "")),
+                        args=dict(args) if isinstance(args, dict) else {},
+                        description=str(item.get("description", "")),
+                    )
                 )
-            )
         return Intent(raw_input=user_input, reply=str(data.get("reply", "")), actions=actions)
 
     def shutdown(self) -> None:

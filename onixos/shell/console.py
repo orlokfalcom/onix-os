@@ -5,31 +5,15 @@ import signal
 import sys
 
 from onixos.core.help_system import HelpSystem
-from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine
+from onixos.core.prompt_engine import (
+    PROMPT_MODES,
+    PROMPT_TEMPLATES,
+    PromptEngine,
+    is_sensitive_command,
+)
 from onixos.shell.theme import THEMES, ThemeEngine
 
 YES = {"s", "sim", "y", "yes"}
-
-INTERNAL_HELP = (
-    "Comandos internos:\n"
-    "  /help              esta ajuda\n"
-    "  /status            nucleo, agentes, modo de prompt e dry-run\n"
-    "  /agents            agentes e capabilities\n"
-    "  /core              nucleo de IA ativo\n"
-    "  /audit             integridade da trilha de auditoria\n"
-    "  /health            saude dos agentes (Supervisor / Circuit Breaker)\n"
-    "  /events [n]        ultimos eventos do EventBus em memoria\n"
-    "  /reset [agente]    reinicia disjuntor(es) do Supervisor\n"
-    "  /mode [nome]       alterna modo de prompt (padrao|defesa|linux|conciso)\n"
-    "  /templates         lista templates multi-acao (@nome)\n"
-    "  /run <tpl> [arg]   executa um template de prompt\n"
-    "  /history [n]       mostra historico de prompts (use !! ou !n para repetir)\n"
-    "  /exit              sair (tambem /sair, /quit, Ctrl+C, Ctrl+D)\n"
-    "Recursos avancados:\n"
-    "  @<template> [arg]  atalho para template (ex: @auditoria-completa)\n"
-    "  cmd1 ; cmd2        encadeamento seguro de comandos\n"
-    "  $PWD $HOME $USER   expansao segura de variaveis de contexto"
-)
 
 COMPLETION_WORDS = [
     "/help",
@@ -55,6 +39,9 @@ COMPLETION_WORDS = [
     "criar pasta",
     "abrir",
     "hardening",
+    "relatorio",
+    "relatorio json",
+    "nativos",
     "fim baseline",
     "fim verificar",
     "segredos",
@@ -69,6 +56,7 @@ COMPLETION_WORDS = [
     "escudo exfiltracao",
     "escudo isca",
     "escudo verificar",
+    "escudo analisar",
     "linux info",
     "linux servicos",
     "linux kernel",
@@ -77,7 +65,9 @@ COMPLETION_WORDS = [
     "linux recursos",
     "linux systemd",
     "linux compat",
-    "neural",
+    "ajuda",
+    "guia",
+    "tour",
 ] + ["@" + k for k in sorted(PROMPT_TEMPLATES)]
 
 
@@ -260,7 +250,19 @@ class Console:
             print("comando interno desconhecido: %s (use /help)" % cmd)
         return True
 
+    def _scrub_readline_secret(self, line: str) -> None:
+        """Remove linha sensivel (ex.: senha ...) do historico readline antes de persistir."""
+        if self._readline is None or not is_sensitive_command(line):
+            return
+        try:
+            length = self._readline.get_current_history_length()
+            if length > 0:
+                self._readline.remove_history_item(length - 1)
+        except Exception:
+            pass
+
     def process(self, line: str) -> None:
+        self._scrub_readline_secret(line)
         resolved = self.prompt_engine.resolve_history(line)
         if resolved != line:
             print("[HIST] %s" % resolved)

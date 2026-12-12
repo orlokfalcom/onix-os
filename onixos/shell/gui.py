@@ -9,7 +9,7 @@ import threading
 import time
 
 from onixos.core.help_system import HelpSystem
-from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine
+from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine, is_sensitive_command
 
 PALETTE = {
     "bg": "#090D16",
@@ -26,6 +26,8 @@ PALETTE = {
 }
 
 DOCK_ACTIONS = [
+    ("Relatorio Executivo", "relatorio"),
+    ("Motores Poliglotas", "nativos"),
     ("Telemetria Sistema", "sistema"),
     ("Postura Hardening", "hardening"),
     ("Auditoria SHA-256", "auditoria"),
@@ -34,9 +36,8 @@ DOCK_ACTIONS = [
     ("Escudo: Exfiltracao", "escudo exfiltracao"),
     ("Linux: Kernel", "linux kernel"),
     ("Linux: Servicos TCP", "linux servicos"),
-    ("Linux: Compat POSIX", "linux compat"),
     ("Plano: Auditoria Total", "@auditoria-completa"),
-    ("Plano: Saude Sistema", "@saude-sistema"),
+    ("Plano: Contra-Espionagem", "@contra-espionagem"),
     ("Tour & Ajuda", "/tour"),
 ]
 
@@ -105,6 +106,17 @@ class OnixDesktop:
             pady=4,
         )
         audit_badge.pack(side=tk.LEFT, padx=6)
+
+        status_badge = tk.Label(
+            topbar,
+            text="PRONTO",
+            bg=PALETTE["card"],
+            fg=PALETTE["cyan"],
+            font=("Consolas", 9, "bold"),
+            padx=10,
+            pady=4,
+        )
+        status_badge.pack(side=tk.LEFT, padx=6)
 
         clock_lbl = tk.Label(
             topbar,
@@ -294,20 +306,41 @@ class OnixDesktop:
 
         def modal_confirm(action) -> bool:
             desc = action.description or "%s.%s" % (action.agent, action.verb)
-            return bool(messagebox.askyesno("Confirmacao Humana - Onix OS", "Confirmar acao:\n\n%s?" % desc))
+            done = threading.Event()
+            holder = [False]
+
+            def _ask():
+                holder[0] = bool(
+                    messagebox.askyesno(
+                        "Confirmacao Humana - Onix OS",
+                        "Confirmar acao:\n\n%s?" % desc,
+                    )
+                )
+                done.set()
+
+            root.after(0, _ask)
+            done.wait()
+            return holder[0]
+
+        def set_busy(busy: bool) -> None:
+            status_badge.configure(
+                text="EXECUTANDO..." if busy else "PRONTO",
+                fg=PALETTE["amber"] if busy else PALETTE["cyan"],
+            )
 
         def run_command_line(raw: str) -> None:
             line = (raw or "").strip()
             if not line:
                 return
-            self._cmd_history.append(line)
+            display_line = "%s [REDIGIDO]" % line.split()[0] if is_sensitive_command(line) else line
+            self._cmd_history.append(display_line)
             self._hist_idx = len(self._cmd_history)
-            append_console("\nonix> %s\n" % line, "cyan")
+            append_console("\nonix> %s\n" % display_line, "cyan")
 
             if line.startswith("/"):
-                parts = line.split(None, 1)
+                parts = line.split(None, 2)
                 c = parts[0].lower()
-                arg = parts[1].strip() if len(parts) > 1 else ""
+                arg = line[len(c):].strip()
                 if c in ("/exit", "/sair", "/quit"):
                     root.destroy()
                     return
@@ -317,32 +350,81 @@ class OnixDesktop:
                     append_console(self.help_system.guide(arg) + "\n")
                 elif c == "/tour":
                     append_console(self.help_system.tour() + "\n")
+                elif c == "/status":
+                    append_console(
+                        "nucleo  : %s (%s)\nagentes : %d\nmodo    : %s\ndry-run : %s\n"
+                        % (
+                            self.core.name,
+                            self.origin,
+                            len(self.router.agents),
+                            self.prompt_engine.mode,
+                            "sim" if self.router.dry_run else "nao",
+                        )
+                    )
+                elif c == "/agents":
+                    for name, agent in sorted(self.router.agents.items()):
+                        append_console("  %-8s %s\n" % (name, ", ".join(sorted(agent.capabilities))))
+                elif c == "/core":
+                    append_console("nucleo ativo: %s (%s)\n" % (self.core.name, self.origin))
                 elif c == "/health":
                     append_console(self.router.supervisor.report(self.router.agents.keys()) + "\n")
+                elif c == "/events":
+                    limit = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 10
+                    events = self.router.event_bus.recent(limit)
+                    if not events:
+                        append_console("Nenhum evento no EventBus.\n")
+                    else:
+                        for ev in events:
+                            append_console("  %s [%-16s] %s\n" % (ev["ts"], ev["topic"], ev["payload"]))
+                elif c == "/mode":
+                    if not arg:
+                        append_console("Modo atual: %s\n" % self.prompt_engine.mode)
+                    else:
+                        msg = self.prompt_engine.set_mode(arg)
+                        mode_var.set(self.prompt_engine.mode)
+                        append_console(msg + "\n", "cyan")
                 elif c == "/templates":
                     append_console(self.prompt_engine.list_templates() + "\n")
+                elif c == "/run" and len(parts) >= 2:
+                    tpl_arg = parts[2] if len(parts) > 2 else ""
+                    run_command_line("@%s %s" % (parts[1], tpl_arg))
+                    return
+                elif c == "/history":
+                    hist = self.prompt_engine.history
+                    if not hist:
+                        append_console("Historico vazio.\n")
+                    else:
+                        for idx, h in enumerate(hist[-15:], max(1, len(hist) - 14)):
+                            append_console("  %3d  %s\n" % (idx, h))
                 elif c == "/audit" and self.router.audit_log:
                     ok, _, msg = self.router.audit_log.verify_chain()
                     append_console("[%s] %s\n" % ("OK" if ok else "ALERTA", msg))
                 elif c == "/reset":
                     append_console(self.router.supervisor.reset(arg) + "\n")
                 else:
-                    append_console("Comando interno: %s (use /help)\n" % c, "amber")
+                    append_console("Comando interno desconhecido: %s (use /help)\n" % c, "amber")
                 refresh_hud()
                 return
 
-            try:
-                resolved = self.prompt_engine.resolve_history(line)
-                self.prompt_engine.record(resolved)
-                intent = self.prompt_engine.interpret(self.core, resolved)
-                if intent.reply and intent.actions:
-                    append_console(intent.reply + "\n", "cyan")
-                result = self.router.execute(intent, confirm_fn=modal_confirm)
-                if result:
-                    append_console(result + "\n")
-            except Exception as exc:
-                append_console("[ERRO] %s: %s\n" % (type(exc).__name__, exc), "crimson")
-            refresh_hud()
+            set_busy(True)
+
+            def _worker():
+                try:
+                    resolved = self.prompt_engine.resolve_history(line)
+                    self.prompt_engine.record(resolved)
+                    intent = self.prompt_engine.interpret(self.core, resolved)
+                    if intent.reply and intent.actions:
+                        root.after(0, lambda r=intent.reply: append_console(r + "\n", "cyan"))
+                    result = self.router.execute(intent, confirm_fn=modal_confirm)
+                    if result:
+                        root.after(0, lambda res=result: append_console(res + "\n"))
+                except Exception as exc:
+                    err = "[ERRO] %s: %s\n" % (type(exc).__name__, exc)
+                    root.after(0, lambda e=err: append_console(e, "crimson"))
+                finally:
+                    root.after(0, lambda: (set_busy(False), refresh_hud()))
+
+            threading.Thread(target=_worker, daemon=True).start()
 
         def on_submit(_evt=None):
             text = cmd_var.get()
