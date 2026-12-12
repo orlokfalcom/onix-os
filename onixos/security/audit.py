@@ -46,7 +46,11 @@ class AuditLog:
                     last_line = stripped
         if not last_line:
             return 0, GENESIS_HASH
-        data = json.loads(last_line)
+        try:
+            data = json.loads(last_line)
+        except json.JSONDecodeError:
+            # Mantem hash sentinela para nao mascarar corrupcao durante verify_chain
+            return 0, "CORRUPTED_" + hashlib.sha256(last_line.encode("utf-8")).hexdigest()[:54]
         return int(data.get("seq", 0)), str(data.get("hash", GENESIS_HASH))
 
     def record(self, agent: str, verb: str, status: str, detail: str = "") -> dict:
@@ -65,6 +69,7 @@ class AuditLog:
             parent = os.path.dirname(self.path)
             if parent:
                 os.makedirs(parent, exist_ok=True)
+            is_new = not os.path.exists(self.path)
             with open(self.path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry, sort_keys=True) + "\n")
                 fh.flush()
@@ -72,7 +77,46 @@ class AuditLog:
                     os.fsync(fh.fileno())
                 except OSError:
                     pass
+            if is_new and os.name == "posix":
+                try:
+                    os.chmod(self.path, 0o600)
+                except OSError:
+                    pass
             return entry
+
+    def summary(self) -> dict:
+        """Retorna resumo estruturado da trilha de auditoria (para SIEM/relatorios)."""
+        ok, total, msg = self.verify_chain()
+        by_status = {}
+        by_agent = {}
+        last_hash = GENESIS_HASH
+        with self._lock:
+            if os.path.isfile(self.path):
+                with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line:
+                            continue
+                        try:
+                            entry = json.loads(line)
+                        except json.JSONDecodeError:
+                            by_status["CORROMPIDO"] = by_status.get("CORROMPIDO", 0) + 1
+                            continue
+                        st = str(entry.get("status", "UNKNOWN"))
+                        ag = str(entry.get("agent", "?"))
+                        by_status[st] = by_status.get(st, 0) + 1
+                        by_agent[ag] = by_agent.get(ag, 0) + 1
+                        if entry.get("hash"):
+                            last_hash = str(entry["hash"])
+        return {
+            "path": self.path,
+            "chain_ok": ok,
+            "total_events": total,
+            "message": msg,
+            "last_hash": last_hash,
+            "by_status": by_status,
+            "by_agent": by_agent,
+        }
 
     def verify_chain(self):
         """Valida toda a cadeia de hashes. Retorna (integro, total, mensagem)."""

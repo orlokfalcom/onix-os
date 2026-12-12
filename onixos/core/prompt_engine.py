@@ -56,13 +56,42 @@ PROMPT_TEMPLATES = {
             Action("linux", "forensic_snapshot", {}, description="gerar snapshot forense"),
         ],
     },
+    "contra-espionagem": {
+        "description": "Verificacao de canarios + persistencia/hijack + auditoria anti-exfiltracao",
+        "actions": lambda arg: [
+            Action("shield", "canary_check", {}, description="verificar honeytokens"),
+            Action("shield", "persistence_audit", {}, description="auditar vetores de persistencia"),
+            Action("shield", "net_exfil_audit", {}, description="auditar exfiltracao de rede"),
+        ],
+    },
+    "relatorio-executivo": {
+        "description": "Relatorio executivo consolidado de postura, conformidade e telemetria",
+        "actions": lambda arg: [
+            Action("defense", "security_report", {"fmt": arg or "text"}, description="gerar relatorio executivo"),
+        ],
+    },
 }
+
+
+def is_sensitive_command(line: str) -> bool:
+    """Identifica comandos com credenciais que nao podem ficar em historico."""
+    tokens = (line or "").strip().lower().split()
+    if not tokens:
+        return False
+    return tokens[0] in ("senha", "password")
+
+
+def _is_prompt_shield_inspection(line: str) -> bool:
+    """Detecta comando de inspecao forense do Prompt Shield (preserva bytes suspeitos)."""
+    tokens = (line or "").strip().lower().split()
+    return len(tokens) >= 2 and tokens[0] in ("escudo", "shield") and tokens[1] in ("analisar", "prompt", "scan")
 
 
 class PromptEngine:
     def __init__(self, mode: str = "padrao"):
         self.mode = mode if mode in PROMPT_MODES else "padrao"
         self.history = []
+        self.sanitized_count = 0
 
     def set_mode(self, mode: str) -> str:
         key = (mode or "").strip().lower()
@@ -114,6 +143,8 @@ class PromptEngine:
     def record(self, line: str) -> None:
         cleaned = (line or "").strip()
         if cleaned and not cleaned.startswith("!"):
+            if is_sensitive_command(cleaned):
+                cleaned = "%s [REDIGIDO]" % cleaned.split()[0]
             self.history.append(cleaned)
             if len(self.history) > 200:
                 self.history = self.history[-200:]
@@ -175,18 +206,30 @@ class PromptEngine:
             "\u2066", "\u2067", "\u2068", "\u2069",
             "\u200b", "\u200c", "\u200d", "\ufeff",
         }
-        return "".join(ch for ch in (text or "") if ch not in blocked)
+        src = text or ""
+        out = "".join(ch for ch in src if ch not in blocked)
+        if len(out) != len(src):
+            self.sanitized_count += 1
+        return out
 
     def interpret(self, core, raw_line: str) -> Intent:
         """Executa sanitizacao, expansao de variaveis, templates (@nome) e encadeamento."""
-        cleaned = self.sanitize_input(raw_line)
+        raw = raw_line or ""
+        # Preserva caracteres suspeitos apenas quando o usuario pede inspecao forense no Prompt Shield
+        if _is_prompt_shield_inspection(raw):
+            intent = core.interpret(raw.strip())
+            intent.reply = self._apply_mode_reply(intent.reply)
+            return intent
+
+        cleaned = self.sanitize_input(raw)
         expanded = self.expand_vars(cleaned.strip())
         if not expanded:
-            return Intent(raw_input=raw_line or "", reply="")
+            return Intent(raw_input=raw, reply="")
 
-        # Encadeamento seguro com ';' respeitando aspas (exceto em 'escrever ... : ...')
+        # Encadeamento seguro com ';' respeitando aspas (exceto em 'escrever ... : ...' ou 'senha ...')
         segments = [expanded]
-        if ";" in expanded and not expanded.lower().startswith("escrever "):
+        lower_exp = expanded.lower()
+        if ";" in expanded and not lower_exp.startswith(("escrever ", "senha ", "password ")):
             segments = self._split_commands(expanded)
 
         if len(segments) == 1:
@@ -214,7 +257,7 @@ class PromptEngine:
             actions.extend(sub.actions)
 
         return Intent(
-            raw_input=raw_line,
+            raw_input=raw,
             reply="\n".join(replies),
             actions=actions,
         )

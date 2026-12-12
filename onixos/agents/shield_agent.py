@@ -15,10 +15,12 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
 from onixos.agents.base_agent import BaseAgent
+from onixos.security.native_bridge import get_native_bridge
 
 BIDI_AND_ZW_CHARS = {
     "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
