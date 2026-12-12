@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="onix-token" content="__ONIX_SESSION_TOKEN__" />
+  <title>Onix OS — Executive Security HUD</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <div>
+        <h1>ONIX OS</h1>
+        <span class="subtitle">AI-Native Zero-Trust Operating System</span>
+      </div>
+    </div>
+    <div class="badges">
+      <span id="badge-version" class="badge">v1.0.0</span>
+      <span id="badge-audit" class="badge badge-ok">SHA-256: VERIFICANDO</span>
+      <span id="badge-native" class="badge badge-accent">POLIGLOTA: CARREGANDO</span>
+      <button id="btn-refresh" class="btn-secondary">Atualizar Telemetria</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="kpis">
+      <article class="card">
+        <div class="kpi-label">Postura Defensiva</div>
+        <div id="kpi-score" class="kpi-value">--%</div>
+        <div id="kpi-score-sub" class="kpi-sub">Avaliando controles...</div>
+      </article>
+      <article class="card">
+        <div class="kpi-label">Cadeia SHA-256</div>
+        <div id="kpi-audit" class="kpi-value">--</div>
+        <div id="kpi-audit-sub" class="kpi-sub">Trilha anti-adulteração</div>
+      </article>
+      <article class="card">
+        <div class="kpi-label">Arquitetura Zero-Trust</div>
+        <div id="kpi-agents" class="kpi-value">--</div>
+        <div id="kpi-agents-sub" class="kpi-sub">Agentes & verbos fechados</div>
+      </article>
+      <article class="card">
+        <div class="kpi-label">Guarda Nativo</div>
+        <div id="kpi-native" class="kpi-value">--</div>
+        <div id="kpi-native-sub" class="kpi-sub">Rust / C11 / C# / Python</div>
+      </article>
+    </section>
+
+    <section class="workspace">
+      <aside class="card dock">
+        <h2>Ações Rápidas</h2>
+        <div class="dock-list">
+          <button class="dock-btn" data-cmd="relatorio">Relatório Executivo</button>
+          <button class="dock-btn" data-cmd="nativos">Motores Poliglotas (FFI)</button>
+          <button class="dock-btn" data-cmd="hardening">Postura & Hardening</button>
+          <button class="dock-btn" data-cmd="auditoria">Verificar Cadeia SHA-256</button>
+          <button class="dock-btn" data-cmd="escudo matriz">Escudo: Matriz de Ameaças</button>
+          <button class="dock-btn" data-cmd="escudo persistencia">Escudo: Persistência & Hijack</button>
+          <button class="dock-btn" data-cmd="escudo exfiltracao">Escudo: Anti-Exfiltração</button>
+          <button class="dock-btn" data-cmd="linux servicos">Auditoria de Portas TCP</button>
+          <button class="dock-btn" data-cmd="linux forense">Snapshot Forense JSON</button>
+          <button class="dock-btn" data-cmd="@auditoria-completa">Plano: Auditoria Completa</button>
+          <button class="dock-btn" data-cmd="@contra-espionagem">Plano: Contra-Espionagem</button>
+        </div>
+      </aside>
+
+      <section class="card console-panel">
+        <div class="console-header">
+          <h2>Console Zero-Trust (Loopback API)</h2>
+          <div class="controls">
+            <label class="toggle">
+              <input type="checkbox" id="chk-dryrun" />
+              <span>Dry-Run</span>
+            </label>
+            <select id="sel-mode">
+              <option value="defesa">Modo: Defesa</option>
+              <option value="padrao">Modo: Padrão</option>
+              <option value="linux">Modo: Linux</option>
+              <option value="conciso">Modo: Conciso</option>
+            </select>
+            <button id="btn-clear" class="btn-secondary">Limpar</button>
+          </div>
+        </div>
+        <pre id="console-output" class="console-output"></pre>
+        <form id="cmd-form" class="cmd-bar">
+          <span class="prompt">onix&gt;</span>
+          <input
+            id="cmd-input"
+            type="text"
+            autocomplete="off"
+            placeholder="Digite um comando (ex.: sistema, relatorio, simular files delete, @auditoria-completa)"
+          />
+          <button type="submit" class="btn-primary">Executar</button>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

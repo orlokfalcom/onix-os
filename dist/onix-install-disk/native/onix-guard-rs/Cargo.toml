@@ -1,0 +1,17 @@
+[package]
+name = "onix_guard"
+version = "1.0.0"
+edition = "2021"
+description = "Memory-safe native cryptographic and threat-inspection library for Onix OS (C-ABI FFI, zero external crates)."
+license = "MIT"
+
+[lib]
+name = "onix_guard"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

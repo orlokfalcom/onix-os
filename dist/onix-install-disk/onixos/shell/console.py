@@ -5,30 +5,15 @@ import signal
 import sys
 
 from onixos.core.help_system import HelpSystem
-from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine
+from onixos.core.prompt_engine import (
+    PROMPT_MODES,
+    PROMPT_TEMPLATES,
+    PromptEngine,
+    is_sensitive_command,
+)
+from onixos.shell.theme import THEMES, ThemeEngine
 
 YES = {"s", "sim", "y", "yes"}
-
-INTERNAL_HELP = (
-    "Comandos internos:\n"
-    "  /help              esta ajuda\n"
-    "  /status            nucleo, agentes, modo de prompt e dry-run\n"
-    "  /agents            agentes e capabilities\n"
-    "  /core              nucleo de IA ativo\n"
-    "  /audit             integridade da trilha de auditoria\n"
-    "  /health            saude dos agentes (Supervisor / Circuit Breaker)\n"
-    "  /events [n]        ultimos eventos do EventBus em memoria\n"
-    "  /reset [agente]    reinicia disjuntor(es) do Supervisor\n"
-    "  /mode [nome]       alterna modo de prompt (padrao|defesa|linux|conciso)\n"
-    "  /templates         lista templates multi-acao (@nome)\n"
-    "  /run <tpl> [arg]   executa um template de prompt\n"
-    "  /history [n]       mostra historico de prompts (use !! ou !n para repetir)\n"
-    "  /exit              sair (tambem /sair, /quit, Ctrl+C, Ctrl+D)\n"
-    "Recursos avancados:\n"
-    "  @<template> [arg]  atalho para template (ex: @auditoria-completa)\n"
-    "  cmd1 ; cmd2        encadeamento seguro de comandos\n"
-    "  $PWD $HOME $USER   expansao segura de variaveis de contexto"
-)
 
 COMPLETION_WORDS = [
     "/help",
@@ -42,6 +27,7 @@ COMPLETION_WORDS = [
     "/events",
     "/reset",
     "/mode",
+    "/theme",
     "/templates",
     "/run",
     "/history",
@@ -53,6 +39,9 @@ COMPLETION_WORDS = [
     "criar pasta",
     "abrir",
     "hardening",
+    "relatorio",
+    "relatorio json",
+    "nativos",
     "fim baseline",
     "fim verificar",
     "segredos",
@@ -67,6 +56,7 @@ COMPLETION_WORDS = [
     "escudo exfiltracao",
     "escudo isca",
     "escudo verificar",
+    "escudo analisar",
     "linux info",
     "linux servicos",
     "linux kernel",
@@ -75,7 +65,9 @@ COMPLETION_WORDS = [
     "linux recursos",
     "linux systemd",
     "linux compat",
-    "neural",
+    "ajuda",
+    "guia",
+    "tour",
 ] + ["@" + k for k in sorted(PROMPT_TEMPLATES)]
 
 
@@ -92,13 +84,14 @@ def confirm_prompt(action) -> bool:
 
 
 class Console:
-    def __init__(self, config, core, origin, router, prompt_engine=None):
+    def __init__(self, config, core, origin, router, prompt_engine=None, theme=None):
         self.config = config
         self.core = core
         self.origin = origin
         self.router = router
         self.prompt_engine = prompt_engine or PromptEngine()
         self.help_system = HelpSystem()
+        self.theme = theme or ThemeEngine()
         self._running = True
         self._readline = None
         self._history_file = os.path.join(os.path.expanduser("~"), ".onix_history")
@@ -162,24 +155,20 @@ class Console:
             pass
 
     def _prompt_label(self) -> str:
-        if self.prompt_engine.mode == "padrao":
-            return "onix> "
-        return "onix[%s]> " % self.prompt_engine.mode
+        return self.theme.prompt(self.prompt_engine.mode)
 
     def banner(self) -> str:
-        return (
-            "==============================================\n"
-            " %s v%s\n"
-            " nucleo ativo: %s (%s) | modo: %s\n"
-            " digite /help para ajuda ou /templates\n"
-            "=============================================="
-            % (
-                self.config.system_name,
-                self.config.version,
-                self.core.name,
-                self.origin,
-                self.prompt_engine.mode,
-            )
+        audit_ok = True
+        if self.router.audit_log is not None:
+            audit_ok, _, _ = self.router.audit_log.verify_chain()
+        return self.theme.render_banner(
+            self.config.system_name,
+            self.config.version,
+            self.core.name,
+            self.origin,
+            self.prompt_engine.mode,
+            len(self.router.agents),
+            audit_ok,
         )
 
     def handle_internal(self, line: str) -> bool:
@@ -233,6 +222,13 @@ class Console:
                     print("  %-8s %s" % (m, desc))
             else:
                 print(self.prompt_engine.set_mode(parts[1]))
+        elif cmd == "/theme":
+            if len(parts) < 2:
+                print("Tema atual: %s (ANSI: %s)" % (self.theme.name, "ativo" if self.theme.enabled else "off"))
+                for tname, meta in sorted(THEMES.items()):
+                    print("  %-10s %s" % (tname, meta["desc"]))
+            else:
+                print(self.theme.set_theme(parts[1]))
         elif cmd == "/templates":
             print(self.prompt_engine.list_templates())
         elif cmd == "/run":
@@ -254,17 +250,29 @@ class Console:
             print("comando interno desconhecido: %s (use /help)" % cmd)
         return True
 
+    def _scrub_readline_secret(self, line: str) -> None:
+        """Remove linha sensivel (ex.: senha ...) do historico readline antes de persistir."""
+        if self._readline is None or not is_sensitive_command(line):
+            return
+        try:
+            length = self._readline.get_current_history_length()
+            if length > 0:
+                self._readline.remove_history_item(length - 1)
+        except Exception:
+            pass
+
     def process(self, line: str) -> None:
+        self._scrub_readline_secret(line)
         resolved = self.prompt_engine.resolve_history(line)
         if resolved != line:
             print("[HIST] %s" % resolved)
         self.prompt_engine.record(resolved)
         intent = self.prompt_engine.interpret(self.core, resolved)
         if intent.reply and intent.actions:
-            print(intent.reply)
+            print(self.theme.colorize_output(intent.reply))
         result = self.router.execute(intent, confirm_fn=confirm_prompt)
         if result:
-            print(result)
+            print(self.theme.colorize_output(result))
 
     def run(self) -> None:
         self._setup_posix_and_readline()

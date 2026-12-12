@@ -72,12 +72,34 @@ class FilesAgent(BaseAgent):
             data = data[:limit] + "\n... (truncado em %d caracteres)" % limit
         return data
 
+    def _protected_targets(self) -> set:
+        targets = set()
+        if self.config is not None:
+            for attr in ("audit_log_path", "fim_baseline_path", "canary_db_path"):
+                val = getattr(self.config, attr, "")
+                if val:
+                    targets.add(_resolve(val).replace("\\", "/").lower())
+        return targets
+
     def do_write(self, path, content="") -> str:
         target = _resolve(path)
         lower_t = target.replace("\\", "/").lower()
         protected_names = (".onix_audit.jsonl", ".onix_fim_baseline.json", ".onix_canaries.json")
-        protected_prefixes = ("/etc/shadow", "/etc/sudoers", "c:/windows/system32/")
-        if os.path.basename(lower_t) in protected_names or any(lower_t.startswith(p) for p in protected_prefixes):
+        protected_prefixes = (
+            "/etc/shadow",
+            "/etc/sudoers",
+            "/etc/ld.so.preload",
+            "/etc/cron",
+            "/etc/systemd/",
+            "c:/windows/system32/",
+        )
+        is_git_hook = "/.git/hooks/" in lower_t
+        if (
+            lower_t in self._protected_targets()
+            or os.path.basename(lower_t) in protected_names
+            or any(lower_t.startswith(p) for p in protected_prefixes)
+            or is_git_hook
+        ):
             return "[NEGADO] escrita bloqueada em arquivo protegido do sistema: %s" % target
         parent = os.path.dirname(target) or "."
         if not os.path.isdir(parent):

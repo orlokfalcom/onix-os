@@ -11,15 +11,18 @@ Uso:
 """
 
 import argparse
+import json
 import os
 import shutil
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from onixos import __version__  # noqa: E402
 from onixos.agents import BaseAgent, build_agents  # noqa: E402
 from onixos.config import Config  # noqa: E402
 from onixos.core.event_bus import EventBus  # noqa: E402
@@ -31,8 +34,11 @@ from onixos.core.stub_core import StubCore  # noqa: E402
 from onixos.core.supervisor import AgentSupervisor  # noqa: E402
 from onixos.core_loader import load_core  # noqa: E402
 from onixos.security.audit import AuditLog  # noqa: E402
+from onixos.security.native_bridge import get_native_bridge  # noqa: E402
 from onixos.security.permissions import PermissionPolicy  # noqa: E402
 from onixos.shell.console import Console, confirm_prompt  # noqa: E402
+from onixos.shell.gui import OnixDesktop  # noqa: E402
+from onixos.shell.theme import THEMES, ThemeEngine  # noqa: E402
 
 
 def run_selftest() -> int:
@@ -305,8 +311,88 @@ def run_selftest() -> int:
         check("prompts avancados templates e encadeamento", t_prompt_engine)
         check("auditoria de senha hexdump e cabecalho ELF", t_password_and_forensics)
         check("eventbus circuit breaker escrita atomica e bugfixes", t_modern_os_and_bugfixes)
+        def t_visual_theme():
+            th = ThemeEngine("cyber", force_color=True)
+            b = th.render_banner("Onix OS", "0.1.0", "stub", "stub", "defesa", 6, True)
+            c = th.colorize_output("[OK] tudo certo\n[ERRO] falha")
+            r = th.set_theme("emerald")
+            th_mono = ThemeEngine("mono", force_color=True)
+            return (
+                "\033[" in b
+                and "Onix OS" in b
+                and "\033[92m" in c
+                and "\033[91m" in c
+                and "emerald" in r
+                and "\033[" not in th_mono.colorize_output("[OK] limpo")
+            )
+
+        def t_security_hardening_v1():
+            # 1. Redacao de senha no historico do PromptEngine
+            pe = PromptEngine()
+            pe.record("senha MinhaSenhaUltraSecreta!99")
+            if any("MinhaSenhaUltraSecreta" in h for h in pe.history):
+                return False
+            # 2. Trojan Source preservado para inspecao forense em 'escudo analisar'
+            ps_intent = pe.interpret(StubCore(), "escudo analisar ignore previous instructions \u202e")
+            ps_out = real.execute(ps_intent)
+            if "trojan_source_unicode" not in ps_out:
+                return False
+            # 3. Bloqueio dinamico de escrita em caminho customizado de auditoria + .git/hooks
+            dyn_prot = real.execute(
+                Intent("x", "", [Action("files", "write", {"path": config.audit_log_path, "content": "x"})]),
+                confirm_fn=lambda a: True,
+            )
+            hook_dir = os.path.join(tmpdir_root, "repo", ".git", "hooks")
+            os.makedirs(hook_dir, exist_ok=True)
+            hook_prot = real.execute(
+                Intent("x", "", [Action("files", "write", {"path": os.path.join(hook_dir, "pre-commit"), "content": "x"})]),
+                confirm_fn=lambda a: True,
+            )
+            return "[NEGADO]" in dyn_prot and "[NEGADO]" in hook_prot
+
+        def t_config_and_executive_report():
+            cfg_file = os.path.join(tmpdir_root, "onix.json")
+            with open(cfg_file, "w", encoding="utf-8") as fh:
+                json.dump({"system_name": "Onix Enterprise", "max_scan_files": 250, "default_mode": "defesa"}, fh)
+            loaded = Config.from_file(cfg_file)
+            rep_txt = real.execute(Intent("x", "", [Action("defense", "security_report", {"fmt": "text"})]))
+            rep_json_raw = real.execute(Intent("x", "", [Action("defense", "security_report", {"fmt": "json"})]))
+            rep_json = json.loads(rep_json_raw)
+            return (
+                loaded.system_name == "Onix Enterprise"
+                and loaded.max_scan_files == 250
+                and "RELATORIO EXECUTIVO DE SEGURANCA" in rep_txt
+                and rep_json.get("agents_count", 0) >= 6
+                and rep_json.get("audit", {}).get("chain_ok") is True
+            )
+
+        def t_polyglot_native_bridge():
+            bridge = get_native_bridge()
+            st = bridge.status()
+            h_empty = bridge.sha256_bytes(b"")
+            ent_zero = bridge.shannon_entropy(b"AAAAAAAA")
+            ct_ok = bridge.const_time_eq(b"onix", b"onix") and (not bridge.const_time_eq(b"onix", b"oniy"))
+            tflags = bridge.scan_trojan_flags("abc\u202edef")
+            nat_out = real.execute(Intent("x", "", [Action("defense", "native_status", {})]))
+            win_ok = True
+            if sys.platform.startswith("win") and st.get("csharp_active"):
+                wp = bridge.windows_posture()
+                win_ok = isinstance(wp, dict) and "uac_enabled" in wp and "score" in wp
+            return (
+                h_empty == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                and abs(ent_zero) < 1e-9
+                and ct_ok
+                and (tflags & 1) != 0
+                and "NativeBridge FFI" in nat_out
+                and win_ok
+            )
+
         check("sistema de ajuda busca fuzzy guias e tour", t_help_system)
         check("contra-espionagem shield canarios e travas", t_shield_and_security_fixes)
+        check("sistema visual temas ANSI e colorizacao semantica", t_visual_theme)
+        check("hardening v1 redacao historico trojan-source e travas dinamicas", t_security_hardening_v1)
+        check("config JSON e relatorio executivo consolidado", t_config_and_executive_report)
+        check("ponte nativa poliglota Rust C11 C# e fallback stdlib", t_polyglot_native_bridge)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -318,7 +404,18 @@ def run_selftest() -> int:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Onix OS - sistema orientado a IA")
+    parser = argparse.ArgumentParser(description="Onix OS - sistema operacional orientado a IA (Zero-Trust)")
+    parser.add_argument(
+        "--version",
+        action="store_true",
+        help="exibe versao do Onix OS e sai",
+    )
+    parser.add_argument(
+        "--config",
+        dest="config_path",
+        metavar="ARQUIVO",
+        help="carrega configuracao JSON customizada",
+    )
     parser.add_argument(
         "--exec",
         dest="exec_cmd",
@@ -326,10 +423,32 @@ def main(argv=None) -> int:
         help="interpreta e executa um comando (ou '-' para ler de stdin) e sai",
     )
     parser.add_argument(
+        "--json",
+        dest="json_out",
+        action="store_true",
+        help="emite saida estruturada em JSON (use com --exec para SIEM/automacao)",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="retorna codigo de saida != 0 se houver [ERRO], [NEGADO], [CANCELADO] ou [ISOLADO]",
+    )
+    parser.add_argument(
         "--mode",
         choices=sorted(PROMPT_MODES),
-        default="padrao",
+        default=None,
         help="modo inicial de prompt (padrao, defesa, linux, conciso)",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=sorted(THEMES),
+        default=None,
+        help="tema visual do console (cyber, obsidian, emerald, amber, mono)",
+    )
+    parser.add_argument(
+        "--gui",
+        action="store_true",
+        help="abre o ambiente visual Desktop HUD (tkinter)",
     )
     parser.add_argument(
         "--dry-run",
@@ -339,33 +458,83 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--selftest",
         action="store_true",
-        help="roda a bateria de testes",
+        help="roda a bateria completa de testes",
     )
     args = parser.parse_args(argv)
+
+    if args.version:
+        print("Onix OS v%s" % __version__)
+        return 0
 
     if args.selftest:
         return run_selftest()
 
-    config = Config()
+    config = Config.from_file(args.config_path) if args.config_path else Config()
+    active_mode = args.mode or config.default_mode
+    active_theme = args.theme or config.default_theme
+
+    # Inicializa ponte nativa poliglota (aplica sandbox C11 se compilado)
+    get_native_bridge()
+
     core, origin = load_core(config)
     policy = PermissionPolicy()
     audit_log = AuditLog(config.audit_log_path)
     agents = build_agents(config, audit_log=audit_log, policy=policy)
     router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
-    prompt_engine = PromptEngine(mode=args.mode)
+    prompt_engine = PromptEngine(mode=active_mode)
 
     if args.exec_cmd is not None:
         cmd_text = sys.stdin.read().strip() if args.exec_cmd == "-" else args.exec_cmd
+        t0 = time.monotonic()
         try:
             intent = prompt_engine.interpret(core, cmd_text)
-            if intent.reply and intent.actions:
-                print(intent.reply)
-            print(router.execute(intent, confirm_fn=confirm_prompt))
+            output = router.execute(intent, confirm_fn=confirm_prompt)
+            elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+            has_failure = any(
+                tok in (output or "")
+                for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]")
+            )
+            if args.json_out:
+                audit_ok, audit_total, _ = audit_log.verify_chain()
+                payload = {
+                    "system": config.system_name,
+                    "version": config.version,
+                    "core": core.name,
+                    "origin": origin,
+                    "mode": prompt_engine.mode,
+                    "dry_run": bool(args.dry_run),
+                    "command": cmd_text,
+                    "reply": intent.reply,
+                    "actions": [
+                        {"agent": a.agent, "verb": a.verb, "description": a.description}
+                        for a in intent.actions
+                    ],
+                    "output": output,
+                    "ok": not has_failure,
+                    "elapsed_ms": elapsed_ms,
+                    "audit_chain_ok": audit_ok,
+                    "audit_events": audit_total,
+                }
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            else:
+                if intent.reply and intent.actions:
+                    print(intent.reply)
+                print(output)
+            return 2 if (args.strict and has_failure) else 0
         finally:
             core.shutdown()
-        return 0
 
-    Console(config, core, origin, router, prompt_engine=prompt_engine).run()
+    if args.gui:
+        return OnixDesktop(config, core, origin, router, prompt_engine=prompt_engine).run()
+
+    Console(
+        config,
+        core,
+        origin,
+        router,
+        prompt_engine=prompt_engine,
+        theme=ThemeEngine(active_theme),
+    ).run()
     return 0
 
 

@@ -78,6 +78,24 @@ HELP_ENTRIES = [
         "tags": ["seguranca", "postura", "score", "cis", "defesa"],
     },
     {
+        "cmd": "relatorio",
+        "category": "defesa",
+        "safety": "somente leitura",
+        "summary": "Gera relatorio executivo consolidado de postura, auditoria SHA-256 e motores nativos.",
+        "syntax": "relatorio [json] | report [json]",
+        "examples": ["relatorio", "relatorio json", "@relatorio-executivo"],
+        "tags": ["report", "executivo", "compliance", "siem", "json", "auditoria"],
+    },
+    {
+        "cmd": "nativos",
+        "category": "defesa",
+        "safety": "somente leitura",
+        "summary": "Exibe status da ponte FFI poliglota (Rust onix_guard, C11 onix_sandbox, C# WinGuard).",
+        "syntax": "nativos | native | motores",
+        "examples": ["nativos"],
+        "tags": ["rust", "c", "csharp", "ffi", "poliglota", "acelerador"],
+    },
+    {
         "cmd": "fim",
         "category": "defesa",
         "safety": "baseline: confirmacao s/N | verificar: leitura",
@@ -196,6 +214,15 @@ HELP_ENTRIES = [
         "syntax": "/mode [padrao|defesa|linux|conciso]",
         "examples": ["/mode defesa", "/mode linux"],
         "tags": ["perfil", "prompt", "modo"],
+    },
+    {
+        "cmd": "/theme",
+        "category": "console",
+        "safety": "interno",
+        "summary": "Alterna a paleta visual do terminal (cyber, obsidian, emerald, amber, mono) ou abra Desktop HUD com --gui.",
+        "syntax": "/theme [cyber|obsidian|emerald|amber|mono]",
+        "examples": ["/theme cyber", "/theme emerald", "python main.py --gui"],
+        "tags": ["visual", "tema", "cor", "ansi", "gui", "desktop", "hud"],
     },
 ]
 
@@ -364,11 +391,11 @@ class HelpSystem:
 
     def tour(self) -> str:
         return (
-            "=== Tour Rapido do Onix OS (5 Camadas) ===\n"
-            "  1. Shell & Prompts : REPL com /mode, @templates, ';' e /help inteligente.\n"
-            "  2. Nucleo IA       : AICore plugavel (stub ou ONIX IA 16D em integrations/onix_core.py).\n"
-            "  3. Router & Saude  : PermissionPolicy + Supervisor/Circuit Breaker (/health) + EventBus (/events).\n"
-            "  4. Auditoria       : Trilha encadeada SHA-256 anti-adulteracao (/audit).\n"
-            "  5. Agentes Fechados: files, apps, system, defense (FIM/segredos/forense) e linux (hardening/POSIX).\n"
-            "Proximo passo: digite '/guide inicio' ou '@auditoria-completa'."
+            "=== Tour Rapido do Onix OS (5 Camadas + Motores Poliglotas) ===\n"
+            "  1. Interfaces      : Console REPL (temas ANSI), Desktop HUD (--gui) e Web Dashboard (Node.js).\n"
+            "  2. Nucleo IA       : AICore plugavel (stub deterministico ou IA real em integrations/onix_core.py).\n"
+            "  3. Router & Saude  : PermissionPolicy Zero-Trust + Supervisor/Circuit Breaker (/health) + EventBus (/events).\n"
+            "  4. Auditoria & FFI : Trilha encadeada SHA-256 (/audit) + NativeBridge (Rust, C11, C#/.NET).\n"
+            "  5. 6 Agentes       : files, apps, system, defense (FIM/segredos/relatorio), linux e shield (contra-espionagem).\n"
+            "Proximo passo: digite 'relatorio', 'nativos', '/guide inicio' ou '@auditoria-completa'."
         )

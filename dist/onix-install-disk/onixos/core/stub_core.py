@@ -24,6 +24,7 @@ HELP_TEXT = (
     "  entropia [pasta]\n"
     "  auditoria [verificar | log [n]]\n"
     "  hardening | postura\n"
+    "  relatorio [json] | nativos\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -172,6 +173,22 @@ class StubCore(AICore):
             intent.reply = "Avaliando postura defensiva local..."
             intent.actions.append(
                 Action("defense", "hardening_check", {}, description="avaliar postura defensiva")
+            )
+        elif cmd in ("relatorio", "report"):
+            fmt = "json" if rest.strip().lower() == "json" else "text"
+            intent.reply = "Gerando relatorio executivo de seguranca (%s)..." % fmt
+            intent.actions.append(
+                Action(
+                    "defense",
+                    "security_report",
+                    {"fmt": fmt},
+                    description="gerar relatorio executivo (%s)" % fmt,
+                )
+            )
+        elif cmd in ("nativos", "native", "motores"):
+            intent.reply = "Consultando motores nativos poliglotas (Rust/C11/C#)..."
+            intent.actions.append(
+                Action("defense", "native_status", {}, description="status dos motores nativos")
             )
         elif cmd in ("simular", "sim"):
             subparts = rest.split()
