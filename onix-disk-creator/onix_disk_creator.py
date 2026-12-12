@@ -21,12 +21,14 @@ import zipfile
 
 VERSION = "1.0.0"
 
-SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "dist", "build"}
+SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "dist", "build", "target", "node_modules"}
 SKIP_FILES = {
     "onix-os.zip",
     "onix-disk-creator.pyz",
     ".onix_audit.jsonl",
     ".onix_fim_baseline.json",
+    ".onix_canaries.json",
+    ".onix_history",
 }
 
 
@@ -234,7 +236,7 @@ def build_install_disk(
             shutil.copy2(p, os.path.join(out, item))
             copied += 1
 
-    for folder in ("onixos", "integrations", "linux", "onix-installer"):
+    for folder in ("onixos", "integrations", "linux", "onix-installer", "native", "web-dashboard", "scripts"):
         sdir = os.path.join(src, folder)
         if os.path.isdir(sdir):
             copied += _copy_tree_clean(

@@ -1,0 +1,271 @@
+#!/usr/bin/env node
+/**
+ * Onix OS - Executive Security Dashboard & Local API Gateway (Node.js ESM)
+ *
+ * Zero external dependencies (pure Node.js built-ins: node:http, node:crypto, node:child_process).
+ * Security controls:
+ *  - Bound strictly to loopback (127.0.0.1)
+ *  - Ephemeral 192-bit CSRF/API token verified with timingSafeEqual
+ *  - Strict CSP, X-Frame-Options: DENY, X-Content-Type-Options: nosniff
+ *  - Executes Onix OS via execFile (never shell interpolation)
+ */
+
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const MAIN_PY = path.join(PROJECT_ROOT, 'main.py');
+
+const HOST = '127.0.0.1';
+const PORT = Number.parseInt(process.env.ONIX_WEB_PORT || '8787', 10);
+const PYTHON_BIN = process.env.ONIX_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const SESSION_TOKEN = crypto.randomBytes(24).toString('hex');
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+};
+
+function timingSafeCompare(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function runOnix(command, { mode = 'defesa', dryRun = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const safeMode = ['padrao', 'defesa', 'linux', 'conciso'].includes(mode) ? mode : 'defesa';
+    const args = [MAIN_PY, '--mode', safeMode, '--exec', String(command || ''), '--json'];
+    if (dryRun) args.push('--dry-run');
+
+    execFile(
+      PYTHON_BIN,
+      args,
+      {
+        cwd: PROJECT_ROOT,
+        timeout: 20000,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        if (err && !stdout) {
+          return reject(new Error(stderr?.trim() || err.message));
+        }
+        try {
+          const parsed = JSON.parse(stdout);
+          resolve(parsed);
+        } catch {
+          resolve({
+            ok: false,
+            output: (stdout || stderr || 'Resposta invalida').trim(),
+            command,
+          });
+        }
+      }
+    );
+  });
+}
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 16384) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Payload excede o limite de seguranca'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('JSON invalido'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function createServer() {
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    const pathname = url.pathname;
+
+    if (req.method === 'GET' && pathname === '/') {
+      const html = fs
+        .readFileSync(path.join(__dirname, 'index.html'), 'utf8')
+        .replace('__ONIX_SESSION_TOKEN__', SESSION_TOKEN);
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'text/html; charset=utf-8',
+      });
+      res.end(html);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/styles.css') {
+      const css = fs.readFileSync(path.join(__dirname, 'styles.css'), 'utf8');
+      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/css; charset=utf-8' });
+      res.end(css);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/app.js') {
+      const js = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/javascript; charset=utf-8',
+      });
+      res.end(js);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/health') {
+      sendJson(res, 200, {
+        status: 'ok',
+        gateway: 'onix-web-dashboard/1.0.0 (node-esm)',
+        loopback_only: true,
+        node_version: process.version,
+      });
+      return;
+    }
+
+    if (pathname.startsWith('/api/')) {
+      const token = req.headers['x-onix-token'];
+      if (!timingSafeCompare(token, SESSION_TOKEN)) {
+        sendJson(res, 403, { ok: false, error: 'Token de sessao ausente ou invalido (Zero-Trust).' });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/report') {
+        try {
+          const data = await runOnix('relatorio json', { mode: 'defesa' });
+          let reportObj = null;
+          try {
+            reportObj = JSON.parse(data.output);
+          } catch {
+            reportObj = { raw: data.output };
+          }
+          sendJson(res, 200, { ok: true, meta: data, report: reportObj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/exec') {
+        try {
+          const body = await readJsonBody(req);
+          const cmd = String(body.command || '').trim();
+          if (!cmd) {
+            sendJson(res, 400, { ok: false, error: 'Comando vazio.' });
+            return;
+          }
+          const result = await runOnix(cmd, {
+            mode: body.mode || 'defesa',
+            dryRun: Boolean(body.dryRun),
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err.message });
+        }
+        return;
+      }
+    }
+
+    sendJson(res, 404, { ok: false, error: 'Rota nao encontrada' });
+  });
+}
+
+async function runSelftest() {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, HOST, resolve));
+  const { port } = server.address();
+  const base = `http://${HOST}:${port}`;
+  try {
+    // 1. Health check + security headers
+    const hRes = await fetch(`${base}/api/health`);
+    const hJson = await hRes.json();
+    if (hRes.status !== 200 || hJson.status !== 'ok') throw new Error('health check falhou');
+    if (hRes.headers.get('x-frame-options') !== 'DENY') throw new Error('X-Frame-Options ausente');
+
+    // 2. Zero-Trust token enforcement (deve negar sem token)
+    const unauth = await fetch(`${base}/api/report`);
+    if (unauth.status !== 403) throw new Error('esperado 403 sem token');
+
+    // 3. Authenticated executive report via Python Onix OS
+    const auth = await fetch(`${base}/api/report`, {
+      headers: { 'X-Onix-Token': SESSION_TOKEN },
+    });
+    const authJson = await auth.json();
+    if (auth.status !== 200 || !authJson.ok || !authJson.report?.agents_count) {
+      throw new Error('relatorio autenticado falhou');
+    }
+
+    // 4. Dry-run exec via POST
+    const execRes = await fetch(`${base}/api/exec`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Onix-Token': SESSION_TOKEN,
+      },
+      body: JSON.stringify({ command: 'abrir notepad', dryRun: true }),
+    });
+    const execJson = await execRes.json();
+    if (execRes.status !== 200 || !String(execJson.output).includes('[DRY-RUN]')) {
+      throw new Error('exec dry-run falhou');
+    }
+
+    console.log(
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%)`
+    );
+    return 0;
+  } finally {
+    server.close();
+  }
+}
+
+if (process.argv.includes('--selftest')) {
+  runSelftest()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error('[FALHOU]', err.message);
+      process.exit(1);
+    });
+} else {
+  const server = createServer();
+  server.listen(PORT, HOST, () => {
+    console.log('============================================================');
+    console.log('  ONIX OS - Executive Web Security Dashboard (Node.js ESM)');
+    console.log(`  URL (loopback): http://${HOST}:${PORT}`);
+    console.log('  Seguranca     : 127.0.0.1 only | CSP Strict | Token Zero-Trust');
+    console.log('  Pressione Ctrl+C para encerrar.');
+    console.log('============================================================');
+  });
+}
