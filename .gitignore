@@ -1,0 +1,30 @@
+# Imagens de disco / VM (excedem limite de 100 MB do GitHub)
+*.qcow2
+*.img
+*.raw
+*.iso
+*.vdi
+*.vmdk
+
+# Python caches e ambientes virtuais
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Estado de execucao local e logs de auditoria
+.onix_audit.jsonl
+.onix_fim_baseline.json
+.onix_canaries.json
+.onix_history
+
+# Nucleo de IA local com credenciais/configuracao propria
+integrations/onix_core.py
+
+# Artefatos de compilacao nativos temporarios
+native/onix-guard-rs/target/
+native/onix-sandbox-c/*.o
+native/onix-sandbox-c/*.so
+native/onix-sandbox-c/*.dylib
+native/onix-sandbox-c/*.dll
+node_modules/
