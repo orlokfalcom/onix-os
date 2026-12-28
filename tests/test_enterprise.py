@@ -124,6 +124,80 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         pe.record("cofre selar k segredo senha")
         self.assertNotIn("segredo", " ".join(pe.history))
 
+    def test_office_pro_ooxml_pdf_pptx_encrypted_pivot(self):
+        from onixos.office.engine import (
+            OnixSlidesDeck,
+            OnixWriterDoc,
+            export_deck_pdf,
+            export_doc_pdf,
+            export_docx,
+            export_pptx,
+            export_sheet_pdf,
+            import_docx,
+            import_pptx,
+            import_xlsx,
+        )
+
+        doc = OnixWriterDoc(title="Spec v1.3", author="Onix", body="# Intro\nZero-Trust Doc\n")
+        p_docx = os.path.join(self.tmpdir, "spec.docx")
+        p_pdf = os.path.join(self.tmpdir, "spec.pdf")
+        p_enc = os.path.join(self.tmpdir, "spec.onixdoc.enc")
+        export_docx(doc, p_docx)
+        export_doc_pdf(doc, p_pdf)
+        doc.save_encrypted(p_enc, "Pass#13")
+        self.assertIn("Zero-Trust Doc", import_docx(p_docx).body)
+        self.assertEqual(OnixWriterDoc.load_encrypted(p_enc, "Pass#13").title, "Spec v1.3")
+        with open(p_pdf, "rb") as fh:
+            self.assertTrue(fh.read(8).startswith(b"%PDF-1.4"))
+
+        sh = OnixCalcSheet.from_template("benchmark_so")
+        sh.add_sheet("Extra")
+        sh.switch_sheet("Extra")
+        sh.set_cell("A1", "10")
+        sh.push_undo()
+        sh.set_cell("A1", "99")
+        sh.undo()
+        self.assertEqual(sh.get_cell("A1"), "10")
+        sh.redo()
+        self.assertEqual(sh.get_cell("A1"), "99")
+        sh.switch_sheet("Planilha1")
+        self.assertGreaterEqual(len(sh.pivot_summary("H", "G")), 2)
+        p_xlsx = os.path.join(self.tmpdir, "multi.xlsx")
+        export_xlsx(sh, p_xlsx)
+        export_sheet_pdf(sh, os.path.join(self.tmpdir, "multi.pdf"))
+        self.assertGreater(len(import_xlsx(p_xlsx).cells), 10)
+
+        dk = OnixSlidesDeck.from_template("apresentacao_onix")
+        p_pptx = os.path.join(self.tmpdir, "deck.pptx")
+        export_pptx(dk, p_pptx)
+        export_deck_pdf(dk, os.path.join(self.tmpdir, "deck.pdf"))
+        self.assertGreaterEqual(len(import_pptx(p_pptx).slides), 3)
+
+    def test_stage3_isolation_sbom_vault_rotation_and_local_llm(self):
+        from integrations.ollama_core import LocalLLMCore, parse_llm_intent
+        from onixos.security.isolation import isolation_posture
+        from onixos.security.signing import generate_sbom, verify_sbom
+
+        self.assertIn("lsm_active", isolation_posture())
+        sample_py = os.path.join(self.tmpdir, "sample.py")
+        with open(sample_py, "w", encoding="utf-8") as fh:
+            fh.write("v = 1\n")
+        sbom = generate_sbom(self.tmpdir, signing_key="KeyA")
+        self.assertTrue(verify_sbom(sbom, self.tmpdir, signing_key="KeyA")[0])
+        self.assertFalse(verify_sbom(sbom, self.tmpdir, signing_key="KeyB")[0])
+
+        vault = SecretVault(self.cfg.vault_path, iterations=10000)
+        vault.seal("tok", "secret-val", "OldPass")
+        self.assertEqual(vault.rotate_passphrase("OldPass", "NewPass"), 1)
+        self.assertEqual(vault.unseal("tok", "NewPass"), "secret-val")
+        with self.assertRaises(ValueError):
+            vault.unseal("tok", "OldPass")
+
+        intent = parse_llm_intent("sbom", '{"reply":"ok","actions":[{"agent":"defense","verb":"sbom","args":{}}]}')
+        self.assertEqual(intent.actions[0].verb, "sbom")
+        llm = LocalLLMCore(provider="ollama", url="http://127.0.0.1:1", timeout=0.2)
+        self.assertEqual(llm.interpret("isolamento").actions[0].verb, "isolation_audit")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@
           <span class="subtitle">CONCEPT OS // ZERO-TRUST</span>
         </div>
       </div>
-      <span id="badge-version" class="pill pill-dim">v1.0.0</span>
+      <span id="badge-version" class="pill pill-dim">v1.3.0</span>
     </div>
 
     <div class="island island-center" id="dynamic-island">
@@ -123,16 +123,21 @@
         <div class="rail-list">
           <button class="rail-btn" data-cmd="sistema doctor">System Doctor (8 Pilares)</button>
           <button class="rail-btn" data-cmd="relatorio">Relatório Executivo</button>
+          <button class="rail-btn" data-cmd="sbom">SBOM Assinado (SHA-256)</button>
+          <button class="rail-btn" data-cmd="isolamento">Isolamento de Kernel</button>
           <button class="rail-btn" data-cmd="sistema snapshot">Snapshot Declarativo (NixOS)</button>
           <button class="rail-btn" data-cmd="auditoria siem 10">Exportar SIEM CEF</button>
           <button class="rail-btn" data-cmd="cofre status">Cofre Criptográfico (HMAC)</button>
+          <button class="rail-btn" id="btn-open-web-office" type="button">Onix Office Pro (Web Calc/Pivot)</button>
           <button class="rail-btn" data-cmd="office calc docs/benchmark_sistemas_operacionais.onixsheet">Planilha: Benchmark SOs</button>
           <button class="rail-btn" data-cmd="nativos">Motores Poliglotas (FFI)</button>
           <button class="rail-btn" data-cmd="hardening">Postura &amp; Hardening</button>
           <button class="rail-btn" data-cmd="escudo matriz">Escudo: Matriz de Ameaças</button>
           <button class="rail-btn" data-cmd="processos">Processos &amp; Memória</button>
           <button class="rail-btn" data-cmd="hardware inventario">Hardware &amp; Discos</button>
+          <button class="rail-btn" data-cmd="hardware audio">Áudio &amp; Bluetooth</button>
           <button class="rail-btn" data-cmd="rede firewall">Rede &amp; Firewall</button>
+          <button class="rail-btn" data-cmd="rede vpn">VPN &amp; Wi-Fi</button>
           <button class="rail-btn" data-cmd="@diagnostico-enterprise">Plano: Diagnóstico Enterprise</button>
           <button class="rail-btn" data-cmd="@auditoria-completa">Plano: Auditoria Completa</button>
           <button class="rail-btn" data-cmd="@contra-espionagem">Plano: Contra-Espionagem</button>
@@ -180,16 +185,39 @@
 
   <nav class="floating-dock" aria-label="Concept OS Dock">
     <button class="dock-pill-btn" data-cmd="sistema doctor" title="System Doctor">DOC</button>
-    <button class="dock-pill-btn" data-cmd="sistema snapshot" title="Snapshot Declarativo NixOS">SNAP</button>
-    <button class="dock-pill-btn" data-cmd="auditoria siem 10" title="SIEM CEF Export">CEF</button>
+    <button class="dock-pill-btn" data-cmd="sbom" title="SBOM Assinado SHA-256">SBOM</button>
+    <button class="dock-pill-btn" data-cmd="isolamento" title="Isolamento de Kernel">ISO</button>
     <button class="dock-pill-btn" data-cmd="cofre status" title="Cofre Criptografico">VAULT</button>
-    <button class="dock-pill-btn" data-cmd="office calc docs/benchmark_sistemas_operacionais.onixsheet" title="Onix Calc Benchmark SOs">CALC</button>
+    <button class="dock-pill-btn" id="btn-dock-office" type="button" title="Web Onix Office Pro (Calc / Pivot)">OFFICE</button>
     <button class="dock-pill-btn" data-cmd="relatorio" title="Relatorio Executivo">SEC</button>
     <button class="dock-pill-btn" data-cmd="processos" title="Monitor de Processos">PROC</button>
-    <button class="dock-pill-btn" data-cmd="rede firewall" title="Rede & Firewall">NET</button>
+    <button class="dock-pill-btn" data-cmd="rede vpn" title="VPN & Wi-Fi">VPN</button>
     <span class="dock-sep"></span>
     <button class="dock-pill-btn dock-accent" id="btn-dock-ai" type="button" title="Spotlight AI (Ctrl+K)">AI</button>
   </nav>
+
+  <div id="office-backdrop" class="palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="Onix Office Pro Web Panel">
+    <div class="office-modal glass-card">
+      <div class="office-head">
+        <div>
+          <h3>Onix Office Pro // Web Engine</h3>
+          <span class="subtitle">Calc Formulas, Tabela Dinâmica (Pivot) &amp; Benchmark SOs — Zero-Trust</span>
+        </div>
+        <button id="btn-close-office" class="btn-ghost" type="button">Fechar (ESC)</button>
+      </div>
+      <div class="office-actions">
+        <button class="btn-ghost office-quick" data-ocmd="office calc docs/benchmark_sistemas_operacionais.onixsheet" type="button">Abrir Benchmark SOs</button>
+        <button class="btn-ghost office-quick" data-ocmd="office pivot docs/benchmark_sistemas_operacionais.onixsheet H G" type="button">Pivot por Tier (H/G)</button>
+        <button class="btn-ghost office-quick" data-ocmd="office status" type="button">Status Office Pro</button>
+      </div>
+      <form id="office-formula-form" class="cmd-bar">
+        <span class="prompt">fx=</span>
+        <input id="office-formula-input" type="text" autocomplete="off" value='=SECONJUNTO(9.3>=9,"ELITE",9.3>=7,"ALTO",1,"BASE")' placeholder="Digite uma formula Calc (ex.: =DIAS(2026-12-31,2026-01-01) ou =TEXTO(1234.5,0.00))" />
+        <button type="submit" class="btn-primary">Avaliar Fórmula</button>
+      </form>
+      <pre id="office-output" class="office-output">Clique em uma ação acima ou avalie qualquer fórmula Onix Calc Pro.</pre>
+    </div>
+  </div>
 
   <div id="palette-backdrop" class="palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="Onix AI Command Palette">
     <div class="palette-modal glass-card">

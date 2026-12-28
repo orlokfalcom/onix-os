@@ -2,6 +2,27 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — Onix OS & Office Pro Suite (Paridade de Mercado + Zero-Trust Avançado)
+### Adicionado
+- **Onix Office Pro Engine (`onixos/office/engine.py`):**
+  - Leitores nativos OpenXML (`.docx`, `.xlsx` com `sharedStrings`/multi-aba, `.pptx`) sem dependências externas.
+  - Exportador nativo **PDF 1.4** multi-página (Writer, Calc e Slides) e exportador nativo **PowerPoint `.pptx`** OpenXML.
+  - Documentos criptografados fim-a-fim (`.onixdoc.enc` e `.onixsheet.enc`) via PBKDF2 + Encrypt-then-MAC (`onixos.security.vault`).
+  - **Calc Pro:** suporte multi-abas (`sheets` + `active_sheet`), histórico `Undo/Redo`, `AutoFilter`, Tabela Dinâmica (`pivot_summary` / `office pivot`), formatos numéricos (`R$`, `%`, inteiro) e novas fórmulas (`SOMASES`/`SUMIFS`, `CONTSES`/`COUNTIFS`, `SECONJUNTO`/`IFS`, `INDICE`/`INDEX`, `CORRESP`/`MATCH`, `UNICO`/`UNIQUE`, `DIAS`/`DAYS`, `TEXTO`/`TEXT`).
+- **Onix Office Pro GUI (`onixos/office/gui_app.py`):**
+  - **Writer Pro:** barra lateral de *Outline/Sumário* com salto rápido, importação `.docx`/`.enc`, exportação `.pdf` e gravação criptografada.
+  - **Calc Pro:** grade virtualizada `100×26` (`A..Z`), barra de múltiplas abas (`+ Aba`), edição inline com duplo clique, `Desfazer`/`Refazer`, `Filtro`, modal `Pivot`, botões `R$`/`%` e gráficos em 4 modos (*Barras*, *Colunas*, *Linha*, *Pizza*).
+  - **Slides Pro:** abertura/exportação `.pptx` e `.pdf`, e novos layouts `two_col` e `kpi`.
+- **Segurança de Kernel, Supply Chain & IA Local:**
+  - `onixos/security/isolation.py` + `linux.isolation_audit` (`isolamento`): auditoria de Namespaces, Bubblewrap (`bwrap`), cgroups v2, Seccomp-BPF, Landlock, AppArmor/SELinux e geração de comandos confinados por domínio.
+  - `onixos/security/signing.py` + `defense.sbom` (`sbom`): geração e verificação de **SBOM determinístico SHA-256** com assinatura HMAC-SHA256 e proteção contra path-traversal.
+  - `integrations/ollama_core.py` + `onixos/core_loader.py`: conector **Local LLM** 100% stdlib (Ollama `/api/chat` e OpenAI-compatible `/v1/chat/completions` via `ONIX_LLM_PROVIDER`) com fallback fail-safe ao `StubCore`.
+  - `SecretVault.rotate_passphrase`: rotação atômica de chave mestra com novos salts e nonces.
+  - Subsistemas de SO: **Áudio & Bluetooth** (`hardware.media_bt` / `hardware audio`) e **VPN & Wi-Fi** (`network.vpn_wifi` / `rede vpn`).
+- **Spatial Web Shell & Concept Desktop v1.3:**
+  - Modal **Web Onix Office Pro** integrado ao Dock (`OFFICE`) e Rail com avaliador de fórmulas Calc ao vivo e Pivot instantâneo.
+  - Controles de *SBOM Assinado*, *Isolamento de Kernel*, *Áudio & Bluetooth* e *VPN & Wi-Fi* integrados ao Desktop (`SEC`, `MON`, Spotlight) e à Web Shell (`Ctrl+K`).
+
 ## [1.2.0] — Release Completo Multi-Camadas (11 Agentes)
 ### Adicionado
 - **VaultAgent (`cofre status|listar|selar|abrir`):** 11o agente fechado expondo o cofre criptográfico PBKDF2 + Encrypt-then-MAC com confirmação `s/N`, bloqueio por RBAC/domínio (`viewer`/`auditor`/`untrusted`) e redação automática de credenciais no histórico do `PromptEngine`.

@@ -840,12 +840,157 @@ def run_selftest() -> int:
                 and len(diag_intent.actions) == 4
             )
 
+        def t_office_pro_ooxml_pdf_pptx_pivot():
+            from onixos.office.engine import (
+                FormulaEngine,
+                OnixCalcSheet,
+                OnixSlidesDeck,
+                OnixWriterDoc,
+                export_deck_pdf,
+                export_doc_pdf,
+                export_docx,
+                export_pptx,
+                export_sheet_pdf,
+                export_xlsx,
+                import_docx,
+                import_pptx,
+                import_xlsx,
+            )
+
+            td_o = os.path.join(tmpdir_root, "office_pro")
+            os.makedirs(td_o, exist_ok=True)
+            # 1. Writer DOCX + PDF + encrypted round-trip
+            doc = OnixWriterDoc(title="Relatorio Pro", author="Onix", body="# Secao 1\nConteudo Zero-Trust\n")
+            p_docx = os.path.join(td_o, "r.docx")
+            p_dpdf = os.path.join(td_o, "r.pdf")
+            p_denc = os.path.join(td_o, "r.onixdoc.enc")
+            export_docx(doc, p_docx)
+            export_doc_pdf(doc, p_dpdf)
+            doc.save_encrypted(p_denc, "DocKey#2026")
+            doc_in = import_docx(p_docx)
+            doc_dec = OnixWriterDoc.load_encrypted(p_denc, "DocKey#2026")
+            with open(p_dpdf, "rb") as fh:
+                pdf_hdr = fh.read(8)
+
+            # 2. Calc multi-sheet + undo/redo + formulas + pivot + filter + xlsx/pdf/enc
+            sh = OnixCalcSheet.from_template("benchmark_so")
+            sh.add_sheet("Resumo")
+            sh.switch_sheet("Resumo")
+            sh.set_cell("A1", "100")
+            sh.push_undo()
+            sh.set_cell("A1", "200")
+            sh.undo()
+            undo_ok = sh.get_cell("A1") == "100"
+            sh.redo()
+            redo_ok = sh.get_cell("A1") == "200"
+            sh.switch_sheet("Planilha1")
+            piv = sh.pivot_summary("H", "G")
+            flt = sh.filter_rows("H", "ELITE")
+            p_xlsx = os.path.join(td_o, "b.xlsx")
+            p_spdf = os.path.join(td_o, "b.pdf")
+            p_senc = os.path.join(td_o, "b.onixsheet.enc")
+            export_xlsx(sh, p_xlsx)
+            export_sheet_pdf(sh, p_spdf)
+            sh.save_encrypted(p_senc, "SheetKey#2026")
+            sh_in = import_xlsx(p_xlsx)
+            sh_dec = OnixCalcSheet.load_encrypted(p_senc, "SheetKey#2026")
+
+            eng = FormulaEngine({"A1": "10", "A2": "20", "A3": "30", "B1": "SP", "B2": "RJ", "B3": "SP"})
+            f_sumifs = eng.evaluate_formula('=SOMASES(A1:A3,B1:B3,"SP")')
+            f_cntifs = eng.evaluate_formula('=CONTSES(B1:B3,"SP")')
+            f_ifs = eng.evaluate_formula('=SECONJUNTO(A2>25,"ALTO",A2>=20,"MEDIO",1,"BAIXO")')
+            f_idx = eng.evaluate_formula('=INDICE(A1:A3,CORRESP("RJ",B1:B3,0))')
+            f_days = eng.evaluate_formula('=DIAS("2026-12-31","2026-12-01")')
+            f_txt = eng.evaluate_formula('=TEXTO(12.5,"0.00")')
+
+            # 3. Slides PPTX + PDF round-trip
+            dk = OnixSlidesDeck.from_template("apresentacao_onix")
+            p_pptx = os.path.join(td_o, "d.pptx")
+            p_kpdf = os.path.join(td_o, "d.pdf")
+            export_pptx(dk, p_pptx)
+            export_deck_pdf(dk, p_kpdf)
+            dk_in = import_pptx(p_pptx)
+
+            return (
+                "Zero-Trust" in doc_in.body
+                and doc_dec.title == "Relatorio Pro"
+                and pdf_hdr.startswith(b"%PDF-1.4")
+                and undo_ok
+                and redo_ok
+                and len(piv) >= 2
+                and len(flt) >= 1
+                and len(sh_in.cells) > 10
+                and len(sh_dec.list_sheets()) == 2
+                and f_sumifs == 40
+                and f_cntifs == 2
+                and f_ifs == "MEDIO"
+                and f_idx == 20
+                and f_days == 30
+                and f_txt == "12.50"
+                and len(dk_in.slides) >= 3
+                and os.path.getsize(p_kpdf) > 400
+            )
+
+        def t_stage3_isolation_sbom_llm_subsystems():
+            from integrations.ollama_core import LocalLLMCore, parse_llm_intent
+            from onixos.security.isolation import build_isolated_command, format_isolation_report, isolation_posture
+            from onixos.security.signing import generate_sbom, verify_sbom
+            from onixos.security.vault import SecretVault
+
+            post = isolation_posture()
+            iso_rep = format_isolation_report()
+            iso_cmd = build_isolated_command("untrusted", ["echo", "ok"])
+
+            td_s = os.path.join(tmpdir_root, "sbom_test")
+            os.makedirs(td_s, exist_ok=True)
+            f_a = os.path.join(td_s, "mod.py")
+            with open(f_a, "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+            sbom = generate_sbom(td_s, signing_key="SbomKey#1")
+            ok_1, _ = verify_sbom(sbom, td_s, signing_key="SbomKey#1")
+            ok_bad, _ = verify_sbom(sbom, td_s, signing_key="WrongKey")
+            with open(f_a, "w", encoding="utf-8") as fh:
+                fh.write("x = 2\n")
+            ok_tamper, _ = verify_sbom(sbom, td_s, signing_key="SbomKey#1")
+
+            v = SecretVault(os.path.join(td_s, "rot.json"), iterations=10000)
+            v.seal("k", "val", "oldP")
+            v.rotate_passphrase("oldP", "newP")
+            rot_ok = v.unseal("k", "newP") == "val"
+
+            llm_int = parse_llm_intent("sbom", '{"reply":"ok","actions":[{"agent":"defense","verb":"sbom","args":{}}]}')
+            llm = LocalLLMCore(provider="ollama", url="http://127.0.0.1:1", timeout=0.2)
+            fb = llm.interpret("isolamento")
+
+            out_iso = real.execute(StubCore().interpret("isolamento"))
+            out_sbom = real.execute(StubCore().interpret("sbom"))
+            out_aud = real.execute(StubCore().interpret("hardware audio"))
+            out_vpn = real.execute(StubCore().interpret("rede vpn"))
+
+            return (
+                "lsm_active" in post
+                and "ISOLAMENTO" in iso_rep.upper()
+                and "echo" in iso_cmd
+                and ok_1
+                and not ok_bad
+                and not ok_tamper
+                and rot_ok
+                and len(llm_int.actions) == 1
+                and fb.actions[0].verb == "isolation_audit"
+                and "ISOLAMENTO" in out_iso.upper()
+                and "SBOM" in out_sbom.upper()
+                and "[ERRO]" not in out_aud
+                and "[ERRO]" not in out_vpn
+            )
+
         check("copiar e recortar/mover arquivos Zero-Trust (s/N e protecoes)", t_files_copy_move_zero_trust)
         check("Onix Office Suite (Writer DOCX, Calc XLSX/Formulas e Slides HTML)", t_onix_office_suite)
         check("dominios de seguranca (Qubes/OpenBSD) e snapshot declarativo (NixOS)", t_security_domains_and_snapshot)
         check("Onix Calc avancado (SOMASE/CONTSE/PROCV/PROCX/SEERRO/ordenacao/benchmark_so)", t_calc_advanced_formulas_and_benchmark)
         check("enterprise RBAC cofre criptografico HMAC SIEM-CEF e System Doctor", t_enterprise_rbac_vault_siem_doctor)
         check("VaultAgent (11o agente fechado) redacao de segredos e @diagnostico-enterprise", t_vault_agent_and_v12_upgrades)
+        check("Onix Office Pro (OOXML read/write PDF 1.4 PPTX .enc multi-aba Pivot)", t_office_pro_ooxml_pdf_pptx_pivot)
+        check("Kernel Isolation SBOM HMAC Vault rotation LocalLLM e Audio/BT/VPN/Wi-Fi", t_stage3_isolation_sbom_llm_subsystems)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

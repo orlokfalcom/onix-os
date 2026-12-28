@@ -1673,8 +1673,8 @@ class OnixDesktop:
 
                 run_action_async("system", "info", {}, "telemetria sistema", _on_sys)
                 refresh_procs()
-                run_action_async("process", "ports_map", {}, "portas/PID", lambda o1: run_action_async("network", "firewall_status", {}, "firewall", lambda o2: run_action_async("network", "interfaces", {}, "interfaces", lambda o3: insert_colored(txt_net, o2 + "\n\n" + o1 + "\n\n" + o3 + "\n", clear=True))))
-                run_action_async("hardware", "inventory", {}, "inventario", lambda o1: run_action_async("hardware", "storage_health", {}, "discos", lambda o2: run_action_async("hardware", "power_status", {}, "energia", lambda o3: run_action_async("hardware", "usb_audit", {}, "USB", lambda o4: insert_colored(txt_hw, o1 + "\n\n" + o2 + "\n\n" + o3 + "\n\n" + o4 + "\n", clear=True)))))
+                run_action_async("process", "ports_map", {}, "portas/PID", lambda o1: run_action_async("network", "firewall_status", {}, "firewall", lambda o2: run_action_async("network", "vpn_wifi", {}, "VPN/Wi-Fi", lambda o3: run_action_async("network", "interfaces", {}, "interfaces", lambda o4: insert_colored(txt_net, o2 + "\n\n" + o3 + "\n\n" + o1 + "\n\n" + o4 + "\n", clear=True)))))
+                run_action_async("hardware", "inventory", {}, "inventario", lambda o1: run_action_async("hardware", "storage_health", {}, "discos", lambda o2: run_action_async("hardware", "power_status", {}, "energia", lambda o3: run_action_async("hardware", "media_bt", {}, "audio/BT", lambda o4: run_action_async("hardware", "usb_audit", {}, "USB", lambda o5: insert_colored(txt_hw, o1 + "\n\n" + o2 + "\n\n" + o3 + "\n\n" + o4 + "\n\n" + o5 + "\n", clear=True))))))
                 sup_txt = self.router.supervisor.report(self.router.agents.keys()) + "\n\n=== Ultimos Eventos (EventBus) ===\n"
                 for ev in self.router.event_bus.recent(15):
                     sup_txt += "  %s [%-16s] %s\n" % (ev["ts"], ev["topic"], ev["payload"])
@@ -1747,9 +1747,13 @@ class OnixDesktop:
             for lbl, fn in (
                 ("Relatorio Executivo", lambda: run_sec("defense", "security_report", {"fmt": "text"}, "Relatorio Executivo")),
                 ("System Doctor (8 Pilares)", lambda: run_sec("system", "doctor", {}, "System Doctor")),
+                ("SBOM Assinado (SHA-256)", lambda: run_sec("defense", "sbom", {}, "SBOM Criptografico")),
+                ("Isolamento de Kernel", lambda: run_sec("linux", "isolation_audit", {}, "Isolamento de Kernel")),
                 ("Snapshot NixOS (SHA-256)", lambda: run_sec("system", "state_snapshot", {}, "Snapshot Declarativo")),
                 ("Exportar SIEM CEF", lambda: run_sec("defense", "siem_export", {"limit": 20}, "SIEM CEF")),
                 ("Cofre Criptografico", lambda: run_sec("vault", "status", {}, "Cofre Criptografico")),
+                ("Audio & Bluetooth", lambda: run_sec("hardware", "media_bt", {}, "Audio & Bluetooth")),
+                ("VPN & Wi-Fi", lambda: run_sec("network", "vpn_wifi", {}, "VPN & Wi-Fi")),
                 ("Postura & Hardening", lambda: run_sec("defense", "hardening_check", {}, "Postura Defensiva")),
                 ("Motores Nativos (FFI)", lambda: run_sec("defense", "native_status", {}, "Motores Poliglotas")),
                 ("Hardening de Kernel", lambda: run_sec("linux", "kernel_hardening", {}, "Kernel Hardening")),
@@ -2126,6 +2130,10 @@ class OnixDesktop:
                 ("[WM]  Organizar Janelas em Cascata", lambda: (close_popups(), wm.arrange_cascade())),
                 ("[WM]  Organizar Janelas Lado a Lado (Tile)", lambda: (close_popups(), wm.arrange_tile())),
                 ("[DOCTOR] Executar System Doctor (8 Pilares)", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("[SBOM]   Gerar SBOM Criptografico SHA-256", lambda: (close_popups(), open_terminal("sbom"))),
+                ("[KERNEL] Auditoria de Isolamento & Namespaces", lambda: (close_popups(), open_terminal("isolamento"))),
+                ("[AUDIO]  Subsistemas de Audio & Bluetooth", lambda: (close_popups(), open_terminal("hardware audio"))),
+                ("[VPN]    Subsistemas de VPN & Wi-Fi", lambda: (close_popups(), open_terminal("rede vpn"))),
                 ("[SIEM]   Exportar Trilha Auditoria CEF", lambda: (close_popups(), open_terminal("auditoria siem 10"))),
                 ("[COFRE]  Status do Cofre Criptografico", lambda: (close_popups(), open_terminal("cofre status"))),
             ]

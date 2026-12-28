@@ -1,4 +1,4 @@
-"""Conector Local LLM (Ollama / llama.cpp / vLLM OpenAI-compatible) — 100% stdlib.
+"""Conector Local LLM (Ollama / llama.cpp / vLLM OpenAI-compatible) - 100% stdlib.
 
 Ativacao:
     ONIX_LLM_PROVIDER=ollama   (padrao URL: http://127.0.0.1:11434/api/chat, modelo: ONIX_LLM_MODEL=llama3.2)
@@ -41,9 +41,10 @@ def extract_json_object(raw_text: str) -> dict:
             return obj
     except json.JSONDecodeError:
         pass
-    m = re.search(r"\{.*\}", text, re.DOTALL)
+    m = re.search(r"\{", text)
     if m:
-        obj = json.loads(m.group(0))
+        dec = json.JSONDecoder()
+        obj, _ = dec.raw_decode(text[m.start():])
         if isinstance(obj, dict):
             return obj
     raise ValueError("resposta LLM nao contem JSON valido")
@@ -80,7 +81,11 @@ class LocalLLMCore(AICore):
         self.url = (url or os.environ.get("ONIX_LLM_URL", default_url)).strip()
         self.model = (model or os.environ.get("ONIX_LLM_MODEL", "llama3.2")).strip()
         self.api_key = os.environ.get("ONIX_LLM_API_KEY", "").strip()
-        self.timeout = float(timeout)
+        env_to = os.environ.get("ONIX_LLM_TIMEOUT", "").strip()
+        try:
+            self.timeout = float(env_to) if env_to and timeout == 12.0 else float(timeout)
+        except ValueError:
+            self.timeout = float(timeout)
         self._fallback = StubCore()
 
     def _query_llm(self, user_input: str) -> str:

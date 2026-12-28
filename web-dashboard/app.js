@@ -207,6 +207,11 @@
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
     { label: 'System Doctor — Diagnóstico Profissional (8 Pilares)', cmd: 'sistema doctor' },
+    { label: 'SBOM Criptográfico Assinado (SHA-256 / HMAC)', cmd: 'sbom' },
+    { label: 'Auditoria de Isolamento de Kernel & Namespaces', cmd: 'isolamento' },
+    { label: 'Subsistemas de Áudio & Bluetooth', cmd: 'hardware audio' },
+    { label: 'Subsistemas de VPN & Wi-Fi', cmd: 'rede vpn' },
+    { label: 'Tabela Dinâmica (Pivot) Benchmark SOs por Tier', cmd: 'office pivot docs/benchmark_sistemas_operacionais.onixsheet H G' },
     { label: 'Plano: Diagnóstico Enterprise Completo', cmd: '@diagnostico-enterprise' },
     { label: 'Snapshot Declarativo de Estado (NixOS SHA-256)', cmd: 'sistema snapshot' },
     { label: 'Exportar Trilha de Auditoria SIEM CEF', cmd: 'auditoria siem 15' },
@@ -297,20 +302,74 @@
     }
   });
 
+  // Web Onix Office Pro Modal
+  const officeBackdrop = document.getElementById('office-backdrop');
+  const officeOut = document.getElementById('office-output');
+  const officeForm = document.getElementById('office-formula-form');
+  const officeInput = document.getElementById('office-formula-input');
+
+  function openOfficeModal() {
+    if (!officeBackdrop) return;
+    officeBackdrop.classList.remove('hidden');
+    if (officeInput) officeInput.focus();
+  }
+
+  function closeOfficeModal() {
+    if (!officeBackdrop) return;
+    officeBackdrop.classList.add('hidden');
+  }
+
+  async function runOfficeCmd(cmd) {
+    if (!officeOut) return;
+    const dom = domainEl ? domainEl.value : 'work';
+    const role = roleEl ? roleEl.value : 'operator';
+    officeOut.textContent = `Executando '${cmd}'...`;
+    try {
+      const res = await fetch('/api/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+        body: JSON.stringify({ command: cmd, mode: modeEl.value, domain: dom, role: role, dryRun: false }),
+      });
+      const data = await res.json();
+      officeOut.textContent = data.output || data.error || '(sem saida)';
+      refreshReport();
+    } catch (err) {
+      officeOut.textContent = `[ERRO] ${err.message}`;
+    }
+  }
+
+  document.getElementById('btn-open-web-office')?.addEventListener('click', openOfficeModal);
+  document.getElementById('btn-dock-office')?.addEventListener('click', openOfficeModal);
+  document.getElementById('btn-close-office')?.addEventListener('click', closeOfficeModal);
+  officeBackdrop?.addEventListener('click', (e) => {
+    if (e.target === officeBackdrop) closeOfficeModal();
+  });
+  document.querySelectorAll('.office-quick').forEach((btn) => {
+    btn.addEventListener('click', () => runOfficeCmd(btn.dataset.ocmd));
+  });
+  officeForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const expr = (officeInput?.value || '').trim();
+    if (!expr) return;
+    const safeExpr = expr.startsWith('=') ? expr : `=${expr}`;
+    runOfficeCmd(`office calc ${safeExpr}`);
+  });
+
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (palBackdrop.classList.contains('hidden')) openPalette();
       else closePalette();
-    } else if (e.key === 'Escape' && !palBackdrop.classList.contains('hidden')) {
-      closePalette();
+    } else if (e.key === 'Escape') {
+      if (!palBackdrop.classList.contains('hidden')) closePalette();
+      if (officeBackdrop && !officeBackdrop.classList.contains('hidden')) closeOfficeModal();
     }
   });
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v1.0.0 // CONCEPT SPATIAL SHELL (Zero-Trust Loopback)\n' +
-    '  Dica: pressione Ctrl+K para abrir a Command Palette ou use o Dock.\n' +
+    '  ONIX OS v1.3.0 // CONCEPT SPATIAL SHELL (Zero-Trust Loopback)\n' +
+    '  Dica: Ctrl+K para Command Palette | OFFICE no Dock para Web Office.\n' +
     '====================================================================\n'
   );
   refreshReport();
