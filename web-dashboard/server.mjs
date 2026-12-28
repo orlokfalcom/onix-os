@@ -210,6 +210,16 @@ function createServer() {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/manifest.webmanifest') {
+      const mf = fs.readFileSync(path.join(__dirname, 'manifest.webmanifest'), 'utf8');
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+      });
+      res.end(mf);
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',

@@ -82,6 +82,13 @@ SECURITY_DOMAINS = {
         "extra_denied": {"open"},
         "readonly": False,
     },
+    "gaming": {
+        "label": "GAMING",
+        "color_key": "amber",
+        "desc": "Dominio isolado de jogos/GPU (Vulkan/Proton; bloqueia cofre, FIM e sync)",
+        "extra_denied": {"seal", "unseal", "fim_baseline", "canary_deploy", "sync_export", "sync_import"},
+        "readonly": False,
+    },
 }
 
 

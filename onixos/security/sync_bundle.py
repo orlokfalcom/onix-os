@@ -85,3 +85,22 @@ def import_sync_bundle(src_path: str, passphrase: str) -> dict:
     if calc != env.get("payload_sha256"):
         raise ValueError("integridade SHA-256 do bundle E2EE violada")
     return json.loads(plain)
+
+
+def lan_sync_manifest(bundle_path: str) -> dict:
+    """Gera descritor zero-knowledge (sem senha) para anuncio/sincronizacao LAN ou WebDAV."""
+    target = os.path.abspath(os.path.expanduser(bundle_path))
+    with open(target, "r", encoding="utf-8") as fh:
+        env = json.load(fh)
+    if env.get("format") != "onix-sync-e2ee/1.0":
+        raise ValueError("bundle nao compativel com sync LAN E2EE")
+    with open(target, "rb") as fh:
+        raw_bytes = fh.read()
+    return {
+        "protocol": "onix-lan-sync/1.0",
+        "filename": os.path.basename(target),
+        "size_bytes": len(raw_bytes),
+        "envelope_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        "payload_sha256": env.get("payload_sha256", ""),
+        "zero_knowledge": True,
+    }

@@ -67,7 +67,7 @@ def _windows_drives() -> list:
 class HardwareAgent(BaseAgent):
     name = "hardware"
     description = "inventario de hardware, auditoria USB, energia e discos"
-    capabilities = {"inventory", "usb_audit", "power_status", "storage_health", "media_bt", "set_volume", "power_profile"}
+    capabilities = {"inventory", "usb_audit", "power_status", "storage_health", "media_bt", "set_volume", "power_profile", "gaming_check"}
 
     def do_inventory(self) -> str:
         lines = [
@@ -303,3 +303,25 @@ class HardwareAgent(BaseAgent):
             st = get_power_profile()
             return "Perfil de Energia (%s): %s" % (st["backend"], st["active"])
         return set_power_profile(mode)
+
+    def do_gaming_check(self) -> str:
+        """Audita pilha de jogos/GPU isolada (Vulkan, DRI/DirectX, Gamescope, PipeWire low-latency)."""
+        lines = ["=== Postura de Dominio Gaming & Aceleracao GPU (%s) ===" % platform.system()]
+        if sys.platform.startswith("linux"):
+            dri = os.path.isdir("/dev/dri") and bool(os.listdir("/dev/dri"))
+            lines.append("  GPU /dev/dri   : %s" % ("ATIVO" if dri else "nao exposto"))
+            lines.append("  Vulkan / Mesa  : vulkaninfo=%s | glxinfo=%s" % (
+                "OK" if shutil.which("vulkaninfo") else "ausente",
+                "OK" if shutil.which("glxinfo") else "ausente",
+            ))
+            lines.append("  Gamescope/Steam: gamescope=%s | steam=%s | gamemoderun=%s" % (
+                "OK" if shutil.which("gamescope") else "ausente",
+                "OK" if shutil.which("steam") else "ausente",
+                "OK" if shutil.which("gamemoderun") else "ausente",
+            ))
+        else:
+            dx = os.path.isfile(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "d3d12.dll"))
+            vk = os.path.isfile(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "vulkan-1.dll"))
+            lines.append("  DirectX 12     : %s | Vulkan Runtime: %s" % ("ATIVO" if dx else "ausente", "ATIVO" if vk else "ausente"))
+        lines.append("  Isolamento     : Dominio 'gaming' bloqueia Cofre, FIM e Sync E2EE automaticamente.")
+        return "\n".join(lines)

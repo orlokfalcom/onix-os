@@ -69,6 +69,16 @@ DOMAIN_TCC_DEFAULTS = {
         "location": False,
         "notifications": True,
     },
+    "gaming": {
+        "camera": False,
+        "microphone": True,
+        "network": True,
+        "filesystem_rw": False,
+        "clipboard": False,
+        "usb": True,
+        "location": False,
+        "notifications": False,
+    },
 }
 
 CURATED_SANDBOX_CATALOG = [

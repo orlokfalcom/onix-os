@@ -1,0 +1,10 @@
+{
+  "name": "Onix OS Concept Spatial Shell",
+  "short_name": "Onix OS",
+  "description": "AI-Native Zero-Trust Operating System Spatial Shell & Onix Office Pro",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05070E",
+  "theme_color": "#38BDF8",
+  "orientation": "any"
+}

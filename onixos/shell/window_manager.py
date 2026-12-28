@@ -194,6 +194,7 @@ DOMAIN_BORDER_KEYS = {
     "vault": "emerald",
     "untrusted": "crimson",
     "soc": "violet",
+    "gaming": "amber",
 }
 
 APP_ACCENT_KEYS = {
@@ -482,7 +483,7 @@ class DesktopWindow:
 
     def _accent_color(self) -> str:
         dom = str(getattr(self.wm, "security_domain", "work") or "work").strip().lower()
-        if dom in ("untrusted", "vault", "soc"):
+        if dom in ("untrusted", "vault", "soc", "gaming"):
             dkey = DOMAIN_BORDER_KEYS.get(dom, "cyan")
             return self.wm.palette.get(dkey, self.wm.palette["cyan"])
         key = APP_ACCENT_KEYS.get(self.icon_tag, "cyan")
