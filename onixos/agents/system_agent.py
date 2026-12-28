@@ -111,7 +111,7 @@ class SystemAgent(BaseAgent):
 
         st_nat = get_native_bridge().status()
         nat_parts = []
-        if st_nat.get("c_sandbox_active"):
+        if st_nat.get("c_active"):
             nat_parts.append("C11=ATIVO")
         if st_nat.get("rust_active"):
             nat_parts.append("Rust=ATIVO")
@@ -174,7 +174,7 @@ class SystemAgent(BaseAgent):
             "agents": agents_map,
             "native_engines": {
                 "rust_active": bool(st_nat.get("rust_active")),
-                "c_sandbox_active": bool(st_nat.get("c_sandbox_active")),
+                "c_sandbox_active": bool(st_nat.get("c_active")),
                 "csharp_active": bool(st_nat.get("csharp_active")),
             },
         }

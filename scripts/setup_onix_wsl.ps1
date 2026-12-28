@@ -206,7 +206,14 @@ if ($Launch -ne "" -and -not $CheckOnly -and -not $Uninstall -and -not $DryRun) 
 # Monta argumentos seguros para scripts/install_onix_wsl.sh
 $installerFlags = @("--src", $wslRepo, "--domain", $Domain, "--autostart", $AutoStart)
 if ($AsWslRoot) {
-    $defUser = (& wsl.exe -d $Distro -- id -un 2>$null | Out-String).Trim()
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $rawUser = (& wsl.exe -d $Distro -- id -un 2>$null | Out-String)
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    $defUser = ($rawUser -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^[a-z_][a-z0-9_-]*$" } | Select-Object -Last 1)
     if ($defUser -and $defUser -ne "root") {
         $installerFlags += @("--user", $defUser)
     }
