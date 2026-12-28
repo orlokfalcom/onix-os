@@ -27,7 +27,7 @@ def _hex_ip_le(hex_str: str) -> str:
 class NetworkAgent(BaseAgent):
     name = "network"
     description = "interfaces de rede, rotas, DNS e postura de firewall"
-    capabilities = {"interfaces", "routes", "dns_check", "firewall_status"}
+    capabilities = {"interfaces", "routes", "dns_check", "firewall_status", "vpn_wifi"}
 
     def do_interfaces(self) -> str:
         lines = ["Interfaces de Rede (host: %s):" % socket.gethostname()]
@@ -246,3 +246,35 @@ class NetworkAgent(BaseAgent):
             return "[AVISO] Nenhum firewall gerenciavel (ufw/nftables) acessivel sem root."
 
         return "[INFO] Auditoria de firewall indisponivel em %s." % platform.system()
+
+    def do_vpn_wifi(self) -> str:
+        """Audita tuneis VPN (WireGuard/Tailscale/OpenVPN) e Wi-Fi (NetworkManager/netsh)."""
+        lines = ["Subsistemas de VPN & Wi-Fi (%s):" % platform.system()]
+        if sys.platform.startswith("linux"):
+            net_dir = "/sys/class/net"
+            vpns = []
+            wifis = []
+            if os.path.isdir(net_dir):
+                for iface in sorted(os.listdir(net_dir)):
+                    low = iface.lower()
+                    if low.startswith(("wg", "tun", "tap", "tailscale", "zt")):
+                        vpns.append(iface)
+                    elif low.startswith(("wl", "wifi")):
+                        wifis.append(iface)
+            lines.append("  VPNs ativas    : %s" % (", ".join(vpns) if vpns else "nenhum tunel detectado"))
+            lines.append("  Interfaces WiFi: %s" % (", ".join(wifis) if wifis else "nenhuma"))
+            lines.append("  Ferramentas    : nmcli=%s | wg=%s | tailscale=%s" % (
+                "OK" if shutil.which("nmcli") else "ausente",
+                "OK" if shutil.which("wg") else "ausente",
+                "OK" if shutil.which("tailscale") else "ausente",
+            ))
+        elif sys.platform.startswith("win"):
+            lines.append("  VPN / Wi-Fi    : pilha nativa Windows (use 'rede interfaces' para adaptadores ativos)")
+            lines.append("  Ferramentas    : netsh=%s | tailscale=%s | wireguard=%s" % (
+                "OK" if shutil.which("netsh") else "ausente",
+                "OK" if shutil.which("tailscale") else "ausente",
+                "OK" if shutil.which("wireguard") else "ausente",
+            ))
+        else:
+            lines.append("  [INFO] Indisponivel nesta plataforma.")
+        return "\n".join(lines)

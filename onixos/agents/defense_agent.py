@@ -113,6 +113,7 @@ class DefenseAgent(BaseAgent):
         "security_report",
         "native_status",
         "siem_export",
+        "sbom",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -732,3 +733,19 @@ class DefenseAgent(BaseAgent):
         ver = getattr(self.config, "version", "1.1.0")
         cef = self.audit_log.export_siem_cef(limit=int(limit or 50), version=ver)
         return cef if cef else "(nenhum evento de auditoria registrado ainda)"
+
+    def do_sbom(self, fmt: str = "text") -> str:
+        """Gera SBOM criptografico (SHA-256) de todos os componentes do Onix OS."""
+        from onixos.security.signing import generate_sbom
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        sbom = generate_sbom(root_dir)
+        if str(fmt or "").strip().lower() == "json":
+            return json.dumps(sbom, indent=2, sort_keys=True)
+        return "\n".join([
+            "=== SBOM Criptografico Onix OS v%s ===" % sbom["version"],
+            "  Dependencias ext. : 0 (100% stdlib / zero-dependency)",
+            "  Componentes       : %d arquivo(s) auditados" % sbom["components_count"],
+            "  Raiz SHA-256      : %s" % sbom["sbom_sha256"],
+            "  Gerado (UTC)      : %s" % sbom["generated_utc"],
+        ])

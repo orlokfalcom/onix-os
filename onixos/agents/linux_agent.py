@@ -154,6 +154,7 @@ class LinuxAgent(BaseAgent):
         "resources",
         "systemd_check",
         "env_compat",
+        "isolation_audit",
     }
 
     def __init__(self, config=None, audit_log=None):
@@ -419,3 +420,8 @@ class LinuxAgent(BaseAgent):
         for k, v in items:
             lines.append("  %-26s: %s" % (k, v))
         return "\n".join(lines)
+
+    def do_isolation_audit(self) -> str:
+        from onixos.security.isolation import format_isolation_report
+
+        return format_isolation_report()

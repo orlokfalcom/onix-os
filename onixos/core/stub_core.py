@@ -199,13 +199,15 @@ class StubCore(AICore):
                 "bateria": ("power_status", "Consultando status de energia e termica..."),
                 "discos": ("storage_health", "Auditando discos e montagens..."),
                 "storage": ("storage_health", "Auditando discos e montagens..."),
+                "audio": ("media_bt", "Auditando audio e Bluetooth..."),
+                "bluetooth": ("media_bt", "Auditando audio e Bluetooth..."),
             }
             if sub in hw_map:
                 verb, msg = hw_map[sub]
                 intent.reply = msg
                 intent.actions.append(Action("hardware", verb, {}, description="hardware %s" % sub))
             else:
-                intent.reply = "Uso: hardware [inventario | usb | energia | discos]"
+                intent.reply = "Uso: hardware [inventario | usb | energia | discos | audio | bluetooth]"
         elif cmd in ("rede", "net", "network"):
             sub = rest.split()[0].lower() if rest else "interfaces"
             net_map = {
@@ -216,13 +218,15 @@ class StubCore(AICore):
                 "dns": ("dns_check", "Auditando DNS e resolucao local..."),
                 "firewall": ("firewall_status", "Verificando postura de firewall..."),
                 "fw": ("firewall_status", "Verificando postura de firewall..."),
+                "vpn": ("vpn_wifi", "Auditando tuneis VPN e Wi-Fi..."),
+                "wifi": ("vpn_wifi", "Auditando tuneis VPN e Wi-Fi..."),
             }
             if sub in net_map:
                 verb, msg = net_map[sub]
                 intent.reply = msg
                 intent.actions.append(Action("network", verb, {}, description="rede %s" % sub))
             else:
-                intent.reply = "Uso: rede [interfaces | rotas | dns | firewall]"
+                intent.reply = "Uso: rede [interfaces | rotas | dns | firewall | vpn | wifi]"
         elif cmd == "office":
             oparts = rest.split(None, 1)
             sub = oparts[0].lower() if oparts else "status"
@@ -408,16 +412,24 @@ class StubCore(AICore):
                 Action("defense", "hardening_check", {}, description="avaliar postura defensiva")
             )
         elif cmd in ("relatorio", "report"):
-            fmt = "json" if rest.strip().lower() == "json" else "text"
-            intent.reply = "Gerando relatorio executivo de seguranca (%s)..." % fmt
-            intent.actions.append(
-                Action(
-                    "defense",
-                    "security_report",
-                    {"fmt": fmt},
-                    description="gerar relatorio executivo (%s)" % fmt,
+            if rest.strip().lower() == "sbom":
+                intent.reply = "Gerando SBOM criptografico do Onix OS..."
+                intent.actions.append(Action("defense", "sbom", {"fmt": "text"}, description="gerar SBOM criptografico"))
+            else:
+                fmt = "json" if rest.strip().lower() == "json" else "text"
+                intent.reply = "Gerando relatorio executivo de seguranca (%s)..." % fmt
+                intent.actions.append(
+                    Action(
+                        "defense",
+                        "security_report",
+                        {"fmt": fmt},
+                        description="gerar relatorio executivo (%s)" % fmt,
+                    )
                 )
-            )
+        elif cmd == "sbom":
+            fmt = "json" if rest.strip().lower() == "json" else "text"
+            intent.reply = "Gerando SBOM criptografico (%s)..." % fmt
+            intent.actions.append(Action("defense", "sbom", {"fmt": fmt}, description="gerar SBOM (%s)" % fmt))
         elif cmd in ("nativos", "native", "motores"):
             intent.reply = "Consultando motores nativos poliglotas (Rust/C11/C#)..."
             intent.actions.append(
@@ -530,6 +542,8 @@ class StubCore(AICore):
                 "resources": ("resources", "Coletando disco, carga e uptime..."),
                 "systemd": ("systemd_check", "Verificando unidades systemd..."),
                 "compat": ("env_compat", "Verificando compatibilidade Linux/POSIX..."),
+                "isolamento": ("isolation_audit", "Auditando isolamento de kernel e namespaces..."),
+                "isolation": ("isolation_audit", "Auditando isolamento de kernel e namespaces..."),
             }
             if sub in mapping:
                 verb, msg = mapping[sub]
@@ -540,8 +554,11 @@ class StubCore(AICore):
             else:
                 intent.reply = (
                     "Uso: linux info | servicos | kernel | forense | "
-                    "privacidade | recursos | systemd | compat"
+                    "privacidade | recursos | systemd | compat | isolamento"
                 )
+        elif cmd in ("isolamento", "isolation"):
+            intent.reply = "Auditando isolamento de kernel e namespaces..."
+            intent.actions.append(Action("linux", "isolation_audit", {}, description="auditar isolamento de kernel"))
         elif cmd in ("ajuda", "help"):
             intent.reply = self._help.search(rest)
         elif cmd in ("guia", "guide"):

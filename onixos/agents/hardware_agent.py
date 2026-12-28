@@ -67,7 +67,7 @@ def _windows_drives() -> list:
 class HardwareAgent(BaseAgent):
     name = "hardware"
     description = "inventario de hardware, auditoria USB, energia e discos"
-    capabilities = {"inventory", "usb_audit", "power_status", "storage_health"}
+    capabilities = {"inventory", "usb_audit", "power_status", "storage_health", "media_bt"}
 
     def do_inventory(self) -> str:
         lines = [
@@ -266,4 +266,27 @@ class HardwareAgent(BaseAgent):
         else:
             u = shutil.disk_usage(os.getcwd())
             lines.append("  [OK] %s: %.1f GB livres" % (os.getcwd(), u.free / (1024 ** 3)))
+        return "\n".join(lines)
+
+    def do_media_bt(self) -> str:
+        """Audita subsistemas de audio (PipeWire/PulseAudio/ALSA) e Bluetooth (BlueZ/Win32)."""
+        lines = ["Subsistemas de Audio & Bluetooth (%s):" % platform.system()]
+        if sys.platform.startswith("linux"):
+            pw = shutil.which("pw-cli") or shutil.which("wpctl")
+            pa = shutil.which("pactl")
+            bt = shutil.which("bluetoothctl")
+            lines.append("  Audio     : PipeWire=%s | PulseAudio=%s | ALSA=%s" % (
+                "OK" if pw else "ausente",
+                "OK" if pa else "ausente",
+                "OK" if os.path.isdir("/proc/asound") else "ausente",
+            ))
+            lines.append("  Bluetooth : BlueZ=%s | adaptadores=%s" % (
+                "OK" if bt else "ausente",
+                ", ".join(sorted(os.listdir("/sys/class/bluetooth"))) if os.path.isdir("/sys/class/bluetooth") else "nenhum",
+            ))
+        elif sys.platform.startswith("win"):
+            lines.append("  Audio     : Windows Core Audio (WASAPI) disponivel")
+            lines.append("  Bluetooth : pilha Bluetooth nativa do Windows (use Configuracoes do sistema)")
+        else:
+            lines.append("  [INFO] Coleta indisponivel nesta plataforma.")
         return "\n".join(lines)

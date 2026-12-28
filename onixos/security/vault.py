@@ -151,6 +151,19 @@ class SecretVault:
         data = self._load()
         return sorted(data["entries"].keys())
 
+    def rotate_passphrase(self, old_passphrase: str, new_passphrase: str) -> int:
+        """Rotaciona chave mestra recifrando atomicamente todos os segredos com novos salts/nonces."""
+        if not new_passphrase:
+            raise ValueError("nova passphrase obrigatoria")
+        data = self._load()
+        re_sealed = {}
+        for k, blob in data["entries"].items():
+            plain = decrypt_secret(blob, old_passphrase)
+            re_sealed[k] = encrypt_secret(plain, new_passphrase, self.iterations)
+        data["entries"] = re_sealed
+        self._save(data)
+        return len(re_sealed)
+
     def verify_structure(self) -> tuple:
         if not os.path.isfile(self.path):
             return True, 0, "cofre ainda nao inicializado"

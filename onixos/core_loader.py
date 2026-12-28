@@ -31,7 +31,19 @@ def _load_onix(config, path):
 
 
 def load_core(config, path=None):
-    """Retorna (core, origem) onde origem e 'onix' ou 'stub'."""
+    """Retorna (core, origem) onde origem e 'local-llm', 'onix' ou 'stub'."""
+    llm_prov = os.environ.get("ONIX_LLM_PROVIDER", "").strip().lower()
+    if llm_prov in ("ollama", "openai"):
+        try:
+            from integrations.ollama_core import LocalLLMCore
+
+            core = LocalLLMCore(config, provider=llm_prov)
+            core.startup()
+            return core, "local-llm:%s" % llm_prov
+        except Exception as exc:
+            print("[AVISO] falha ao iniciar conector LLM local (%s: %s). Usando fallback."
+                  % (type(exc).__name__, exc))
+
     path = path or ONIX_CORE_PATH
     if os.path.isfile(path):
         try:
