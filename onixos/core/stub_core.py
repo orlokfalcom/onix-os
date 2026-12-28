@@ -24,6 +24,7 @@ HELP_TEXT = (
     "  hardware [inventario | usb | energia | discos]\n"
     "  rede [interfaces | rotas | dns | firewall]\n"
     "  office [status | calc <expr> | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq>]\n"
+    "  cofre [status | listar | selar <chave> <valor> <senha> | abrir <chave> <senha>]\n"
     "  eco <texto>\n"
     "Defesa e auditoria local:\n"
     "  fim baseline [pasta]\n"
@@ -271,6 +272,42 @@ class StubCore(AICore):
                 intent.actions.append(Action("office", "export_deck_html", {"src": src_p, "dst": dst_p}, description="exportar slides HTML de %s" % src_p))
             else:
                 intent.reply = "Uso: office [status | calc <expr> | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | html <deck>]"
+        elif cmd in ("cofre", "vault"):
+            vparts = rest.split()
+            sub = vparts[0].lower() if vparts else "status"
+            if sub == "status":
+                intent.reply = "Consultando status do Cofre Criptografico..."
+                intent.actions.append(Action("vault", "status", {}, description="status do cofre criptografico"))
+            elif sub in ("listar", "list", "chaves"):
+                intent.reply = "Listando chaves do Cofre Criptografico..."
+                intent.actions.append(Action("vault", "list", {}, description="listar chaves do cofre"))
+            elif sub in ("selar", "seal") and len(vparts) >= 4:
+                key_n = vparts[1]
+                pw = vparts[-1]
+                val_s = " ".join(vparts[2:-1])
+                intent.reply = "Selando segredo '%s' no Cofre Criptografico..." % key_n
+                intent.actions.append(
+                    Action(
+                        "vault",
+                        "seal",
+                        {"key": key_n, "value": val_s, "passphrase": pw},
+                        description="selar segredo '%s' no cofre" % key_n,
+                    )
+                )
+            elif sub in ("abrir", "unseal") and len(vparts) >= 3:
+                key_n = vparts[1]
+                pw = " ".join(vparts[2:])
+                intent.reply = "Autenticando HMAC e abrindo segredo '%s'..." % key_n
+                intent.actions.append(
+                    Action(
+                        "vault",
+                        "unseal",
+                        {"key": key_n, "passphrase": pw},
+                        description="abrir segredo '%s' no cofre" % key_n,
+                    )
+                )
+            else:
+                intent.reply = "Uso: cofre [status | listar | selar <chave> <valor> <senha> | abrir <chave> <senha>]"
         elif cmd == "fim":
             subparts = rest.split(None, 1)
             sub = subparts[0].lower() if subparts else ""

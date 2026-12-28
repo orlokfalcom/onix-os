@@ -23,6 +23,9 @@ COMPLETION_WORDS = [
     "/agents",
     "/core",
     "/audit",
+    "/doctor",
+    "/siem",
+    "/vault",
     "/health",
     "/events",
     "/reset",
@@ -34,7 +37,12 @@ COMPLETION_WORDS = [
     "/exit",
     "sistema",
     "sistema snapshot",
+    "sistema doctor",
+    "doctor",
     "snapshot",
+    "cofre status",
+    "cofre listar",
+    "auditoria siem",
     "office status",
     "office calc",
     "office doc",
@@ -212,9 +220,16 @@ class Console:
         elif cmd == "/status":
             print("nucleo  : %s (%s)" % (self.core.name, self.origin))
             print("dominio : %s" % getattr(self.router.policy, "domain", getattr(self.config, "security_domain", "work")))
+            print("papel   : %s" % getattr(self.router.policy, "role", getattr(self.config, "role", "operator")))
             print("agentes : %d" % len(self.router.agents))
             print("modo    : %s" % self.prompt_engine.mode)
             print("dry-run : %s" % ("sim" if self.router.dry_run else "nao"))
+        elif cmd == "/doctor":
+            self.process("sistema doctor")
+        elif cmd == "/siem":
+            self.process("auditoria siem 10")
+        elif cmd == "/vault":
+            self.process("cofre status")
         elif cmd == "/agents":
             for name, agent in sorted(self.router.agents.items()):
                 print("  %-8s %s" % (name, ", ".join(sorted(agent.capabilities))))

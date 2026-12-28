@@ -11,6 +11,7 @@ from onixos.agents.office_agent import OfficeAgent
 from onixos.agents.process_agent import ProcessAgent
 from onixos.agents.shield_agent import ShieldAgent
 from onixos.agents.system_agent import SystemAgent
+from onixos.agents.vault_agent import VaultAgent
 
 
 def build_agents(config, audit_log=None, policy=None):
@@ -25,8 +26,9 @@ def build_agents(config, audit_log=None, policy=None):
     hardware = HardwareAgent(config)
     network = NetworkAgent(config)
     office = OfficeAgent(config)
+    vault = VaultAgent(config)
     defense = DefenseAgent(config, audit_log=audit_log, agents_ref=registry, policy=policy)
-    agents = [files, apps, system, defense, linux, shield, process, hardware, network, office]
+    agents = [files, apps, system, defense, linux, shield, process, hardware, network, office, vault]
     for agent in agents:
         registry[agent.name] = agent
     return agents
@@ -44,5 +46,6 @@ __all__ = [
     "HardwareAgent",
     "NetworkAgent",
     "OfficeAgent",
+    "VaultAgent",
     "build_agents",
 ]

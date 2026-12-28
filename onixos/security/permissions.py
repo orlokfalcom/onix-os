@@ -59,6 +59,8 @@ SECURITY_DOMAINS = {
             "export_xlsx",
             "new_deck",
             "export_deck_html",
+            "seal",
+            "unseal",
         },
         "readonly": True,
     },
@@ -90,6 +92,8 @@ RBAC_ROLES = {
             "export_xlsx",
             "new_deck",
             "export_deck_html",
+            "seal",
+            "unseal",
         },
     },
     "auditor": {
@@ -109,6 +113,8 @@ RBAC_ROLES = {
             "export_xlsx",
             "new_deck",
             "export_deck_html",
+            "seal",
+            "unseal",
         },
     },
     "operator": {
@@ -161,6 +167,7 @@ class PermissionPolicy:
                 "export_xlsx",
                 "new_deck",
                 "export_deck_html",
+                "seal",
             }
         )
 

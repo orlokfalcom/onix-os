@@ -81,6 +81,22 @@ PROMPT_TEMPLATES = {
             Action("network", "dns_check", {}, description="auditar DNS local"),
         ],
     },
+    "diagnostico-enterprise": {
+        "description": "System Doctor + Snapshot NixOS SHA-256 + SIEM CEF + Status do Cofre",
+        "actions": lambda arg: [
+            Action("system", "doctor", {}, description="executar System Doctor"),
+            Action("system", "state_snapshot", {}, description="gerar snapshot declarativo NixOS"),
+            Action("defense", "siem_export", {"limit": 5}, description="exportar 5 eventos SIEM CEF"),
+            Action("vault", "status", {}, description="verificar cofre criptografico"),
+        ],
+    },
+    "office-benchmark": {
+        "description": "Status do Onix Office + avaliacao da planilha Benchmark SOs",
+        "actions": lambda arg: [
+            Action("office", "status", {}, description="status do Onix Office Suite"),
+            Action("office", "calc_eval", {"path": arg or "docs/benchmark_sistemas_operacionais.onixsheet"}, description="avaliar planilha benchmark"),
+        ],
+    },
 }
 
 
@@ -88,7 +104,11 @@ def is_sensitive_command(line: str) -> bool:
     """Identifica comandos com credenciais (inclusive encadeados com ';') que nao podem ir para historico."""
     for seg in (line or "").split(";"):
         tokens = seg.strip().lower().split()
-        if tokens and tokens[0] in ("senha", "password"):
+        if not tokens:
+            continue
+        if tokens[0] in ("senha", "password"):
+            return True
+        if tokens[0] in ("cofre", "vault") and len(tokens) >= 2 and tokens[1] in ("selar", "seal", "abrir", "unseal"):
             return True
     return False
 
