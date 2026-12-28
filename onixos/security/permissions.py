@@ -64,6 +64,8 @@ SECURITY_DOMAINS = {
             "seal",
             "unseal",
             "tcc_set",
+            "generation_create",
+            "generation_rollback",
         },
         "readonly": True,
     },
@@ -100,6 +102,8 @@ RBAC_ROLES = {
             "seal",
             "unseal",
             "tcc_set",
+            "generation_create",
+            "generation_rollback",
         },
     },
     "auditor": {
@@ -124,6 +128,8 @@ RBAC_ROLES = {
             "seal",
             "unseal",
             "tcc_set",
+            "generation_create",
+            "generation_rollback",
         },
     },
     "operator": {
@@ -180,6 +186,8 @@ class PermissionPolicy:
                 "export_pdf",
                 "seal",
                 "tcc_set",
+                "generation_create",
+                "generation_rollback",
             }
         )
 

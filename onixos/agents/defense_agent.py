@@ -114,6 +114,9 @@ class DefenseAgent(BaseAgent):
         "native_status",
         "siem_export",
         "sbom",
+        "identity_audit",
+        "telemetry_soc",
+        "otel_export",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -749,3 +752,20 @@ class DefenseAgent(BaseAgent):
             "  Raiz SHA-256      : %s" % sbom["sbom_sha256"],
             "  Gerado (UTC)      : %s" % sbom["generated_utc"],
         ])
+
+    def do_identity_audit(self) -> str:
+        from onixos.security.identity import format_identity_report
+
+        role = getattr(self.policy, "role", getattr(self.config, "role", "operator"))
+        dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
+        return format_identity_report(rbac_role=role, security_domain=dom)
+
+    def do_telemetry_soc(self) -> str:
+        from onixos.security.telemetry import format_soc_telemetry_report
+
+        return format_soc_telemetry_report(audit_log=self.audit_log)
+
+    def do_otel_export(self, limit: int = 20) -> str:
+        from onixos.security.telemetry import export_otel_json
+
+        return export_otel_json(audit_log=self.audit_log, limit=int(limit or 20))

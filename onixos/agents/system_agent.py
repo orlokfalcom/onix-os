@@ -62,7 +62,16 @@ def _memory_info() -> str:
 class SystemAgent(BaseAgent):
     name = "system"
     description = "informacoes do sistema, diagnostico doctor e snapshot declarativo"
-    capabilities = {"info", "state_snapshot", "doctor"}
+    capabilities = {
+        "info",
+        "state_snapshot",
+        "doctor",
+        "immutability_audit",
+        "generations",
+        "generation_create",
+        "generation_diff",
+        "generation_rollback",
+    }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
         super().__init__(config)
@@ -181,3 +190,71 @@ class SystemAgent(BaseAgent):
         canonical = json.dumps(core_state, sort_keys=True, separators=(",", ":")).encode("utf-8")
         core_state["state_sha256"] = hashlib.sha256(canonical).hexdigest()
         return json.dumps(core_state, indent=2, ensure_ascii=False)
+
+    def _gen_dir(self) -> str:
+        return getattr(self.config, "generations_dir", ".onix_generations") if self.config else ".onix_generations"
+
+    def do_immutability_audit(self) -> str:
+        from onixos.security.immutability import format_immutability_report
+
+        return format_immutability_report(self._gen_dir())
+
+    def do_generations(self) -> str:
+        from onixos.security.immutability import GenerationStore
+
+        st = GenerationStore(self._gen_dir())
+        hist = st.list_generations()
+        act = st.active_generation()
+        lines = ["=== Geracoes Imutaveis Onix A/B (NixOS / Silverblue) ==="]
+        if not hist:
+            lines.append("  (nenhuma geracao criada ainda; use 'geracoes criar [rotulo]')")
+            return "\n".join(lines)
+        for item in hist[-20:]:
+            mark = " [ATIVA]" if item["id"] == act else ""
+            lines.append("  - %s | %s | sha256=%s | %s%s" % (
+                item["id"], item["created_utc"], item["sha256"][:12], item["label"], mark
+            ))
+        return "\n".join(lines)
+
+    def do_generation_create(self, label: str = "manual") -> str:
+        from onixos.security.immutability import GenerationStore
+
+        snap = json.loads(self.do_state_snapshot())
+        st = GenerationStore(self._gen_dir())
+        gen = st.create_generation(snap, label=label)
+        return "[OK] Geracao imutavel criada: %s (sha256=%s, rotulo=%s)" % (
+            gen["id"], gen["sha256"][:16], gen["label"]
+        )
+
+    def do_generation_diff(self, gen_a: str = "", gen_b: str = "") -> str:
+        from onixos.security.immutability import GenerationStore
+
+        st = GenerationStore(self._gen_dir())
+        if not gen_a or not gen_b:
+            hist = st.list_generations()
+            if len(hist) < 2:
+                return "[INFO] Sao necessarias pelo menos 2 geracoes para comparar."
+            gen_a = hist[-2]["id"]
+            gen_b = hist[-1]["id"]
+        try:
+            diff = st.diff_generations(gen_a, gen_b)
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+        lines = ["Diff entre %s -> %s (%d chave(s) alteradas):" % (diff["from"], diff["to"], diff["changed_keys"])]
+        for ch in diff["changes"][:20]:
+            lines.append("  * %s: %s -> %s" % (ch["key"], str(ch["from"])[:40], str(ch["to"])[:40]))
+        return "\n".join(lines)
+
+    def do_generation_rollback(self, gen_id: str = "") -> str:
+        from onixos.security.immutability import GenerationStore
+
+        st = GenerationStore(self._gen_dir())
+        if not gen_id:
+            return "[ERRO] informe o id da geracao (ex.: gen-0001)"
+        try:
+            res = st.rollback_to(gen_id)
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+        return "[OK] Rollback verificado concluido: %s -> %s (sha256=%s)" % (
+            res["previous"] or "nenhuma", res["active"], res["sha256"][:16]
+        )

@@ -331,6 +331,38 @@ class StubCore(AICore):
                     intent.actions.append(Action("packages", "tcc_status", {"app": app_f}, description="status TCC"))
             else:
                 intent.reply = "Uso: pacotes [backends | listar [filtro] | catalogo | tcc [app] | tcc set <app> <perm> <on|off>]"
+        elif cmd in ("geracoes", "generations", "imutabilidade"):
+            gparts = rest.split()
+            sub = gparts[0].lower() if gparts else ("audit" if cmd == "imutabilidade" else "listar")
+            if sub in ("audit", "status", "imutabilidade"):
+                intent.reply = "Auditando imutabilidade A/B e boot verificado..."
+                intent.actions.append(Action("system", "immutability_audit", {}, description="auditoria de imutabilidade"))
+            elif sub in ("criar", "create", "nova"):
+                lbl = " ".join(gparts[1:]) if len(gparts) > 1 else "manual"
+                intent.reply = "Criando geracao imutavel (%s)..." % lbl
+                intent.actions.append(Action("system", "generation_create", {"label": lbl}, description="criar geracao %s" % lbl))
+            elif sub == "diff":
+                ga = gparts[1] if len(gparts) > 1 else ""
+                gb = gparts[2] if len(gparts) > 2 else ""
+                intent.reply = "Comparando geracoes imutaveis..."
+                intent.actions.append(Action("system", "generation_diff", {"gen_a": ga, "gen_b": gb}, description="diff geracoes"))
+            elif sub == "rollback" and len(gparts) >= 2:
+                gid = gparts[1]
+                intent.reply = "Executando rollback verificado para %s..." % gid
+                intent.actions.append(Action("system", "generation_rollback", {"gen_id": gid}, description="rollback para %s" % gid))
+            else:
+                intent.reply = "Listando geracoes imutaveis Onix A/B..."
+                intent.actions.append(Action("system", "generations", {}, description="listar geracoes"))
+        elif cmd in ("identidade", "identity", "pam", "fido2"):
+            intent.reply = "Auditando identidade, multi-usuario, PAM e FIDO2..."
+            intent.actions.append(Action("defense", "identity_audit", {}, description="auditoria de identidade"))
+        elif cmd in ("telemetria", "ebpf", "soc"):
+            intent.reply = "Coletando telemetria SOC/eBPF e anomalias..."
+            intent.actions.append(Action("defense", "telemetry_soc", {}, description="telemetria SOC/eBPF"))
+        elif cmd in ("otel", "opentelemetry"):
+            lim = int(rest) if rest.isdigit() else 20
+            intent.reply = "Exportando trilha em formato OpenTelemetry JSON..."
+            intent.actions.append(Action("defense", "otel_export", {"limit": lim}, description="exportar OpenTelemetry"))
         elif cmd in ("conteineres", "containers"):
             intent.reply = "Auditando conteineres, MicroVMs e sandboxes..."
             intent.actions.append(Action("linux", "containers_audit", {}, description="auditoria de conteineres"))
