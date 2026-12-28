@@ -1010,7 +1010,7 @@ def run_selftest() -> int:
             v_deny = v_rt.execute(st.interpret("pacotes tcc set org.mozilla.firefox camera off"), confirm_fn=lambda _a: True)
 
             return (
-                len(p_ags) == 12
+                len(p_ags) >= 12
                 and "Gerenciadores de Pacotes" in out_bk
                 and "Onix Sandbox Store" in out_cat
                 and "Conteineres" in out_cnt
@@ -1254,7 +1254,48 @@ def run_selftest() -> int:
 
         check("v2 P2 Firewall L7 (Little Snitch) Portao FIDO2 e Frota Corporativa Ed25519", t_v2_p2_l7_firewall_fido2_and_fleet)
         check("v2 P3 Dominio Gaming/GPU Sync LAN Zero-Knowledge e Web Spatial Shell PWA", t_v2_p3_gaming_domain_lan_sync_and_pwa)
+        def t_v22_kali_compat_secops_dfir_and_undercover():
+            from onixos.shell.window_manager import DESKTOP_THEMES
+
+            td_k = os.path.join(tmpdir_root, "v22_kali")
+            os.makedirs(td_k, exist_ok=True)
+            k_cfg = Config(
+                audit_log_path=os.path.join(td_k, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_k, "f.json"),
+                canary_db_path=os.path.join(td_k, "c.json"),
+            )
+            k_pol = PermissionPolicy(domain="work", role="operator")
+            k_al = AuditLog(k_cfg.audit_log_path)
+            k_ags = build_agents(k_cfg, audit_log=k_al, policy=k_pol)
+            k_rt = Router(k_ags, k_pol, audit_log=k_al)
+            st = StubCore()
+
+            o_st = k_rt.execute(st.interpret("kali"))
+            o_hash = k_rt.execute(st.interpret("hashid " + "a" * 64))
+            sample_bin = os.path.join(td_k, "triage.elf")
+            with open(sample_bin, "wb") as fh:
+                fh.write(b"\x7fELF\x02\x01\x01\x00https://sec.local/ok 127.0.0.1")
+            o_tr = k_rt.execute(st.interpret("kali triage " + sample_bin))
+            o_lp = k_rt.execute(st.interpret("kali ports 127.0.0.1"))
+            o_deny = k_rt.execute(st.interpret("kali ports 8.8.8.8"))
+            pe = PromptEngine(mode="kali")
+            o_tpl = k_rt.execute(pe.interpret(st, "@kali-auditoria"))
+            return (
+                len(k_ags) == 13
+                and "kali" in DESKTOP_THEMES
+                and "win10" in DESKTOP_THEMES
+                and "kali" in PROMPT_MODES
+                and "06-Forensics-DFIR" in o_st
+                and "SHA-256" in o_hash
+                and "ELF Binary" in o_tr
+                and "https://sec.local/ok" in o_tr
+                and "Auditoria Local de Portas Loopback" in o_lp
+                and "[NEGADO]" in o_deny
+                and "Firewall Aplicacional L7" in o_tpl
+            )
+
         check("v2.1 Onix Office IA Zero-Trust (Writer/Calc/Slides) e PWA Service Worker", t_v21_office_ai_assistant_and_pwa_sw)
+        check("v2.2 Kali Linux Compat SecOps/DFIR (13o agente) hashid loopback e Undercover", t_v22_kali_compat_secops_dfir_and_undercover)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

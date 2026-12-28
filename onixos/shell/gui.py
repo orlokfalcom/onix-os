@@ -33,6 +33,7 @@ DESKTOP_ICONS = [
     ("ARQ", "Arquivos", "files"),
     ("MON", "Monitor\nSistema", "monitor"),
     ("SEC", "Centro\nSeguranca", "security"),
+    ("KALI", "Kali\nSecOps", "kali"),
     ("PKG", "Pacotes &\nTCC", "packages"),
     ("EDIT", "Bloco de\nNotas", "editor"),
     ("CFG", "Configu-\nracoes", "settings"),
@@ -82,6 +83,11 @@ def _draw_vector_icon(canvas, tag: str, accent: str, bg_tile: str, text_fg: str,
     elif tag == "SEC":
         canvas.create_polygon(*sc(22, 9, 33, 13, 32, 24, 22, 34, 12, 24, 11, 13), fill="", outline=accent, width=w2)
         canvas.create_line(*sc(17, 21, 21, 25, 28, 17), fill=text_fg, width=w2, capstyle="round", joinstyle="round")
+    elif tag == "KALI":
+        canvas.create_oval(*sc(10, 10, 34, 34), outline=accent, width=w2)
+        canvas.create_oval(*sc(16, 16, 28, 28), outline=text_fg, width=1)
+        canvas.create_line(*sc(22, 7, 22, 37), fill=accent, width=1)
+        canvas.create_line(*sc(7, 22, 37, 22), fill=accent, width=1)
     elif tag == "PKG":
         canvas.create_polygon(*sc(22, 9, 34, 15, 34, 29, 22, 35, 10, 29, 10, 15), fill="", outline=accent, width=w2)
         canvas.create_line(*sc(10, 15, 22, 21, 34, 15), fill=text_fg, width=w2)
@@ -979,13 +985,13 @@ class OnixDesktop:
             qa_grid = tk.Frame(qa_box, bg=p["surface"])
             qa_grid.pack(fill=tk.X)
             qa_items = [
+                ("Kali Undercover", lambda: (apply_desktop_theme("win10" if wm.theme_name == "kali" else "kali"), close_popups())),
                 ("Alto Contraste", lambda: (apply_desktop_theme("contrast" if wm.theme_name != "contrast" else "win10"), close_popups())),
                 ("Grade HUD", lambda: (ui_state.__setitem__("show_grid", not ui_state["show_grid"]), draw_wallpaper())),
                 ("Telemetria", lambda: (ui_state.__setitem__("show_widget", not ui_state["show_widget"]), position_desktop_widget())),
-                ("Edge Snap", lambda: (setattr(wm, "edge_snap_enabled", not wm.edge_snap_enabled), push_toast("Edge Snap", "Ativo: %s" % wm.edge_snap_enabled, "info"))),
                 ("System Doctor", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("Kali SecOps Lab", lambda: launch_app("kali")),
                 ("Firewall L7", lambda: (close_popups(), open_terminal("fwl7"))),
-                ("SBOM SHA256", lambda: (close_popups(), open_terminal("sbom"))),
                 ("Configuracoes", lambda: launch_app("settings")),
             ]
             for idx_q, (ql, qfn) in enumerate(qa_items):
@@ -2321,12 +2327,73 @@ class OnixDesktop:
             run_pkg("packages", "tcc_status", {}, "Matriz TCC / Flatseal")
             return win
 
+        # =====================================================================
+        # APP 10: KALI SECOPS & DFIR LAB (COMPATIBILIDADE KALI LINUX ZERO-TRUST)
+        # =====================================================================
+        def open_kali_lab():
+            from tkinter import filedialog
+
+            win = wm.open_window("Kali SecOps & DFIR Lab (Zero-Trust)", icon_tag="KALI", width=940, height=580, singleton_key="app_kali")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            top = tk.Frame(win.content, bg=p["surface"])
+            top.pack(fill=tk.X)
+            hh, out_box = make_scrolled_text(win.content, font=("Consolas", 9), bg="#050912", readonly=True)
+            hh.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            def run_k(vb, args, title):
+                win.set_status("Kali SecOps: %s..." % title)
+                run_action_async("secops", vb, args, title, lambda o: (insert_colored(out_box, "=== %s ===\n%s\n" % (title, o), clear=True), win.set_status("Concluido: %s" % title)))
+
+            def do_triage():
+                fp = filedialog.askopenfilename(title="Triagem Forense DFIR (Onix / Kali)", parent=root)
+                if fp:
+                    run_k("file_triage", {"path": fp}, "Triagem DFIR")
+
+            def do_hashid():
+                s = simpledialog.askstring("Kali hashid", "Cole o hash ou token para identificacao:", parent=root)
+                if s:
+                    run_k("hash_id", {"sample": s}, "Identificador de Hash")
+
+            def do_http():
+                u = simpledialog.askstring("Auditoria HTTP", "URL para auditar cabecalhos de seguranca (ex.: http://127.0.0.1:8787):", parent=root)
+                if u:
+                    run_k("http_audit", {"url": u}, "Auditoria HTTP")
+
+            def do_tls():
+                h = simpledialog.askstring("Auditoria TLS/SSL", "Host para auditar certificado X.509 (ex.: example.com):", parent=root)
+                if h:
+                    run_k("tls_audit", {"host": h, "port": 443}, "Auditoria TLS/SSL")
+
+            def do_undercover():
+                nxt = "win10" if wm.theme_name == "kali" else "kali"
+                apply_desktop_theme(nxt)
+                win.set_status("Modo %s ativado" % ("Windows 10 Undercover" if nxt == "win10" else "Kali Dragon Dark"))
+
+            for bl, bfn, bfg in (
+                ("Suite Kali", lambda: run_k("kali_status", {}, "Kali SecOps & Categorias"), p["cyan"]),
+                ("Triagem DFIR...", do_triage, p["emerald"]),
+                ("Hash ID...", do_hashid, p["text"]),
+                ("Portas Loopback", lambda: run_k("local_ports", {"host": "127.0.0.1"}, "Portas Loopback"), p["amber"]),
+                ("HTTP Audit...", do_http, p["text"]),
+                ("TLS/SSL...", do_tls, p["text"]),
+                ("Undercover (Win10/Kali)", do_undercover, p["violet"]),
+            ):
+                tk.Button(top, text=bl, command=bfn, bg=p["card"], fg=bfg, font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=3, pady=5)
+
+            run_k("kali_status", {}, "Kali SecOps & Categorias")
+            return win
+
         APP_LAUNCHERS = {
             "terminal": open_terminal,
             "office": open_office_suite,
             "files": open_file_explorer,
             "monitor": open_system_monitor,
             "security": open_security_center,
+            "kali": open_kali_lab,
             "packages": open_packages_tcc,
             "editor": open_editor,
             "settings": open_settings,
@@ -2376,6 +2443,7 @@ class OnixDesktop:
                 ("[APP] Explorador de Arquivos (Copiar/Recortar/Colar)", lambda: launch_app("files")),
                 ("[APP] Monitor do Sistema & Processos", lambda: launch_app("monitor")),
                 ("[APP] Centro de Seguranca & Defesa", lambda: launch_app("security")),
+                ("[APP] Kali SecOps & DFIR Lab (hashid / TLS / HTTP / Undercover)", lambda: launch_app("kali")),
                 ("[APP] Onix Sandbox Store & Permissoes TCC", lambda: launch_app("packages")),
                 ("[APP] Bloco de Notas Seguro", lambda: launch_app("editor")),
                 ("[APP] Configuracoes & Temas", lambda: launch_app("settings")),
@@ -2535,6 +2603,7 @@ class OnixDesktop:
                 ("Centro de Seguranca", "security"),
                 ("Configuracoes", "settings"),
                 ("Explorador de Arquivos", "files"),
+                ("Kali SecOps & DFIR Lab", "kali"),
                 ("Monitor do Sistema", "monitor"),
                 ("Onix Office Pro", "office"),
                 ("Onix Sandbox Store (TCC)", "packages"),
@@ -2593,10 +2662,10 @@ class OnixDesktop:
             g2 = tk.Frame(tile_col, bg=p["surface"])
             g2.pack(fill=tk.X)
             for idx_g, (tl, sub, bg_t, cb_t) in enumerate((
-                ("Centro Seguranca", "12 Agentes | SHA-256", "#4C1D95", lambda: launch_app("security")),
+                ("Centro Seguranca", "13 Agentes | SHA-256", "#4C1D95", lambda: launch_app("security")),
+                ("Kali SecOps Lab", "DFIR / hashid / TLS", "#1B3B82", lambda: launch_app("kali")),
                 ("Pacotes & TCC", "Sandbox Store", "#1E40AF", lambda: launch_app("packages")),
-                ("System Doctor", "Diagnostico 8 Pilares", "#0E7490", lambda: (close_popups(), open_terminal("sistema doctor"))),
-                ("Firewall L7", "Outbound & KillSwitch", "#991B1B", lambda: (close_popups(), open_terminal("fwl7"))),
+                ("Kali Undercover", "Alternar Win10 / Kali", "#0E7490", lambda: (apply_desktop_theme("win10" if wm.theme_name == "kali" else "kali"), close_popups())),
             )):
                 tr_i, tc_i = divmod(idx_g, 2)
                 b = tk.Button(

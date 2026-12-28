@@ -228,6 +228,9 @@
   const PALETTE_ITEMS = [
     { label: 'System Doctor — Diagnóstico Profissional (8 Pilares)', cmd: 'sistema doctor' },
     { label: 'Leitura de Memória RAM, Swap & Armazenamento em Disco', cmd: 'memoria' },
+    { label: 'Kali Linux SecOps & DFIR Suite (8 Categorias + Ferramentas)', cmd: 'kali' },
+    { label: 'Kali: Auditoria de Portas Loopback (127.0.0.1)', cmd: 'kali ports 127.0.0.1' },
+    { label: 'Plano Kali: @kali-auditoria (SecOps + L7 + eBPF Watch)', cmd: '@kali-auditoria' },
     { label: 'Imutabilidade A/B & Gerações Verificadas (NixOS)', cmd: 'imutabilidade' },
     { label: 'Identidade Multi-Usuário, PAM & FIDO2/TPM', cmd: 'identidade' },
     { label: 'Telemetria SOC, eBPF & Detecção Fileless', cmd: 'telemetria' },
@@ -403,8 +406,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.1.0 // CONCEPT SPATIAL SHELL PWA (12 Agentes Zero-Trust)\n' +
-    '  Dica: Ctrl+K para Command Palette | OFFICE no Dock para Web Office.\n' +
+    '  ONIX OS v2.2.0 // CONCEPT SPATIAL SHELL + KALI SECOPS (13 Agentes)\n' +
+    '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );
   refreshReport();

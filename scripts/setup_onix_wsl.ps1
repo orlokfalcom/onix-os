@@ -178,7 +178,7 @@ if ($wslStatusRaw.Trim()) {
 }
 
 if (-not $Distro) {
-    $preferred = $distroInfo.Names | Where-Object { $_ -match "^(Debian|Ubuntu)" } | Select-Object -First 1
+    $preferred = $distroInfo.Names | Where-Object { $_ -match "^(kali-linux|Kali|Debian|Ubuntu)" } | Select-Object -First 1
     $Distro = if ($preferred) { $preferred } else { $distroInfo.Names[0] }
 } elseif ($distroInfo.Names -notcontains $Distro) {
     Write-Host "[ERRO] Distro '$Distro' nao encontrada. Disponiveis: $($distroInfo.Names -join ', ')" -ForegroundColor Red

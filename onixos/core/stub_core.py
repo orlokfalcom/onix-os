@@ -393,6 +393,37 @@ class StubCore(AICore):
             else:
                 intent.reply = "Consultando Firewall Aplicacional L7..."
                 intent.actions.append(Action("network", "l7_status", {}, description="status firewall L7"))
+        elif cmd in ("kali", "secops", "dfir", "hashid"):
+            kparts = rest.split()
+            if cmd == "hashid":
+                kparts = ["hash"] + kparts
+            sub = kparts[0].lower() if kparts else "status"
+            if sub in ("status", "tools", "ferramentas", "categorias"):
+                intent.reply = "Consultando Suite Kali Linux SecOps & DFIR..."
+                intent.actions.append(Action("secops", "kali_status", {}, description="status Kali SecOps"))
+            elif sub in ("hash", "hashid") and len(kparts) >= 2:
+                sample = " ".join(kparts[1:])
+                intent.reply = "Identificando formato de hash (estilo Kali hashid)..."
+                intent.actions.append(Action("secops", "hash_id", {"sample": sample}, description="identificar hash"))
+            elif sub in ("triage", "triagem", "forense", "arquivo") and len(kparts) >= 2:
+                fp = " ".join(kparts[1:])
+                intent.reply = "Executando triagem forense DFIR em %s..." % fp
+                intent.actions.append(Action("secops", "file_triage", {"path": fp}, description="triagem DFIR %s" % fp))
+            elif sub in ("ports", "portas"):
+                h = kparts[1] if len(kparts) > 1 else "127.0.0.1"
+                intent.reply = "Auditando portas loopback em %s..." % h
+                intent.actions.append(Action("secops", "local_ports", {"host": h}, description="auditoria portas %s" % h))
+            elif sub == "http" and len(kparts) >= 2:
+                u = kparts[1]
+                intent.reply = "Auditando cabecalhos HTTP de seguranca em %s..." % u
+                intent.actions.append(Action("secops", "http_audit", {"url": u}, description="auditoria HTTP %s" % u))
+            elif sub in ("tls", "ssl") and len(kparts) >= 2:
+                h = kparts[1]
+                prt = int(kparts[2]) if len(kparts) > 2 and kparts[2].isdigit() else 443
+                intent.reply = "Auditando TLS/SSL e certificado X.509 de %s:%d..." % (h, prt)
+                intent.actions.append(Action("secops", "tls_audit", {"host": h, "port": prt}, description="auditoria TLS %s" % h))
+            else:
+                intent.reply = "Uso: kali [status | hash <amostra> | triage <arquivo> | ports [127.0.0.1] | http <url> | tls <host> [porta]]"
         elif cmd in ("memoria", "ram", "disco", "discos", "armazenamento"):
             intent.reply = "Lendo uso de Memoria RAM, Swap e Armazenamento em Disco..."
             intent.actions.append(Action("system", "memory_disk", {}, description="leitura de memoria e disco"))

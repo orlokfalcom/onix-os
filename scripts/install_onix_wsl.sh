@@ -241,7 +241,7 @@ detect_installed_version() {
 }
 
 run_diagnostics() {
-    local pm wsl_ver pid1_comm wslg_st py_ver gcc_st node_st cargo_st inst_ver
+    local pm wsl_ver pid1_comm wslg_st py_ver gcc_st node_st cargo_st inst_ver kali_st
     pm="$(detect_pkg_mgr)"
     wsl_ver="$(detect_wsl_version)"
     pid1_comm="$(cat /proc/1/comm 2>/dev/null || echo 'desconhecido')"
@@ -251,11 +251,16 @@ run_diagnostics() {
     node_st="$(node --version 2>/dev/null || echo 'ausente')"
     cargo_st="$(command -v cargo >/dev/null 2>&1 && echo 'ok' || echo 'ausente')"
     inst_ver="$(detect_installed_version)"
+    kali_st="nao (compatibilidade Kali SecOps embutida)"
+    if [ -r /etc/os-release ] && grep -qiE '^ID=kali|^NAME=.*Kali' /etc/os-release 2>/dev/null; then
+        kali_st="SIM (kali-rolling | Win-KeX=$(command -v kex >/dev/null 2>&1 && echo OK || echo WSLg))"
+    fi
 
     echo "============================================================"
     echo "  ONIX OS - Diagnostico de Ambiente WSL v${VERSION}"
     echo "============================================================"
     echo "  Ambiente        : ${wsl_ver} (distro=${WSL_DISTRO_NAME:-n/a})"
+    echo "  Kali Linux      : ${kali_st}"
     echo "  Versao anterior : ${inst_ver} (sera removida antes da nova instalacao)"
     echo "  Gerenciador Pkg : ${pm}"
     echo "  PID 1 (init)    : ${pid1_comm}"

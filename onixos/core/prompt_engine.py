@@ -19,6 +19,7 @@ PROMPT_MODES = {
     "padrao": "Modo equilibrado para administracao e consultas gerais.",
     "defesa": "Foco em seguranca defensiva, hardening, integridade e auditoria.",
     "linux": "Foco em base Linux/Debian, kernel, servicos e diagnostico POSIX.",
+    "kali": "Foco em auditoria defensiva, DFIR, SecOps e ferramentas Kali Linux.",
     "conciso": "Respostas curtas e objetivas.",
 }
 
@@ -30,6 +31,15 @@ PROMPT_TEMPLATES = {
             Action("defense", "audit_verify", {}, description="verificar cadeia de auditoria"),
             Action("linux", "services_audit", {}, description="auditar servicos TCP locais"),
             Action("linux", "privacy_check", {}, description="verificar postura de privacidade"),
+        ],
+    },
+    "kali-auditoria": {
+        "description": "Suite Kali SecOps + portas loopback + Firewall L7 + Runtime Watch eBPF",
+        "actions": lambda arg: [
+            Action("secops", "kali_status", {}, description="inventario Kali SecOps"),
+            Action("secops", "local_ports", {"host": "127.0.0.1"}, description="auditar portas loopback"),
+            Action("network", "l7_status", {}, description="status Firewall L7"),
+            Action("defense", "runtime_watch", {}, description="runtime watch eBPF"),
         ],
     },
     "triagem-pasta": {

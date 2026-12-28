@@ -204,7 +204,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.cfg.tcc_policy_path = os.path.join(self.tmpdir, "tcc.json")
         pol = PermissionPolicy(domain="work", role="operator")
         ags = build_agents(self.cfg, audit_log=self.audit, policy=pol)
-        self.assertEqual(len(ags), 12)
+        self.assertGreaterEqual(len(ags), 12)
         rt = Router(ags, pol, audit_log=self.audit)
         st = StubCore()
         self.assertIn("Gerenciadores de Pacotes", rt.execute(st.interpret("pacotes backends")))
@@ -314,6 +314,28 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         pol = PermissionPolicy(domain="work", role="operator")
         rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
         self.assertIn("MEDIA(G2:G11)", rt.execute(StubCore().interpret("office ia media coluna G")))
+
+    def test_v22_kali_secops_dfir_and_loopback_guard(self):
+        from onixos.core.stub_core import StubCore
+        from onixos.shell.window_manager import DESKTOP_THEMES
+
+        pol = PermissionPolicy(domain="work", role="operator")
+        ags = build_agents(self.cfg, audit_log=self.audit, policy=pol)
+        self.assertEqual(len(ags), 13)
+        rt = Router(ags, pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("06-Forensics-DFIR", rt.execute(st.interpret("kali")))
+        self.assertIn("SHA-256", rt.execute(st.interpret("hashid " + "f" * 64)))
+        sf = os.path.join(self.tmpdir, "demo.elf")
+        with open(sf, "wb") as fh:
+            fh.write(b"\x7fELF\x02\x01\x01\x00https://example.local")
+        tr_out = rt.execute(st.interpret("kali triage " + sf))
+        self.assertIn("ELF Binary", tr_out)
+        self.assertIn("https://example.local", tr_out)
+        self.assertIn("Loopback", rt.execute(st.interpret("kali ports 127.0.0.1")))
+        self.assertIn("[NEGADO]", rt.execute(st.interpret("kali ports 1.1.1.1")))
+        self.assertIn("kali", DESKTOP_THEMES)
+        self.assertIn("win10", DESKTOP_THEMES)
 
 
 if __name__ == "__main__":

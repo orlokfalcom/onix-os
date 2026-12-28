@@ -171,12 +171,21 @@ class LinuxAgent(BaseAgent):
         ]
         if os_rel:
             pretty = os_rel.get("PRETTY_NAME", os_rel.get("NAME", "Linux"))
-            id_like = os_rel.get("ID_LIKE", os_rel.get("ID", "?"))
-            lines.append("Distro     : %s (base: %s)" % (pretty, id_like))
+            distro_id = os_rel.get("ID", "").lower()
+            id_like = os_rel.get("ID_LIKE", distro_id or "?")
+            lines.append("Distro     : %s (id=%s, base=%s)" % (pretty, distro_id or "?", id_like))
             lines.append("WSL2       : %s" % ("sim" if _is_wsl() else "nao"))
+            is_kali = distro_id == "kali" or "kali" in pretty.lower()
+            if is_kali:
+                kex = shutil.which("kex")
+                undercover = shutil.which("kali-undercover")
+                lines.append("Kali Linux : COMPATIVEL (rolling | Win-KeX=%s | Undercover=%s)" % (
+                    "OK" if kex else "ausente",
+                    "OK" if undercover else "nativo-Onix",
+                ))
         else:
-            lines.append("Base Linux : hospedeiro nao-Linux (use linux/Dockerfile ou WSL2 Debian)")
-            lines.append("Blueprints : linux/Dockerfile, linux/debian_hardening.sh, linux/sysctl-onix-hardening.conf")
+            lines.append("Base Linux : hospedeiro nao-Linux (use linux/Dockerfile, WSL2 Debian/Ubuntu ou Kali Linux)")
+            lines.append("Blueprints : linux/Dockerfile, linux/debian_hardening.sh, onix-installer/lib/kali_compat.sh")
         return "\n".join(lines)
 
     def do_services_audit(self) -> str:
@@ -417,6 +426,10 @@ class LinuxAgent(BaseAgent):
             ("Container", "sim" if in_container else "nao"),
             ("systemctl", "disponivel" if shutil.which("systemctl") else "nao encontrado"),
             ("ufw", "disponivel" if shutil.which("ufw") else "nao encontrado"),
+            ("Kali / Win-KeX", "Kali=%s | kex=%s" % (
+                "SIM" if _read_os_release().get("ID", "").lower() == "kali" else "nao",
+                "OK" if shutil.which("kex") else "ausente",
+            )),
         ]
         lines = ["Compatibilidade do ambiente Linux/POSIX:"]
         for k, v in items:

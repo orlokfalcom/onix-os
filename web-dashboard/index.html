@@ -27,7 +27,7 @@
           <span class="subtitle">CONCEPT OS // ZERO-TRUST</span>
         </div>
       </div>
-      <span id="badge-version" class="pill pill-dim">v2.1.0</span>
+      <span id="badge-version" class="pill pill-dim">v2.2.0</span>
     </div>
 
     <div class="island island-center" id="dynamic-island">
@@ -122,11 +122,14 @@
       <aside class="glass-card rail">
         <div class="section-head">
           <h2>Módulos &amp; Planos</h2>
-          <span class="tag-micro">12 AGENTES</span>
+          <span class="tag-micro">13 AGENTES</span>
         </div>
         <div class="rail-list">
           <button class="rail-btn" data-cmd="sistema doctor">System Doctor (8 Pilares)</button>
           <button class="rail-btn" data-cmd="memoria">Memória RAM, Swap &amp; Discos</button>
+          <button class="rail-btn" data-cmd="kali">Kali SecOps &amp; DFIR Suite</button>
+          <button class="rail-btn" data-cmd="kali ports 127.0.0.1">Kali: Auditoria Portas Loopback</button>
+          <button class="rail-btn" data-cmd="@kali-auditoria">Plano: @kali-auditoria</button>
           <button class="rail-btn" data-cmd="relatorio">Relatório Executivo</button>
           <button class="rail-btn" data-cmd="imutabilidade">Imutabilidade A/B &amp; Gerações</button>
           <button class="rail-btn" data-cmd="identidade">Identidade PAM &amp; FIDO2</button>
@@ -183,6 +186,7 @@
               <option value="defesa">Modo: Defesa</option>
               <option value="padrao">Modo: Padrão</option>
               <option value="linux">Modo: Linux</option>
+              <option value="kali">Modo: Kali / SecOps</option>
               <option value="conciso">Modo: Conciso</option>
             </select>
             <button id="btn-copy-out" class="btn-ghost" type="button">Copiar Saída</button>
@@ -207,6 +211,7 @@
 
   <nav class="floating-dock" aria-label="Concept OS Dock">
     <button class="dock-pill-btn" data-cmd="sistema doctor" title="System Doctor">DOC</button>
+    <button class="dock-pill-btn" data-cmd="kali" title="Kali SecOps & DFIR Suite">KALI</button>
     <button class="dock-pill-btn" data-cmd="imutabilidade" title="Imutabilidade A/B & Geracoes">GEN</button>
     <button class="dock-pill-btn" data-cmd="pacotes tcc" title="Pacotes & Permissoes TCC">TCC</button>
     <button class="dock-pill-btn" data-cmd="telemetria" title="Telemetria SOC & eBPF">SOC</button>

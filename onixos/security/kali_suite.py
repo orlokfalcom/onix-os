@@ -1,0 +1,297 @@
+"""Kali Linux Compatibility & Defensive SecOps / DFIR Suite (100% Python stdlib).
+
+Fornece caracteristicas defensivas, forenses e de auditoria autorizada inspiradas
+no Kali Linux (Menu de Categorias, hashid, triagem DFIR estilo file/strings/binwalk,
+auditoria TLS/SSL, auditoria de cabecalhos HTTP, scanner estritamente loopback e
+deteccao nativa de Kali Linux / Win-KeX / metapackages) sob politica Zero-Trust.
+"""
+
+import hashlib
+import math
+import os
+import platform
+import re
+import shutil
+import socket
+import ssl
+import sys
+import urllib.error
+import urllib.request
+
+from onixos.security.native_bridge import get_native_bridge
+
+KALI_TOOL_CATEGORIES = {
+    "01-Information-Gathering": ("nmap", "dig", "whois", "host", "nslookup", "traceroute"),
+    "02-Vulnerability-Audit": ("lynis", "chkrootkit", "rkhunter", "nikto", "trivy"),
+    "03-Web-Security": ("curl", "openssl", "sslyze", "whatweb", "gobuster"),
+    "04-Password-Audit": ("john", "hashcat", "hydra", "cracklib-check"),
+    "05-Wireless-RF": ("iw", "nmcli", "aircrack-ng", "bluetoothctl"),
+    "06-Forensics-DFIR": ("binwalk", "yara", "exiftool", "foremost", "strings", "volatility3"),
+    "07-Packet-Analysis": ("tcpdump", "tshark", "wireshark", "ss", "netstat"),
+    "08-Reverse-Engineering": ("gdb", "radare2", "r2", "objdump", "readelf", "ghidra"),
+}
+
+MAGIC_SIGNATURES = [
+    (b"\x7fELF", "ELF Binary (Linux/UNIX executable/shared object)"),
+    (b"MZ", "PE/COFF Binary (Windows EXE/DLL)"),
+    (b"\xcf\xfa\xed\xfe", "Mach-O 64-bit Binary (macOS)"),
+    (b"%PDF-", "PDF Document"),
+    (b"PK\x03\x04", "ZIP / OOXML (.docx/.xlsx/.pptx/.jar/.apk)"),
+    (b"\x89PNG\r\n\x1a\n", "PNG Image"),
+    (b"\xff\xd8\xff", "JPEG Image"),
+    (b"\x1f\x8b", "GZIP Compressed Archive"),
+    (b"SQLite format 3\x00", "SQLite 3 Database"),
+    (b"#!", "Executable Script (Shebang)"),
+]
+
+URL_RE = re.compile(rb"https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{4,120}")
+IPV4_RE = re.compile(rb"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+SEC_HTTP_HEADERS = (
+    ("strict-transport-security", "HSTS"),
+    ("content-security-policy", "CSP"),
+    ("x-frame-options", "X-Frame-Options"),
+    ("x-content-type-options", "X-Content-Type-Options"),
+    ("referrer-policy", "Referrer-Policy"),
+    ("permissions-policy", "Permissions-Policy"),
+)
+
+
+def _detect_kali_os() -> dict:
+    is_kali = False
+    pretty = platform.system() + " " + platform.release()
+    if sys.platform.startswith("linux") and os.path.isfile("/etc/os-release"):
+        try:
+            with open("/etc/os-release", "r", encoding="utf-8", errors="replace") as fh:
+                txt = fh.read()
+            for ln in txt.splitlines():
+                if ln.startswith("PRETTY_NAME="):
+                    pretty = ln.split("=", 1)[1].strip().strip('"')
+                if ln.lower().startswith("id=kali") or "kali" in ln.lower():
+                    is_kali = True
+        except OSError:
+            pass
+    return {
+        "is_kali_host": is_kali,
+        "os_pretty": pretty,
+        "win_kex": bool(shutil.which("kex")),
+        "kali_undercover_bin": bool(shutil.which("kali-undercover")),
+        "kali_tweaks": bool(shutil.which("kali-tweaks")),
+    }
+
+
+def kali_tools_inventory() -> dict:
+    """Mapeia ferramentas disponiveis agrupadas pelas 8 categorias oficiais do Kali Linux."""
+    os_info = _detect_kali_os()
+    cats = {}
+    found_total = 0
+    checked_total = 0
+    for cat, tools in KALI_TOOL_CATEGORIES.items():
+        present = []
+        missing = []
+        for t in tools:
+            checked_total += 1
+            p = shutil.which(t)
+            if p:
+                present.append(t)
+                found_total += 1
+            else:
+                missing.append(t)
+        cats[cat] = {"present": present, "missing": missing}
+    return {
+        **os_info,
+        "categories": cats,
+        "found_count": found_total,
+        "checked_count": checked_total,
+    }
+
+
+def format_kali_status() -> str:
+    inv = kali_tools_inventory()
+    lines = [
+        "=== Onix OS <-> Kali Linux SecOps & DFIR Suite ===",
+        "  Sistema Host     : %s" % inv["os_pretty"],
+        "  Kali Nativo      : %s (Win-KeX=%s | Undercover=%s)" % (
+            "SIM (kali-rolling)" if inv["is_kali_host"] else "MODO COMPATIVEL (embutido no Onix OS)",
+            "OK" if inv["win_kex"] else "WSLg/nativo",
+            "binario" if inv["kali_undercover_bin"] else "Onix-Win10-Toggle",
+        ),
+        "  Ferramentas CLI  : %d/%d detectadas no PATH (+ motores stdlib nativos sempre ativos)" % (
+            inv["found_count"], inv["checked_count"]
+        ),
+        "  Categorias Kali  :",
+    ]
+    for cat, data in inv["categories"].items():
+        pres = ", ".join(data["present"]) if data["present"] else "(apenas motor stdlib)"
+        lines.append("    %-25s : %s" % (cat, pres))
+    return "\n".join(lines)
+
+
+def hash_identify(sample: str) -> dict:
+    """Identifica tipo de hash/token (estilo hashid do Kali Linux) com entropia."""
+    s = str(sample or "").strip()
+    if not s:
+        return {"sample_len": 0, "matches": ["vazio"], "entropy": 0.0}
+    matches = []
+    if re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", s):
+        matches.append("bcrypt")
+    if s.startswith("$argon2id$") or s.startswith("$argon2i$") or s.startswith("$argon2d$"):
+        matches.append("Argon2")
+    if s.startswith("$6$"):
+        matches.append("SHA-512 crypt (Linux /etc/shadow)")
+    if s.startswith("$y$"):
+        matches.append("yescrypt (Debian/Kali /etc/shadow)")
+    if s.startswith("pbkdf2:") or "pbkdf2_sha256" in s.lower():
+        matches.append("PBKDF2-HMAC")
+    if re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", s):
+        matches.append("JWT (JSON Web Token)")
+    if re.fullmatch(r"[0-9a-fA-F]+", s):
+        n = len(s)
+        hex_map = {
+            32: ["MD5", "NTLM", "MD4"],
+            40: ["SHA-1", "RIPEMD-160"],
+            56: ["SHA-224"],
+            64: ["SHA-256", "BLAKE2s", "SHA3-256"],
+            96: ["SHA-384"],
+            128: ["SHA-512", "Whirlpool", "BLAKE2b"],
+        }
+        matches.extend(hex_map.get(n, ["Hexadecimal (%d bits)" % (n * 4)]))
+    if not matches and len(s) >= 16 and len(s) % 4 == 0 and re.fullmatch(r"[A-Za-z0-9+/=]+", s):
+        matches.append("Base64")
+    if not matches:
+        matches.append("Formato desconhecido / texto livre")
+    ent = get_native_bridge().shannon_entropy(s.encode("utf-8", errors="replace"))
+    return {"sample_len": len(s), "matches": matches, "entropy": round(ent, 3)}
+
+
+def forensic_file_triage(path: str, max_bytes: int = 2 * 1024 * 1024) -> dict:
+    """Triagem forense DFIR de arquivo (magic bytes, hashes, entropia, IOCs e Trojan Source)."""
+    target = os.path.abspath(os.path.expanduser(str(path or "")))
+    if not os.path.isfile(target):
+        raise FileNotFoundError("arquivo nao encontrado: %s" % target)
+    size = os.path.getsize(target)
+    with open(target, "rb") as fh:
+        data = fh.read(max_bytes)
+
+    magic = "Desconhecido / Texto ou Binario Generico"
+    for sig, label in MAGIC_SIGNATURES:
+        if data.startswith(sig):
+            magic = label
+            break
+
+    h_md5 = hashlib.md5(data).hexdigest()
+    h_sha1 = hashlib.sha1(data).hexdigest()
+    h_sha256 = hashlib.sha256(data).hexdigest()
+    ent = get_native_bridge().shannon_entropy(data)
+    trojan = get_native_bridge().scan_trojan_flags(data[:65536].decode("utf-8", errors="ignore")) if not data.startswith((b"\x7fELF", b"MZ", b"PK\x03\x04", b"\x89PNG", b"\xff\xd8\xff")) else 0
+
+    urls = sorted({m.decode("ascii", errors="ignore") for m in URL_RE.findall(data)})[:10]
+    ips = sorted({m.decode("ascii", errors="ignore") for m in IPV4_RE.findall(data)})[:10]
+
+    risk_notes = []
+    if ent >= 7.2:
+        risk_notes.append("entropia elevada (%.2f/8.0) - possivel compactacao/criptografia/packing" % ent)
+    if trojan:
+        risk_notes.append("padroes Trojan Source / caracteres invisiveis detectados (flags=0x%x)" % trojan)
+    if data.startswith((b"\x7fELF", b"MZ")) and urls:
+        risk_notes.append("binario executavel contendo %d URL(s) embutida(s)" % len(urls))
+
+    return {
+        "path": target,
+        "size": size,
+        "truncated": size > max_bytes,
+        "magic": magic,
+        "md5": h_md5,
+        "sha1": h_sha1,
+        "sha256": h_sha256,
+        "entropy": round(ent, 3),
+        "urls": urls,
+        "ips": ips,
+        "risk_notes": risk_notes,
+    }
+
+
+def local_port_audit(host: str = "127.0.0.1", ports: list = None, timeout: float = 0.25) -> dict:
+    """Auditoria de portas abertas ESTRITAMENTE em loopback (Zero-Trust: proibe alvos externos)."""
+    h = str(host or "127.0.0.1").strip().lower()
+    if h not in LOOPBACK_HOSTS:
+        raise PermissionError("auditoria de portas restrita exclusivamente a loopback (127.0.0.1/localhost/::1)")
+    port_list = list(ports or [21, 22, 23, 25, 53, 80, 443, 445, 3306, 3389, 5432, 6379, 8000, 8080, 8443, 8710, 8787])
+    open_ports = []
+    for p in port_list[:40]:
+        s = socket.socket(socket.AF_INET6 if ":" in h else socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(float(timeout))
+        try:
+            if s.connect_ex((h, int(p))) == 0:
+                open_ports.append(int(p))
+        except OSError:
+            pass
+        finally:
+            s.close()
+    return {"host": h, "scanned": len(port_list[:40]), "open_ports": open_ports}
+
+
+def http_headers_audit(url: str, timeout: float = 5.0) -> dict:
+    """Audita cabecalhos HTTP defensivos (HSTS, CSP, X-Frame-Options, etc.)."""
+    u = str(url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        u = "https://" + u
+    req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "OnixOS-SecOps-Audit/2.2"})
+    try:
+        resp = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as he:
+        resp = he
+    try:
+        status = getattr(resp, "status", getattr(resp, "code", 0))
+        hdrs = {k.lower(): v for k, v in resp.headers.items()}
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+    present = []
+    missing = []
+    for key, label in SEC_HTTP_HEADERS:
+        if key in hdrs:
+            present.append((label, hdrs[key][:64]))
+        else:
+            missing.append(label)
+    score = int(round((len(present) / float(len(SEC_HTTP_HEADERS))) * 100.0))
+    leaks = [k for k in ("server", "x-powered-by", "x-aspnet-version") if k in hdrs]
+    return {
+        "url": u,
+        "status": status,
+        "score_pct": score,
+        "present": present,
+        "missing": missing,
+        "banner_leaks": {k: hdrs[k][:48] for k in leaks},
+    }
+
+
+def tls_cert_audit(host: str, port: int = 443, timeout: float = 5.0) -> dict:
+    """Audita versao TLS, cifra negociada e certificado X.509 de um endpoint."""
+    h = str(host or "").strip()
+    if "://" in h:
+        h = h.split("://", 1)[1]
+    h = h.split("/", 1)[0].split(":", 1)[0]
+    ctx = ssl.create_default_context()
+    with socket.create_connection((h, int(port)), timeout=timeout) as sock:
+        with ctx.wrap_socket(sock, server_hostname=h) as ssock:
+            cert = ssock.getpeercert() or {}
+            ver = ssock.version() or "?"
+            cipher = ssock.cipher() or ("?", "?", 0)
+            subj = dict(x[0] for x in cert.get("subject", ())) if cert.get("subject") else {}
+            iss = dict(x[0] for x in cert.get("issuer", ())) if cert.get("issuer") else {}
+            return {
+                "host": h,
+                "port": int(port),
+                "tls_version": ver,
+                "cipher": cipher[0],
+                "bits": cipher[2],
+                "common_name": subj.get("commonName", "?"),
+                "issuer": iss.get("organizationName", iss.get("commonName", "?")),
+                "not_after": cert.get("notAfter", "?"),
+                "modern_tls": ver in ("TLSv1.3", "TLSv1.2"),
+            }

@@ -2,6 +2,20 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] — Compatibilidade Kali Linux & Suite SecOps / DFIR (13 Agentes Zero-Trust)
+### Adicionado
+- **Compatibilidade Real com Kali Linux (`kali-rolling`, WSL2 `kali-linux` / Win-KeX & Bare-Metal):**
+  - Detecção nativa de `ID=kali`, `Win-KeX` (`kex`) e `kali-undercover` em `linux_agent.py`, `scripts/install_onix_wsl.sh`, `scripts/setup_onix_wsl.ps1` e no novo módulo `onix-installer/lib/kali_compat.sh`.
+- **13º Agente Fechado Zero-Trust — `SecOpsAgent` (`onixos/security/kali_suite.py` + `onixos/agents/secops_agent.py`):**
+  - **Inventário nas 8 Categorias Oficiais do Kali** (`kali`): *Information Gathering*, *Vulnerability Audit*, *Web Security*, *Password Audit*, *Wireless/RF*, *Forensics & DFIR*, *Packet Analysis* e *Reverse Engineering*.
+  - **Identificador de Hash (`kali hash` / `hashid`):** detecta MD5, SHA-1, SHA-256, SHA-512, bcrypt, Argon2, yescrypt, PBKDF2, JWT e Base64 com entropia de Shannon.
+  - **Triagem Forense DFIR (`kali triage <arq>`):** magic bytes (ELF, PE, Mach-O, PDF, ZIP/OOXML, SQLite), MD5/SHA-1/SHA-256, detecção de entropia elevada/packing, extração de IOCs (URLs/IPs) e Trojan Source.
+  - **Auditoria de Portas Loopback (`kali ports`), Cabeçalhos HTTP (`kali http`) e TLS/SSL X.509 (`kali tls`):** auditoria de portas estritamente limitada a loopback (`127.0.0.1`/`localhost`/`::1`) sob Zero-Trust.
+  - Novo modo `kali` no `PromptEngine` e plano multi-ação **`@kali-auditoria`**.
+- **Tema `Kali Dragon Dark` (`kali`) + Modo `Kali Undercover` (`kali` ↔ `win10`) + App Nativo `KALI` Lab:**
+  - Novo app **Kali SecOps & DFIR Lab (`KALI`)** no Desktop Windows 10, Menu Iniciar, Live Tiles, Spotlight e Spatial Web Shell (`13 AGENTES`).
+  - Botão **Kali Undercover** na Central de Ações e Live Tiles alternando instantaneamente entre o tema **Kali Dragon Dark** e o visual **Windows 10 Fluent**.
+
 ## [2.1.0] — Desktop Multitasking Pro, Onix Office IA Zero-Trust & PWA Service Worker
 ### Adicionado
 - **Onix Desktop Pro (`onixos/shell/gui.py`):**
