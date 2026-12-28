@@ -66,6 +66,9 @@ ONIX_API int onix_ct_memcmp(const uint8_t *a, size_t a_len, const uint8_t *b, si
 /* Reports kernel/process hardening flags currently active (bitmask). */
 ONIX_API uint32_t onix_process_security_flags(void);
 
+/* Applies domain-scoped POSIX resource limits (max_open_files, max_mem_mb). Returns 1 on success. */
+ONIX_API int onix_apply_domain_rlimits(uint32_t max_open_files, uint32_t max_mem_mb);
+
 /* Formats a human-readable comma-separated summary of active flags into out_buf. */
 ONIX_API int onix_describe_flags(uint32_t flags, char *out_buf, size_t out_len);
 

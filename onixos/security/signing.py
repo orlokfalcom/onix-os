@@ -92,3 +92,35 @@ def verify_sbom(sbom: dict, root_dir: str, signing_key: str = "") -> tuple:
     if modified or missing:
         return False, "violacoes detectadas (mod=%d, aus=%d)" % (len(modified), len(missing))
     return True, "SBOM integro (%d componentes, raiz=%s)" % (len(components), calc_root[:16])
+
+
+def sign_sbom_ed25519(sbom: dict, private_seed_hex: str) -> dict:
+    """Assina a raiz SHA-256 de um SBOM com chave assimetrica Ed25519 (RFC 8032)."""
+    from onixos.security.ed25519 import public_key_from_seed, sign
+
+    seed = bytes.fromhex(private_seed_hex.strip())
+    root_bytes = str(sbom.get("sbom_sha256", "")).encode("ascii")
+    out = dict(sbom)
+    out["ed25519_public_key"] = public_key_from_seed(seed).hex()
+    out["ed25519_signature"] = sign(seed, root_bytes).hex()
+    return out
+
+
+def verify_sbom_ed25519(sbom: dict, root_dir: str, trusted_public_key_hex: str = "") -> tuple:
+    """Verifica assinatura assimetrica Ed25519 + integridade de todos os arquivos do SBOM."""
+    from onixos.security.ed25519 import verify
+
+    ok, msg = verify_sbom(sbom, root_dir)
+    if not ok:
+        return False, msg
+    pub_hex = str(sbom.get("ed25519_public_key", "")).strip().lower()
+    sig_hex = str(sbom.get("ed25519_signature", "")).strip().lower()
+    if trusted_public_key_hex and pub_hex != trusted_public_key_hex.strip().lower():
+        return False, "chave publica Ed25519 do SBOM nao confere com a chave confiavel"
+    try:
+        valid = verify(bytes.fromhex(pub_hex), str(sbom.get("sbom_sha256", "")).encode("ascii"), bytes.fromhex(sig_hex))
+    except ValueError:
+        return False, "assinatura Ed25519 malformada"
+    if not valid:
+        return False, "assinatura assimetrica Ed25519 invalida"
+    return True, "SBOM assinado Ed25519 valido (%s, chave=%s)" % (msg, pub_hex[:16])

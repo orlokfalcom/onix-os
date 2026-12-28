@@ -508,3 +508,40 @@ ONIX_API int onix_describe_flags(uint32_t flags, char *out_buf, size_t out_len) 
     }
     return (int)pos;
 }
+
+ONIX_API int onix_apply_domain_rlimits(uint32_t max_open_files, uint32_t max_mem_mb) {
+#if defined(__linux__) || defined(__unix__) || defined(__APPLE__)
+    int ok = 1;
+    if (max_open_files > 0u) {
+        struct rlimit rl;
+        if (getrlimit(RLIMIT_NOFILE, &rl) == 0) {
+            rlim_t target = (rlim_t)max_open_files;
+            if (rl.rlim_max != RLIM_INFINITY && target > rl.rlim_max) {
+                target = rl.rlim_max;
+            }
+            rl.rlim_cur = target;
+            if (setrlimit(RLIMIT_NOFILE, &rl) != 0) {
+                ok = 0;
+            }
+        }
+    }
+    if (max_mem_mb > 0u) {
+        struct rlimit rl_as;
+        if (getrlimit(RLIMIT_AS, &rl_as) == 0) {
+            rlim_t bytes = (rlim_t)max_mem_mb * (rlim_t)(1024u * 1024u);
+            if (rl_as.rlim_max != RLIM_INFINITY && bytes > rl_as.rlim_max) {
+                bytes = rl_as.rlim_max;
+            }
+            rl_as.rlim_cur = bytes;
+            if (setrlimit(RLIMIT_AS, &rl_as) != 0) {
+                ok = 0;
+            }
+        }
+    }
+    return ok;
+#else
+    (void)max_open_files;
+    (void)max_mem_mb;
+    return 0;
+#endif
+}
