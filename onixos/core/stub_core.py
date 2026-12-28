@@ -393,6 +393,9 @@ class StubCore(AICore):
             else:
                 intent.reply = "Consultando Firewall Aplicacional L7..."
                 intent.actions.append(Action("network", "l7_status", {}, description="status firewall L7"))
+        elif cmd in ("memoria", "ram", "disco", "discos", "armazenamento"):
+            intent.reply = "Lendo uso de Memoria RAM, Swap e Armazenamento em Disco..."
+            intent.actions.append(Action("system", "memory_disk", {}, description="leitura de memoria e disco"))
         elif cmd in ("gaming", "gpu"):
             intent.reply = "Auditando pilha GPU e dominio Gaming isolado..."
             intent.actions.append(Action("hardware", "gaming_check", {}, description="auditoria gaming GPU"))

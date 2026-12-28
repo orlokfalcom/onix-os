@@ -227,6 +227,7 @@
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
     { label: 'System Doctor — Diagnóstico Profissional (8 Pilares)', cmd: 'sistema doctor' },
+    { label: 'Leitura de Memória RAM, Swap & Armazenamento em Disco', cmd: 'memoria' },
     { label: 'Imutabilidade A/B & Gerações Verificadas (NixOS)', cmd: 'imutabilidade' },
     { label: 'Identidade Multi-Usuário, PAM & FIDO2/TPM', cmd: 'identidade' },
     { label: 'Telemetria SOC, eBPF & Detecção Fileless', cmd: 'telemetria' },

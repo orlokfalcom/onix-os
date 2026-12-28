@@ -19,6 +19,7 @@ import shutil
 import threading
 import time
 
+from onixos.agents.system_agent import get_disk_stats, get_memory_stats
 from onixos.core.help_system import HelpSystem
 from onixos.core.intent import Action, Intent
 from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine, is_sensitive_command
@@ -631,6 +632,17 @@ class OnixDesktop:
         )
         busy_badge.pack(side=tk.RIGHT, fill=tk.Y)
 
+        sys_tray_lbl = tk.Label(
+            tray,
+            text="RAM --% | DSK --%",
+            bg=PALETTE["taskbar"],
+            fg=PALETTE["cyan"],
+            font=("Consolas", 7, "bold"),
+            padx=6,
+            cursor="hand2",
+        )
+        sys_tray_lbl.pack(side=tk.RIGHT, fill=tk.Y)
+
         wm = WindowManager(
             root,
             workspace,
@@ -1146,25 +1158,34 @@ class OnixDesktop:
                 pass
 
         def refresh_desktop_widget():
-            try:
-                u = shutil.disk_usage(os.getcwd())
-                dpct = int((u.used / u.total) * 100) if u.total else 0
-                dw_disk_lbl.configure(text="DISCO: %d%% (%.0f GB livres)" % (dpct, u.free / (1024 ** 3)))
+            dst = get_disk_stats(getattr(self.config, "workdir", "") or os.getcwd())
+            dpct = int(dst["pct"]) if dst["ok"] else 0
+            if dst["ok"]:
+                used_g = dst["used_bytes"] / (1024.0 ** 3)
+                tot_g = dst["total_bytes"] / (1024.0 ** 3)
+                free_g = dst["free_bytes"] / (1024.0 ** 3)
+                dw_disk_lbl.configure(text="DISCO: %.1f/%.0f GB (%d%% | %.1f GB liv)" % (used_g, tot_g, dpct, free_g))
                 draw_radial_gauge(dw_disk_cv, dpct, "DISCO", wm.palette["violet"] if dpct < 80 else wm.palette["crimson"])
-            except OSError:
+            else:
                 draw_radial_gauge(dw_disk_cv, 0, "DISCO")
-            rpct = 0
-            try:
-                sys_ag = self.router.agents.get("system")
-                if sys_ag is not None:
-                    info = sys_ag.do_info()
-                    m = re.search(r"\((\d+)% em uso\)", info)
-                    if m:
-                        rpct = int(m.group(1))
-                        dw_ram_lbl.configure(text="RAM: %d%% em uso" % rpct)
-            except Exception:
-                pass
+
+            mst = get_memory_stats()
+            rpct = int(mst["pct"]) if mst["ok"] else 0
+            if mst["ok"]:
+                ru_g = mst["used_bytes"] / (1024.0 ** 3)
+                rt_g = mst["total_bytes"] / (1024.0 ** 3)
+                dw_ram_lbl.configure(text="RAM: %.1f/%.1f GB (%d%% em uso)" % (ru_g, rt_g, rpct))
+            else:
+                dw_ram_lbl.configure(text="RAM: indisponivel")
             draw_radial_gauge(dw_ram_cv, rpct, "RAM")
+            try:
+                if sys_tray_lbl.winfo_exists():
+                    sys_tray_lbl.configure(
+                        text="RAM %d%% | DSK %d%%" % (rpct, dpct),
+                        fg=wm.palette["crimson"] if max(rpct, dpct) >= 85 else (wm.palette["amber"] if max(rpct, dpct) >= 70 else wm.palette["cyan"]),
+                    )
+            except tk.TclError:
+                pass
 
         # =====================================================================
         # APP 1: TERMINAL ONIX (COM COPIAR SAIDA / COLAR COMANDO)
@@ -1663,7 +1684,7 @@ class OnixDesktop:
             top_bar = tk.Frame(win.content, bg=p["surface"])
             top_bar.pack(fill=tk.X)
 
-            auto_var = tk.BooleanVar(value=False)
+            auto_var = tk.BooleanVar(value=True)
             tk.Checkbutton(top_bar, text="Auto-Atualizar (5s)", variable=auto_var, bg=p["surface"], fg=p["emerald"], selectcolor=p["card"], activebackground=p["surface"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=10, pady=5)
 
             gauges = tk.Frame(win.content, bg=p["win_bg"])
@@ -1746,25 +1767,29 @@ class OnixDesktop:
                 if win._closed:
                     return
                 win.set_status("Coletando telemetria...")
-                try:
-                    u = shutil.disk_usage(os.getcwd())
-                    dpct = int((u.used / u.total) * 100) if u.total else 0
-                    disk_lbl.configure(text="ARMAZENAMENTO: %d%% (%.1f GB livres)" % (dpct, u.free / (1024 ** 3)))
+                dst = get_disk_stats(getattr(self.config, "workdir", "") or os.getcwd())
+                if dst["ok"]:
+                    dpct = int(dst["pct"])
+                    du_g = dst["used_bytes"] / (1024.0 ** 3)
+                    dt_g = dst["total_bytes"] / (1024.0 ** 3)
+                    df_g = dst["free_bytes"] / (1024.0 ** 3)
+                    disk_lbl.configure(text="DISCO: %.1f/%.1f GB (%d%% | %.1f GB livres)" % (du_g, dt_g, dpct, df_g))
                     draw_mini_bar(disk_cv, dpct)
-                except OSError:
-                    pass
+
+                mst = get_memory_stats()
+                if mst["ok"]:
+                    rp = int(mst["pct"])
+                    ru_g = mst["used_bytes"] / (1024.0 ** 3)
+                    rt_g = mst["total_bytes"] / (1024.0 ** 3)
+                    ram_lbl.configure(text="MEMORIA RAM: %.1f/%.1f GB (%d%% em uso)" % (ru_g, rt_g, rp))
+                    draw_mini_bar(ram_cv, rp)
+                    ram_history.append(rp)
+                    if len(ram_history) > 30:
+                        ram_history.pop(0)
+                    draw_ram_sparkline()
 
                 def _on_sys(o1):
-                    m = re.search(r"\((\d+)% em uso\)", o1)
-                    if m:
-                        rp = int(m.group(1))
-                        ram_lbl.configure(text="MEMORIA RAM: %d%% em uso" % rp)
-                        draw_mini_bar(ram_cv, rp)
-                        ram_history.append(rp)
-                        if len(ram_history) > 30:
-                            ram_history.pop(0)
-                        draw_ram_sparkline()
-                    run_action_async("linux", "resources", {}, "recursos", lambda o2: insert_colored(txt_sys, o1 + "\n\n" + o2 + "\n", clear=True))
+                    run_action_async("system", "memory_disk", {}, "memoria e discos", lambda o2: run_action_async("linux", "resources", {}, "recursos", lambda o3: insert_colored(txt_sys, o1 + "\n\n" + o2 + "\n\n" + o3 + "\n", clear=True)))
 
                 run_action_async("system", "info", {}, "telemetria sistema", _on_sys)
                 refresh_procs()
@@ -1970,6 +1995,7 @@ class OnixDesktop:
             notif_btn.configure(bg=p["taskbar"], fg=p["cyan"] if ui_state["notifications"] else p["text"])
             audit_badge.configure(bg=p["taskbar"])
             busy_badge.configure(bg=p["taskbar"], fg=p["emerald"])
+            sys_tray_lbl.configure(bg=p["taskbar"])
             clock_box.configure(bg=p["taskbar"])
             clock_time_lbl.configure(bg=p["taskbar"], fg=p["text"])
             clock_date_lbl.configure(bg=p["taskbar"], fg=p["muted"])
@@ -2410,6 +2436,7 @@ class OnixDesktop:
         for _w_clk in (clock_box, clock_time_lbl, clock_date_lbl):
             _w_clk.bind("<Button-1>", lambda _e: toggle_notif_drawer())
         busy_badge.bind("<Button-1>", lambda _e: toggle_spotlight())
+        sys_tray_lbl.bind("<Button-1>", lambda _e: launch_app("monitor"))
 
         # === ICONES VETORIAIS NA AREA DE TRABALHO (GRADE 2 COLUNAS ESTILO WINDOWS 10) ===
         icon_col = tk.Frame(workspace, bg=PALETTE["desktop"])

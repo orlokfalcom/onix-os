@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import socket
 import sys
 
@@ -14,10 +15,27 @@ from onixos.security.vault import SecretVault
 
 
 def _gb(n_bytes) -> str:
-    return "%.2f GB" % (n_bytes / (1024 ** 3))
+    return "%.2f GB" % (float(n_bytes) / (1024.0 ** 3))
 
 
-def _memory_info() -> str:
+def _ascii_bar(pct: int, width: int = 20) -> str:
+    p = max(0, min(100, int(pct)))
+    filled = int(round((p / 100.0) * width))
+    return "[" + ("#" * filled) + ("-" * (width - filled)) + "]"
+
+
+def get_memory_stats() -> dict:
+    """Coleta estatisticas reais de Memoria RAM e Swap no Windows, Linux/WSL2 e macOS."""
+    res = {
+        "ok": False,
+        "total_bytes": 0,
+        "avail_bytes": 0,
+        "used_bytes": 0,
+        "pct": 0,
+        "swap_total_bytes": 0,
+        "swap_used_bytes": 0,
+        "swap_pct": 0,
+    }
     try:
         if sys.platform.startswith("win"):
             import ctypes
@@ -39,24 +57,149 @@ def _memory_info() -> str:
             stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
             if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
                 raise OSError("GlobalMemoryStatusEx falhou")
-            return "%s livres de %s (%d%% em uso)" % (
-                _gb(stat.ullAvailPhys), _gb(stat.ullTotalPhys), stat.dwMemoryLoad
-            )
+            total = int(stat.ullTotalPhys)
+            avail = int(stat.ullAvailPhys)
+            used = max(0, total - avail)
+            pct = int(stat.dwMemoryLoad) if total else 0
+            pf_tot = max(0, int(stat.ullTotalPageFile) - total)
+            pf_avail = max(0, int(stat.ullAvailPageFile) - avail)
+            pf_used = max(0, pf_tot - pf_avail) if pf_tot else 0
+            res.update({
+                "ok": True,
+                "total_bytes": total,
+                "avail_bytes": avail,
+                "used_bytes": used,
+                "pct": pct,
+                "swap_total_bytes": pf_tot,
+                "swap_used_bytes": pf_used,
+                "swap_pct": int(round((pf_used / float(pf_tot)) * 100.0)) if pf_tot else 0,
+            })
+            return res
+
         if os.path.exists("/proc/meminfo"):
             info = {}
             with open("/proc/meminfo", "r", encoding="ascii", errors="replace") as fh:
                 for line in fh:
                     key, _, value = line.partition(":")
-                    info[key.strip()] = int(value.strip().split()[0]) * 1024
-            total = info["MemTotal"]
-            avail = info.get("MemAvailable", info.get("MemFree", 0))
-            return "%s livres de %s" % (_gb(avail), _gb(total))
+                    parts = value.strip().split()
+                    if parts and parts[0].isdigit():
+                        info[key.strip()] = int(parts[0]) * 1024
+            total = int(info.get("MemTotal", 0))
+            if "MemAvailable" in info:
+                avail = int(info["MemAvailable"])
+            else:
+                avail = int(info.get("MemFree", 0)) + int(info.get("Buffers", 0)) + int(info.get("Cached", 0))
+            avail = min(total, max(0, avail))
+            used = max(0, total - avail)
+            pct = int(round((used / float(total)) * 100.0)) if total else 0
+            sw_tot = int(info.get("SwapTotal", 0))
+            sw_free = int(info.get("SwapFree", 0))
+            sw_used = max(0, sw_tot - sw_free)
+            sw_pct = int(round((sw_used / float(sw_tot)) * 100.0)) if sw_tot else 0
+            res.update({
+                "ok": total > 0,
+                "total_bytes": total,
+                "avail_bytes": avail,
+                "used_bytes": used,
+                "pct": pct,
+                "swap_total_bytes": sw_tot,
+                "swap_used_bytes": sw_used,
+                "swap_pct": sw_pct,
+            })
+            return res
+
         if sys.platform == "darwin":
-            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-            return "total %s" % _gb(total)
-        return "indisponivel (plataforma nao suportada)"
-    except Exception as exc:
-        return "indisponivel (%s)" % type(exc).__name__
+            total = int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+            res.update({"ok": total > 0, "total_bytes": total})
+            return res
+    except Exception:
+        pass
+    return res
+
+
+def get_disk_stats(path: str = "") -> dict:
+    """Coleta estatisticas reais de uso de disco para `path` (padrao: diretorio atual/raiz)."""
+    target = path or os.getcwd()
+    if not os.path.exists(target):
+        target = "/" if os.name == "posix" else os.path.expanduser("~")
+    try:
+        u = shutil.disk_usage(target)
+        pct = int(round((u.used / float(u.total)) * 100.0)) if u.total else 0
+        return {
+            "ok": True,
+            "path": target,
+            "total_bytes": int(u.total),
+            "used_bytes": int(u.used),
+            "free_bytes": int(u.free),
+            "pct": pct,
+        }
+    except OSError:
+        return {"ok": False, "path": target, "total_bytes": 0, "used_bytes": 0, "free_bytes": 0, "pct": 0}
+
+
+def list_mounted_disks() -> list:
+    """Lista volumes/particoes reais montadas com capacidade, uso e espaco livre."""
+    disks = []
+    seen = set()
+    if sys.platform.startswith("linux") and os.path.isfile("/proc/mounts"):
+        ignore_fs = {"proc", "sysfs", "tmpfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "mqueue", "hugetlbfs", "debugfs", "tracefs", "securityfs", "pstore", "autofs", "fusectl", "overlay", "nsfs", "squashfs"}
+        try:
+            with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as fh:
+                for ln in fh:
+                    parts = ln.split()
+                    if len(parts) < 3:
+                        continue
+                    dev, mp, fstype = parts[0], parts[1].replace("\\040", " "), parts[2]
+                    if fstype in ignore_fs or mp in seen:
+                        continue
+                    if not (mp == "/" or mp.startswith(("/home", "/var", "/opt", "/mnt/"))):
+                        continue
+                    st = get_disk_stats(mp)
+                    if st["ok"] and st["total_bytes"] > 0:
+                        seen.add(mp)
+                        st["device"] = dev
+                        st["fstype"] = fstype
+                        disks.append(st)
+        except OSError:
+            pass
+    elif sys.platform.startswith("win"):
+        import string
+
+        for letter in string.ascii_uppercase:
+            root = "%s:\\" % letter
+            if os.path.isdir(root):
+                st = get_disk_stats(root)
+                if st["ok"] and st["total_bytes"] > 0:
+                    st["device"] = root
+                    st["fstype"] = "Win32"
+                    disks.append(st)
+    if not disks:
+        st = get_disk_stats()
+        if st["ok"]:
+            st["device"] = st["path"]
+            st["fstype"] = platform.system()
+            disks.append(st)
+    return disks[:12]
+
+
+def _memory_info() -> str:
+    st = get_memory_stats()
+    if not st["ok"]:
+        return "indisponivel"
+    if st["used_bytes"] > 0 or st["avail_bytes"] > 0:
+        return "%s usados / %s livres de %s (%d%% em uso)" % (
+            _gb(st["used_bytes"]), _gb(st["avail_bytes"]), _gb(st["total_bytes"]), st["pct"]
+        )
+    return "total %s" % _gb(st["total_bytes"])
+
+
+def _disk_info(path: str = "") -> str:
+    st = get_disk_stats(path)
+    if not st["ok"]:
+        return "indisponivel"
+    return "%s usados / %s livres de %s (%d%% em uso) [%s]" % (
+        _gb(st["used_bytes"]), _gb(st["free_bytes"]), _gb(st["total_bytes"]), st["pct"], st["path"]
+    )
 
 
 class SystemAgent(BaseAgent):
@@ -64,6 +207,7 @@ class SystemAgent(BaseAgent):
     description = "informacoes do sistema, diagnostico doctor e snapshot declarativo"
     capabilities = {
         "info",
+        "memory_disk",
         "state_snapshot",
         "doctor",
         "immutability_audit",
@@ -96,7 +240,39 @@ class SystemAgent(BaseAgent):
             "Python  : %s" % platform.python_version(),
             "CPUs    : %s" % (os.cpu_count() or "?"),
             "Memoria : %s" % _memory_info(),
+            "Disco   : %s" % _disk_info(getattr(self.config, "workdir", "") if self.config else ""),
         ]
+        mst = get_memory_stats()
+        if mst["ok"] and mst["swap_total_bytes"] > 0:
+            lines.append(
+                "Swap    : %s usados de %s (%d%% em uso)"
+                % (_gb(mst["swap_used_bytes"]), _gb(mst["swap_total_bytes"]), mst["swap_pct"])
+            )
+        return "\n".join(lines)
+
+    def do_memory_disk(self) -> str:
+        """Relatorio detalhado em tempo real de Memoria RAM, Swap e Discos/Volumes."""
+        mst = get_memory_stats()
+        lines = ["=== Leitura de Memoria RAM & Armazenamento em Disco ==="]
+        if mst["ok"]:
+            lines.append(
+                "  RAM  : %s %3d%%  (%s usados / %s livres / %s total)"
+                % (_ascii_bar(mst["pct"]), mst["pct"], _gb(mst["used_bytes"]), _gb(mst["avail_bytes"]), _gb(mst["total_bytes"]))
+            )
+            if mst["swap_total_bytes"] > 0:
+                lines.append(
+                    "  Swap : %s %3d%%  (%s usados / %s total)"
+                    % (_ascii_bar(mst["swap_pct"]), mst["swap_pct"], _gb(mst["swap_used_bytes"]), _gb(mst["swap_total_bytes"]))
+                )
+        else:
+            lines.append("  RAM  : indisponivel nesta plataforma")
+        lines.append("")
+        lines.append("  Discos / Volumes Montados:")
+        for d in list_mounted_disks():
+            lines.append(
+                "    %-12s %s %3d%%  (%s usados / %s livres / %s total) [%s]"
+                % (d["path"][:12], _ascii_bar(d["pct"]), d["pct"], _gb(d["used_bytes"]), _gb(d["free_bytes"]), _gb(d["total_bytes"]), d.get("fstype", "?"))
+            )
         return "\n".join(lines)
 
     def do_doctor(self) -> str:
