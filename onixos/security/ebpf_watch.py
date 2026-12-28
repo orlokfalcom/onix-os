@@ -1,0 +1,89 @@
+"""Onix Runtime Watch / eBPF Collector Bridge (P1 #7, 100% stdlib)."""
+
+import os
+import platform
+import shutil
+import sys
+import time
+
+
+def runtime_watch_scan(canary_db_path: str = ".onix_canaries.json", audit_log=None) -> dict:
+    """Executa varredura em tempo real de anomalias de execucao, canarios e postura eBPF."""
+    is_linux = sys.platform.startswith("linux")
+    bpf_src = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "native", "onix-ebpf", "onix_exec_monitor.bpf.c",
+    )
+    bpf_obj = os.path.splitext(bpf_src)[0] + ".o"
+    findings = []
+
+    # 1. Fileless process detection on Linux
+    proc_scanned = 0
+    if is_linux and os.path.isdir("/proc"):
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            proc_scanned += 1
+            if proc_scanned > 300:
+                break
+            try:
+                exe = os.readlink("/proc/%s/exe" % pid)
+                if "(deleted)" in exe:
+                    findings.append({"severity": "HIGH", "kind": "fileless_exec", "detail": "PID %s -> %s" % (pid, exe[:72])})
+            except OSError:
+                continue
+
+    # 2. Canary tampering rapid check
+    if canary_db_path and os.path.isfile(canary_db_path):
+        try:
+            import json
+
+            db = json.load(open(canary_db_path, "r", encoding="utf-8"))
+            for item in (db.get("canaries") or []):
+                p = item.get("path", "")
+                if p and not os.path.isfile(p):
+                    findings.append({"severity": "CRITICAL", "kind": "canary_missing", "detail": "Canario removido: %s" % p})
+        except Exception:
+            pass
+
+    # 3. Audit chain check
+    if audit_log is not None:
+        try:
+            ok, _, msg = audit_log.verify_chain()
+            if not ok:
+                findings.append({"severity": "CRITICAL", "kind": "audit_tamper", "detail": msg})
+        except Exception:
+            pass
+
+    return {
+        "platform": platform.system(),
+        "ebpf_source_ready": os.path.isfile(bpf_src),
+        "ebpf_object_compiled": os.path.isfile(bpf_obj),
+        "bpffs_active": bool(is_linux and os.path.isdir("/sys/fs/bpf")),
+        "clang_available": bool(shutil.which("clang")),
+        "processes_scanned": proc_scanned,
+        "findings": findings,
+        "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+
+def format_runtime_watch_report(canary_db_path: str = ".onix_canaries.json", audit_log=None) -> str:
+    st = runtime_watch_scan(canary_db_path=canary_db_path, audit_log=audit_log)
+    lines = [
+        "=== Onix Runtime Watch & Agente eBPF CO-RE ===",
+        "  Plataforma       : %s (processos inspecionados: %d)" % (st["platform"], st["processes_scanned"]),
+        "  Fonte eBPF CO-RE : %s | Objeto .bpf.o=%s" % (
+            "OK" if st["ebpf_source_ready"] else "ausente",
+            "COMPILADO" if st["ebpf_object_compiled"] else "pendente (clang)",
+        ),
+        "  bpffs / clang    : bpffs=%s | clang=%s" % (
+            "ATIVO" if st["bpffs_active"] else "indisponivel",
+            "OK" if st["clang_available"] else "ausente",
+        ),
+        "  Alertas TempoReal: %d" % len(st["findings"]),
+    ]
+    for f in st["findings"]:
+        lines.append("    [%s] (%s) %s" % (f["severity"], f["kind"], f["detail"]))
+    if not st["findings"]:
+        lines.append("    [OK] Nenhuma execucao suspeita, violacao de canario ou falha de trilha.")
+    return "\n".join(lines)

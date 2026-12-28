@@ -220,6 +220,8 @@ class StubCore(AICore):
                 "fw": ("firewall_status", "Verificando postura de firewall..."),
                 "vpn": ("vpn_wifi", "Auditando tuneis VPN e Wi-Fi..."),
                 "wifi": ("vpn_wifi", "Auditando tuneis VPN e Wi-Fi..."),
+                "doh": ("dns_doh", "Auditando DNS criptografado (DoH/DoT)..."),
+                "killswitch": ("vpn_killswitch", "Consultando politica VPN Kill-Switch..."),
             }
             if sub in net_map:
                 verb, msg = net_map[sub]
@@ -311,6 +313,12 @@ class StubCore(AICore):
             elif sub in ("catalogo", "loja", "store"):
                 intent.reply = "Consultando catalogo curado da Onix Sandbox Store..."
                 intent.actions.append(Action("packages", "store_catalog", {}, description="catalogo sandbox store"))
+            elif sub in ("plano", "plan") and len(pparts) >= 2:
+                intent.reply = "Gerando plano transacional de instalacao para %s..." % pparts[1]
+                intent.actions.append(Action("packages", "install_plan", {"app": pparts[1]}, description="plano instalar %s" % pparts[1]))
+            elif sub in ("instalar", "install") and len(pparts) >= 2:
+                intent.reply = "Preparando instalacao controlada de %s (s/N + TCC)..." % pparts[1]
+                intent.actions.append(Action("packages", "install_app", {"app": pparts[1], "execute": False}, description="instalar %s" % pparts[1]))
             elif sub == "tcc":
                 if len(pparts) >= 5 and pparts[1].lower() in ("set", "definir"):
                     app_n = pparts[2]
@@ -356,6 +364,9 @@ class StubCore(AICore):
         elif cmd in ("identidade", "identity", "pam", "fido2"):
             intent.reply = "Auditando identidade, multi-usuario, PAM e FIDO2..."
             intent.actions.append(Action("defense", "identity_audit", {}, description="auditoria de identidade"))
+        elif cmd in ("watch", "ebpf-watch"):
+            intent.reply = "Executando Onix Runtime Watch / eBPF..."
+            intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))
         elif cmd in ("telemetria", "ebpf", "soc"):
             intent.reply = "Coletando telemetria SOC/eBPF e anomalias..."
             intent.actions.append(Action("defense", "telemetry_soc", {}, description="telemetria SOC/eBPF"))

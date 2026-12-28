@@ -27,7 +27,7 @@ def _hex_ip_le(hex_str: str) -> str:
 class NetworkAgent(BaseAgent):
     name = "network"
     description = "interfaces de rede, rotas, DNS e postura de firewall"
-    capabilities = {"interfaces", "routes", "dns_check", "firewall_status", "vpn_wifi"}
+    capabilities = {"interfaces", "routes", "dns_check", "firewall_status", "vpn_wifi", "dns_doh", "vpn_killswitch"}
 
     def do_interfaces(self) -> str:
         lines = ["Interfaces de Rede (host: %s):" % socket.gethostname()]
@@ -278,3 +278,14 @@ class NetworkAgent(BaseAgent):
         else:
             lines.append("  [INFO] Indisponivel nesta plataforma.")
         return "\n".join(lines)
+
+    def do_dns_doh(self) -> str:
+        from onixos.core.hardware_ctrl import dns_doh_dot_posture
+
+        return dns_doh_dot_posture()
+
+    def do_vpn_killswitch(self, domain: str = "") -> str:
+        from onixos.core.hardware_ctrl import vpn_killswitch_plan
+
+        dom = domain or (getattr(self.config, "security_domain", "vault") if self.config else "vault")
+        return vpn_killswitch_plan(dom)

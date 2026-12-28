@@ -5,7 +5,9 @@ from onixos.core.packages import (
     CURATED_SANDBOX_CATALOG,
     TCC_CAPABILITIES,
     AppPermissionsRegistry,
+    build_install_command,
     detect_package_managers,
+    install_package_transactional,
     list_installed_packages,
 )
 
@@ -13,7 +15,7 @@ from onixos.core.packages import (
 class PackagesAgent(BaseAgent):
     name = "packages"
     description = "gerenciador de pacotes, catalogo sandbox e permissoes TCC/Flatseal por app"
-    capabilities = {"backends", "list_installed", "tcc_status", "tcc_set", "store_catalog"}
+    capabilities = {"backends", "list_installed", "tcc_status", "tcc_set", "store_catalog", "install_plan", "install_app"}
 
     def _registry(self) -> AppPermissionsRegistry:
         path = getattr(self.config, "tcc_policy_path", ".onix_app_perms.json") if self.config else ".onix_app_perms.json"
@@ -76,3 +78,27 @@ class PackagesAgent(BaseAgent):
             return "[ERRO] %s" % exc
         state = "PERMITIDO" if res["allowed"] else "NEGADO"
         return "[OK] TCC atualizado: app='%s' | permissao='%s' -> %s" % (res["app"], res["capability"], state)
+
+    def do_install_plan(self, app: str = "") -> str:
+        try:
+            backend, argv = build_install_command(app)
+        except ValueError as exc:
+            return "[ERRO] %s" % exc
+        return (
+            "Plano transacional de instalacao para '%s':\n"
+            "  Backend : %s\n"
+            "  Comando : %s\n"
+            "  Pos-inst: TCC restrito (camera=OFF, microphone=OFF, usb=OFF)"
+            % (app, backend, " ".join(argv))
+        )
+
+    def do_install_app(self, app: str = "", execute: bool = False) -> str:
+        reg = self._registry()
+        try:
+            res = install_package_transactional(app, reg, execute=bool(execute))
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+        mode_lbl = "EXECUTADO (rc=%d)" % res["returncode"] if res["executed"] else "TRANSACAO PREPARADA (dry-safe)"
+        return "[OK] Loja Transacional '%s' (%s) | backend=%s | TCC restrito aplicado" % (
+            res["app"], mode_lbl, res["backend"]
+        )

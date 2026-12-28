@@ -9,10 +9,13 @@ Inspira-se no macOS TCC, Flatseal/Flatpak, GrapheneOS e Nix/APT/WinGet:
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+
+SAFE_PKG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{1,63}$")
 
 TCC_CAPABILITIES = (
     "camera",
@@ -255,3 +258,48 @@ class AppPermissionsRegistry:
         for app in known:
             out[app] = self.get_app_policy(app, domain=domain)
         return out
+
+
+def build_install_command(app_id: str) -> tuple:
+    """Constroi argv seguro (sem shell=True) para instalacao controlada de pacote."""
+    aid = str(app_id or "").strip()
+    if not SAFE_PKG_RE.match(aid):
+        raise ValueError("identificador de pacote invalido: %s" % aid)
+    if sys.platform.startswith("linux"):
+        if "." in aid and shutil.which("flatpak"):
+            return "flatpak", ["flatpak", "install", "-y", "--noninteractive", "flathub", aid]
+        if shutil.which("apt-get"):
+            return "apt-get", ["sudo", "apt-get", "install", "-y", aid]
+        if shutil.which("dnf"):
+            return "dnf", ["sudo", "dnf", "install", "-y", aid]
+        if shutil.which("pacman"):
+            return "pacman", ["sudo", "pacman", "-S", "--noconfirm", aid]
+        return "linux-dry", ["echo", "install", aid]
+    if sys.platform.startswith("win"):
+        if shutil.which("winget"):
+            return "winget", ["winget", "install", "--id", aid, "--accept-package-agreements", "--accept-source-agreements"]
+        return "win-dry", ["cmd", "/c", "echo", aid]
+    return "generic", ["echo", aid]
+
+
+def install_package_transactional(app_id: str, registry: AppPermissionsRegistry, execute: bool = False) -> dict:
+    """Prepara ou executa instalacao controlada e aplica perfil TCC restrito automaticamente."""
+    backend, argv = build_install_command(app_id)
+    executed = False
+    rc = 0
+    if execute and backend not in ("linux-dry", "win-dry", "generic"):
+        proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        rc = proc.returncode
+        executed = True
+    # Aplica baseline TCC restrito por padrao (camera/mic/usb negados)
+    registry.set_permission(app_id, "camera", False)
+    registry.set_permission(app_id, "microphone", False)
+    registry.set_permission(app_id, "usb", False)
+    return {
+        "app": app_id,
+        "backend": backend,
+        "argv": argv,
+        "executed": executed,
+        "returncode": rc,
+        "tcc_hardened": True,
+    }

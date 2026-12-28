@@ -67,7 +67,7 @@ def _windows_drives() -> list:
 class HardwareAgent(BaseAgent):
     name = "hardware"
     description = "inventario de hardware, auditoria USB, energia e discos"
-    capabilities = {"inventory", "usb_audit", "power_status", "storage_health", "media_bt"}
+    capabilities = {"inventory", "usb_audit", "power_status", "storage_health", "media_bt", "set_volume", "power_profile"}
 
     def do_inventory(self) -> str:
         lines = [
@@ -290,3 +290,16 @@ class HardwareAgent(BaseAgent):
         else:
             lines.append("  [INFO] Coleta indisponivel nesta plataforma.")
         return "\n".join(lines)
+
+    def do_set_volume(self, percent: int = 50) -> str:
+        from onixos.core.hardware_ctrl import set_audio_volume
+
+        return set_audio_volume(int(percent))
+
+    def do_power_profile(self, mode: str = "") -> str:
+        from onixos.core.hardware_ctrl import get_power_profile, set_power_profile
+
+        if not str(mode or "").strip():
+            st = get_power_profile()
+            return "Perfil de Energia (%s): %s" % (st["backend"], st["active"])
+        return set_power_profile(mode)

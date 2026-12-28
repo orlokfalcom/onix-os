@@ -117,6 +117,7 @@ class DefenseAgent(BaseAgent):
         "identity_audit",
         "telemetry_soc",
         "otel_export",
+        "runtime_watch",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -769,3 +770,9 @@ class DefenseAgent(BaseAgent):
         from onixos.security.telemetry import export_otel_json
 
         return export_otel_json(audit_log=self.audit_log, limit=int(limit or 20))
+
+    def do_runtime_watch(self) -> str:
+        from onixos.security.ebpf_watch import format_runtime_watch_report
+
+        cpath = getattr(self.config, "canary_db_path", ".onix_canaries.json") if self.config else ".onix_canaries.json"
+        return format_runtime_watch_report(canary_db_path=cpath, audit_log=self.audit_log)

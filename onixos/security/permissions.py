@@ -68,6 +68,9 @@ SECURITY_DOMAINS = {
             "generation_rollback",
             "sync_export",
             "sync_import",
+            "install_app",
+            "set_volume",
+            "power_profile",
         },
         "readonly": True,
     },
@@ -108,6 +111,9 @@ RBAC_ROLES = {
             "generation_rollback",
             "sync_export",
             "sync_import",
+            "install_app",
+            "set_volume",
+            "power_profile",
         },
     },
     "auditor": {
@@ -136,6 +142,9 @@ RBAC_ROLES = {
             "generation_rollback",
             "sync_export",
             "sync_import",
+            "install_app",
+            "set_volume",
+            "power_profile",
         },
     },
     "operator": {
@@ -196,6 +205,9 @@ class PermissionPolicy:
                 "generation_rollback",
                 "sync_export",
                 "sync_import",
+                "install_app",
+                "set_volume",
+                "power_profile",
             }
         )
 
