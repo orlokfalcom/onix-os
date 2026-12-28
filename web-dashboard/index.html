@@ -27,7 +27,7 @@
           <span class="subtitle">CONCEPT OS // ZERO-TRUST</span>
         </div>
       </div>
-      <span id="badge-version" class="pill pill-dim">v2.0.0</span>
+      <span id="badge-version" class="pill pill-dim">v2.1.0</span>
     </div>
 
     <div class="island island-center" id="dynamic-island">
@@ -171,6 +171,9 @@
             <h2>Neural Terminal // Loopback Zero-Trust</h2>
           </div>
           <div class="controls">
+            <svg id="latency-spark" class="latency-spark" viewBox="0 0 110 24" aria-label="Latencia de execucao">
+              <polyline id="latency-line" fill="none" stroke="#38bdf8" stroke-width="2" points="2,18 108,18"></polyline>
+            </svg>
             <label class="toggle">
               <input type="checkbox" id="chk-dryrun" />
               <span>Dry-Run</span>
@@ -226,6 +229,7 @@
       <div class="office-actions">
         <button class="btn-ghost office-quick" data-ocmd="office calc docs/benchmark_sistemas_operacionais.onixsheet" type="button">Abrir Benchmark SOs</button>
         <button class="btn-ghost office-quick" data-ocmd="office pivot docs/benchmark_sistemas_operacionais.onixsheet H G" type="button">Pivot por Tier (H/G)</button>
+        <button class="btn-ghost office-quick" data-ocmd="office ia media coluna G" type="button">IA: Gerar Fórmula</button>
         <button class="btn-ghost office-quick" data-ocmd="office status" type="button">Status Office Pro</button>
       </div>
       <form id="office-formula-form" class="cmd-bar">

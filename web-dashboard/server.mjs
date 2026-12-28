@@ -220,6 +220,16 @@ function createServer() {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/sw.js') {
+      const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/javascript; charset=utf-8',
+      });
+      res.end(sw);
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',

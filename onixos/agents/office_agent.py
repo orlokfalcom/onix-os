@@ -68,6 +68,7 @@ class OfficeAgent(BaseAgent):
         "export_pptx",
         "export_pdf",
         "doc_stats",
+        "ai_formula",
     }
 
     def do_status(self) -> str:
@@ -240,3 +241,11 @@ class OfficeAgent(BaseAgent):
         for r in rows:
             lines.append("  %-14s | %-5d | %-8.2f | %-8.2f | %-6.2f | %-6.2f" % (r["group"][:14], r["count"], r["sum"], r["avg"], r["min"], r["max"]))
         return "\n".join(lines)
+
+    def do_ai_formula(self, prompt: str = "") -> str:
+        from onixos.office.ai_assistant import nl_to_calc_formula
+
+        res = nl_to_calc_formula(prompt)
+        if res["formula"]:
+            return "Formula sugerida (IA Local Zero-Trust): %s\n  Explicacao: %s" % (res["formula"], res["explanation"])
+        return "Diagnostico IA Calc: %s" % res["explanation"]

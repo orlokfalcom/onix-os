@@ -23,7 +23,7 @@ from onixos.core.help_system import HelpSystem
 from onixos.core.intent import Action, Intent
 from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine, is_sensitive_command
 from onixos.security.native_bridge import get_native_bridge
-from onixos.security.permissions import SECURITY_DOMAINS
+from onixos.security.permissions import SECURITY_DOMAINS, PermissionPolicy
 from onixos.shell.window_manager import APP_ACCENT_KEYS, DESKTOP_THEMES, PALETTE, WindowManager
 
 DESKTOP_ICONS = [
@@ -370,12 +370,15 @@ class OnixDesktop:
         topbar_line = tk.Frame(root, bg=PALETTE["desktop_grid"], height=1)
         topbar_line.pack(fill=tk.X, side=tk.TOP)
 
-        popups = {"start": None, "spotlight": None}
+        popups = {"start": None, "spotlight": None, "switcher": None}
 
         def close_popups():
-            for key in ("start", "spotlight"):
+            for key in ("start", "spotlight", "switcher"):
                 if popups[key] is not None:
-                    popups[key].destroy()
+                    try:
+                        popups[key].destroy()
+                    except Exception:
+                        pass
                     popups[key] = None
             for dkey in ("notif_drawer", "clip_drawer", "cc_drawer"):
                 if ui_state[dkey] is not None:
@@ -519,8 +522,8 @@ class OnixDesktop:
         )
         audit_badge.pack(side=tk.RIGHT, padx=2, pady=3)
 
-        active_dom = getattr(getattr(self.router, "policy", None), "domain", getattr(self.config, "security_domain", "work"))
-        dom_meta = SECURITY_DOMAINS.get(active_dom, SECURITY_DOMAINS["work"])
+        active_dom_box = {"dom": getattr(getattr(self.router, "policy", None), "domain", getattr(self.config, "security_domain", "work"))}
+        dom_meta = SECURITY_DOMAINS.get(active_dom_box["dom"], SECURITY_DOMAINS["work"])
         domain_badge = tk.Label(
             tray,
             text="DOM: %s" % dom_meta["label"],
@@ -532,14 +535,39 @@ class OnixDesktop:
             cursor="hand2",
         )
         domain_badge.pack(side=tk.RIGHT, padx=2, pady=3)
-        domain_badge.bind(
-            "<Button-1>",
-            lambda _e: push_toast(
-                "Dominio de Seguranca: %s" % dom_meta["label"],
-                "%s (estilo Qubes/OpenBSD)" % dom_meta["desc"],
-                "warn" if dom_meta["readonly"] else "info",
-            ),
-        )
+
+        def switch_live_domain(new_dom: str):
+            nd = str(new_dom or "work").strip().lower()
+            if nd not in SECURITY_DOMAINS:
+                return
+            active_dom_box["dom"] = nd
+            self.config.security_domain = nd
+            cur_role = getattr(getattr(self.router, "policy", None), "role", getattr(self.config, "role", "operator"))
+            self.router.policy = PermissionPolicy(domain=nd, role=cur_role)
+            wm.set_security_domain(nd)
+            dm = SECURITY_DOMAINS[nd]
+            domain_badge.configure(
+                text="DOM: %s" % dm["label"],
+                fg=wm.palette.get(dm["color_key"], wm.palette["cyan"]),
+            )
+            push_toast("Dominio de Seguranca: %s" % dm["label"], dm["desc"], "warn" if dm["readonly"] else "ok")
+
+        def show_domain_menu(event):
+            p_cur = wm.palette
+            dm_menu = tk.Menu(root, tearoff=0, bg=p_cur["surface"], fg=p_cur["text"], activebackground=p_cur["cyan"], activeforeground="#060A14")
+            for dk in ("work", "vault", "untrusted", "soc", "gaming"):
+                meta = SECURITY_DOMAINS[dk]
+                mark = "* " if dk == active_dom_box["dom"] else "  "
+                dm_menu.add_command(
+                    label="%s%s - %s" % (mark, meta["label"], meta["desc"][:38]),
+                    command=lambda tgt=dk: switch_live_domain(tgt),
+                )
+            try:
+                dm_menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                dm_menu.grab_release()
+
+        domain_badge.bind("<Button-1>", show_domain_menu)
 
         clip_badge = tk.Label(
             tray,
@@ -613,7 +641,7 @@ class OnixDesktop:
             num_workspaces=4,
             theme_name=init_theme,
         )
-        wm.set_security_domain(active_dom)
+        wm.set_security_domain(active_dom_box["dom"])
         apply_ttk_theme()
 
         for lbl, tip_fn in (("Desk", wm.minimize_all), ("Tile", wm.arrange_tile), ("Casc", wm.arrange_cascade)):
@@ -1522,6 +1550,9 @@ class OnixDesktop:
                 kind, full = item_map[sel[0]]
                 if kind == "dir":
                     load_dir(full)
+                elif full.lower().endswith((".onixdoc", ".docx", ".onixsheet", ".xlsx", ".csv", ".onixdeck", ".pptx")):
+                    open_office_suite()
+                    push_toast("Onix Office Pro", "Abrindo Onix Office para: %s" % os.path.basename(full), "info")
                 else:
                     open_editor(full)
 
@@ -1637,6 +1668,36 @@ class OnixDesktop:
             ram_lbl, ram_cv = make_gauge(gauges, "MEMORIA RAM")
             disk_lbl, disk_cv = make_gauge(gauges, "ARMAZENAMENTO")
 
+            spark_box = tk.Frame(gauges, bg=p["card"], padx=8, pady=4, highlightthickness=1, highlightbackground=p["border_inactive"])
+            spark_box.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+            tk.Label(spark_box, text="HISTORICO RAM (TEMPO REAL)", bg=p["card"], fg=p["cyan"], font=("Consolas", 7, "bold"), anchor="w").pack(fill=tk.X)
+            ram_spark_cv = tk.Canvas(spark_box, height=28, bg="#050912", highlightthickness=0)
+            ram_spark_cv.pack(fill=tk.X, pady=(2, 0))
+            ram_history = []
+
+            def draw_ram_sparkline():
+                try:
+                    if not ram_spark_cv.winfo_exists() or not ram_history:
+                        return
+                    ram_spark_cv.delete("all")
+                    w = max(120, ram_spark_cv.winfo_width() or 180)
+                    h = 26
+                    pts = ram_history[-24:]
+                    if len(pts) == 1:
+                        y = h - int((pts[0] / 100.0) * (h - 4)) - 2
+                        ram_spark_cv.create_line(2, y, w - 2, y, fill=wm.palette["cyan"], width=2)
+                        return
+                    step = (w - 6) / float(len(pts) - 1)
+                    coords = []
+                    for i, val in enumerate(pts):
+                        px = 3 + i * step
+                        py = h - int((max(0, min(100, val)) / 100.0) * (h - 4)) - 2
+                        coords.extend([px, py])
+                    col = wm.palette["crimson"] if pts[-1] >= 85 else (wm.palette["amber"] if pts[-1] >= 65 else wm.palette["cyan"])
+                    ram_spark_cv.create_line(*coords, fill=col, width=2, smooth=True)
+                except tk.TclError:
+                    pass
+
             nb = ttk.Notebook(win.content)
             nb.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
 
@@ -1651,6 +1712,7 @@ class OnixDesktop:
             f_proc, h_proc, txt_proc = make_tab("Processos")
             _, _, txt_net = make_tab("Rede & Portas")
             _, _, txt_hw = make_tab("Hardware & Discos")
+            _, _, txt_l7 = make_tab("Firewall L7 & eBPF")
             _, _, txt_sup = make_tab("Supervisor & EventBus")
 
             pbar = tk.Frame(f_proc, bg=p["surface"])
@@ -1685,12 +1747,17 @@ class OnixDesktop:
                         rp = int(m.group(1))
                         ram_lbl.configure(text="MEMORIA RAM: %d%% em uso" % rp)
                         draw_mini_bar(ram_cv, rp)
+                        ram_history.append(rp)
+                        if len(ram_history) > 30:
+                            ram_history.pop(0)
+                        draw_ram_sparkline()
                     run_action_async("linux", "resources", {}, "recursos", lambda o2: insert_colored(txt_sys, o1 + "\n\n" + o2 + "\n", clear=True))
 
                 run_action_async("system", "info", {}, "telemetria sistema", _on_sys)
                 refresh_procs()
                 run_action_async("process", "ports_map", {}, "portas/PID", lambda o1: run_action_async("network", "firewall_status", {}, "firewall", lambda o2: run_action_async("network", "vpn_wifi", {}, "VPN/Wi-Fi", lambda o3: run_action_async("network", "interfaces", {}, "interfaces", lambda o4: insert_colored(txt_net, o2 + "\n\n" + o3 + "\n\n" + o1 + "\n\n" + o4 + "\n", clear=True)))))
                 run_action_async("hardware", "inventory", {}, "inventario", lambda o1: run_action_async("hardware", "storage_health", {}, "discos", lambda o2: run_action_async("hardware", "power_status", {}, "energia", lambda o3: run_action_async("hardware", "media_bt", {}, "audio/BT", lambda o4: run_action_async("hardware", "usb_audit", {}, "USB", lambda o5: insert_colored(txt_hw, o1 + "\n\n" + o2 + "\n\n" + o3 + "\n\n" + o4 + "\n\n" + o5 + "\n", clear=True))))))
+                run_action_async("network", "l7_status", {}, "firewall L7", lambda o1: run_action_async("defense", "runtime_watch", {}, "eBPF watch", lambda o2: insert_colored(txt_l7, o1 + "\n\n" + o2 + "\n", clear=True)))
                 sup_txt = self.router.supervisor.report(self.router.agents.keys()) + "\n\n=== Ultimos Eventos (EventBus) ===\n"
                 for ev in self.router.event_bus.recent(15):
                     sup_txt += "  %s [%-16s] %s\n" % (ev["ts"], ev["topic"], ev["payload"])
@@ -2411,6 +2478,7 @@ class OnixDesktop:
                 ("ARQ   Explorador de Arquivos (Copiar/Colar)", "files"),
                 ("MON   Monitor do Sistema & Processos", "monitor"),
                 ("SEC   Centro de Seguranca & Defesa", "security"),
+                ("PKG   Onix Sandbox Store & Permissoes TCC", "packages"),
                 ("EDIT  Bloco de Notas Seguro (s/N)", "editor"),
                 ("CFG   Configuracoes & Temas", "settings"),
                 ("HELP  Central de Ajuda & Guias", "help"),
@@ -2478,7 +2546,50 @@ class OnixDesktop:
                 else:
                     w.minimize()
 
+        # === ALTERNADOR VISUAL DE JANELAS (Alt+Tab) ===
+        def toggle_window_switcher():
+            if popups.get("switcher") is not None:
+                try:
+                    popups["switcher"].destroy()
+                except Exception:
+                    pass
+                popups["switcher"] = None
+                return
+            close_popups()
+            wins = [w for w in wm.windows.values() if not w._closed and w.workspace_idx == wm.current_workspace]
+            if not wins:
+                push_toast("Janelas", "Nenhuma janela aberta nesta Area de Trabalho.", "info")
+                return
+            p = wm.palette
+            sw_box = tk.Frame(workspace, bg=p["surface"], highlightthickness=2, highlightbackground=p["cyan"])
+            aw, ah = wm.workspace_size()
+            bw = min(560, max(340, len(wins) * 140))
+            sw_box.place(x=max(16, (aw - bw) // 2), y=max(40, (ah - 140) // 2), width=bw)
+            sw_box.lift()
+            popups["switcher"] = sw_box
+            tk.Label(sw_box, text="ALTERNAR JANELAS (Area %d/4 | Dom: %s)" % (wm.current_workspace, active_dom_box["dom"].upper()), bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 8, "bold"), anchor="w", padx=10, pady=6).pack(fill=tk.X)
+            row = tk.Frame(sw_box, bg=p["surface"], padx=8, pady=10)
+            row.pack(fill=tk.X)
+            for w_obj in wins[:6]:
+                is_f = (w_obj.win_id == wm.focused_id)
+                tk.Button(
+                    row,
+                    text="[%s]\n%s" % (w_obj.icon_tag, w_obj.title[:16]),
+                    command=lambda tgt=w_obj: (sw_box.destroy(), popups.__setitem__("switcher", None), tgt.restore_normal() if tgt.minimized else None, tgt.focus()),
+                    bg=p["card"],
+                    fg=p["cyan"] if is_f else p["text"],
+                    font=("Segoe UI", 8, "bold"),
+                    relief=tk.FLAT,
+                    highlightthickness=2 if is_f else 1,
+                    highlightbackground=p["cyan"] if is_f else p["border_inactive"],
+                    padx=10,
+                    pady=8,
+                    cursor="hand2",
+                ).pack(side=tk.LEFT, padx=4, expand=True, fill=tk.X)
+
         root.bind("<Escape>", lambda _e: close_popups())
+        root.bind("<Alt-Tab>", lambda _e: (toggle_window_switcher(), "break")[1])
+        root.bind("<Control-Shift-Tab>", lambda _e: (toggle_window_switcher(), "break")[1])
         root.bind("<Control-space>", lambda _e: (toggle_spotlight(), "break")[1])
         root.bind("<Control-k>", lambda _e: (toggle_spotlight(), "break")[1])
         root.bind("<Control-Tab>", lambda _e: (wm.cycle_focus(), "break")[1])

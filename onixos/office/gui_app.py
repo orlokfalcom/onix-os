@@ -89,6 +89,8 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
         pady=2,
     ).pack(side=tk.RIGHT, padx=(4, 10), pady=5)
     tk.Label(suite_hdr, text="OFFLINE ZERO-TRUST", bg=p["card"], fg=p["emerald"], font=("Consolas", 7, "bold"), padx=7, pady=2).pack(side=tk.RIGHT, padx=2, pady=5)
+    ai_btn = tk.Button(suite_hdr, text="IA Zero-Trust (Ctrl+J)", bg=p["violet"], fg="#05070E", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=2, cursor="hand2")
+    ai_btn.pack(side=tk.RIGHT, padx=4, pady=5)
     tk.Frame(parent, bg=p["border_active"], height=1).pack(fill=tk.X, side=tk.TOP)
 
     nb = ttk.Notebook(parent)
@@ -1180,6 +1182,45 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
     tk.Button(s_bar, text="Apresentar (F5)", command=slide_present, bg=p["cyan"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=3, cursor="hand2").pack(side=tk.RIGHT, padx=6, pady=5)
 
     sync_slide_list()
+
+    def open_office_ai_helper(_evt=None):
+        from onixos.office.ai_assistant import deck_from_sheet, nl_to_calc_formula, summarize_writer_doc
+
+        cur_tab = nb.index(nb.select())
+        if cur_tab == 0:
+            writer_state["doc"].body = w_text.get("1.0", "end-1c")
+            summary = summarize_writer_doc(writer_state["doc"])
+            if messagebox.askyesno("Onix Office IA (Writer)", summary + "\n\nInserir este resumo no topo do documento?", parent=root):
+                w_text.insert("1.0", summary + "\n\n")
+                apply_markdown_visual_tags()
+                sync_writer_stats()
+                toast("IA Writer", "Resumo executivo inserido com sucesso.", "ok")
+        elif cur_tab == 1:
+            q = simpledialog.askstring(
+                "Onix Office IA (Calc Zero-Trust)",
+                "Descreva a formula em portugues (ex.: 'media coluna G', 'contar ELITE na coluna H', 'explicar #DIV/0!'):",
+                parent=root,
+            )
+            if not q:
+                return
+            res = nl_to_calc_formula(q)
+            if res["formula"]:
+                ref = calc_state["selected"]
+                calc_state["sheet"].set_cell(ref, res["formula"], record_undo=True)
+                formula_var.set(res["formula"])
+                refresh_calc_grid()
+                toast("IA Calc", "Inserido em %s: %s (%s)" % (ref, res["formula"], res["explanation"]), "ok")
+            else:
+                messagebox.showinfo("Onix Office IA (Diagnostico)", res["explanation"], parent=root)
+        else:
+            if messagebox.askyesno("Onix Office IA (Slides)", "Gerar nova apresentacao executiva automaticamente a partir da planilha ativa do Onix Calc?", parent=root):
+                deck_state["deck"] = deck_from_sheet(calc_state["sheet"])
+                deck_state["idx"] = 0
+                sync_slide_list()
+                toast("IA Slides", "Apresentacao gerada a partir da planilha ativa!", "ok")
+
+    ai_btn.configure(command=open_office_ai_helper)
+    root.bind("<Control-j>", open_office_ai_helper)
     return nb
 
 

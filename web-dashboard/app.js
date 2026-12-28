@@ -13,6 +13,25 @@
   const clockEl = document.getElementById('island-clock');
 
   const CIRC = 2 * Math.PI * 26;
+  const latencyHistory = [];
+
+  function updateLatencySpark(ms) {
+    const line = document.getElementById('latency-line');
+    if (!line || typeof ms !== 'number') return;
+    latencyHistory.push(Math.max(1, ms));
+    if (latencyHistory.length > 20) latencyHistory.shift();
+    const maxV = Math.max(50, ...latencyHistory);
+    const pts = latencyHistory.map((v, idx) => {
+      const x = latencyHistory.length === 1 ? 55 : 3 + (idx / (latencyHistory.length - 1)) * 104;
+      const y = 21 - Math.min(18, (v / maxV) * 18);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    line.setAttribute('points', pts.join(' '));
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 
   function setRing(id, pct) {
     const el = document.getElementById(id);
@@ -129,6 +148,7 @@
       }
       append(`${data.output || data.error || '(sem saida)'}\n`);
       if (typeof data.elapsed_ms === 'number') {
+        updateLatencySpark(data.elapsed_ms);
         append(`--- concluido em ${data.elapsed_ms} ms | role=${data.role || role} dom=${data.security_domain || dom} | SHA-256: ${data.audit_chain_ok ? 'OK' : 'ALERTA'} ---\n`);
       }
       refreshReport();
@@ -382,7 +402,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.0.0 // CONCEPT SPATIAL SHELL PWA (12 Agentes Zero-Trust)\n' +
+    '  ONIX OS v2.1.0 // CONCEPT SPATIAL SHELL PWA (12 Agentes Zero-Trust)\n' +
     '  Dica: Ctrl+K para Command Palette | OFFICE no Dock para Web Office.\n' +
     '====================================================================\n'
   );

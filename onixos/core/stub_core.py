@@ -302,6 +302,9 @@ class StubCore(AICore):
                 vc = dp[2] if len(dp) > 2 else "G"
                 intent.reply = "Gerando Tabela Dinamica (Pivot %s por %s)..." % (vc, gc)
                 intent.actions.append(Action("office", "calc_pivot", {"path": p_in, "group_col": gc, "value_col": vc}, description="pivot %s (%s/%s)" % (p_in, gc, vc)))
+            elif sub in ("ia", "ai") and arg:
+                intent.reply = "Consultando Assistente de IA Zero-Trust do Onix Office..."
+                intent.actions.append(Action("office", "ai_formula", {"prompt": arg}, description="IA office: %s" % arg[:40]))
             else:
                 intent.reply = "Uso: office [status | calc <expr|arq> | pivot <arq> [colG colV] | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | pptx <arq> | pdf <arq> | html <deck>]"
         elif cmd in ("pacotes", "pkg", "loja", "tcc"):
