@@ -1,0 +1,699 @@
+#!/usr/bin/env bash
+# Onix OS - Instalador WSL2 / WSLg v2.2.0 (Clean-Upgrade + Multi-Distro)
+#
+# Recursos:
+#   - Detecta e remove automaticamente a versao anterior (/opt/onixos, launchers, units,
+#     caches e processos antigos) com backup seguro de /etc/onix antes de instalar a nova
+#   - Detecta gerenciador de pacotes (apt, dnf, pacman, zypper, apk)
+#   - Compila modulo nativo C11 (Seccomp-BPF + Landlock + PR_SET_NO_NEW_PRIVS)
+#   - Compila modulo Rust FFI opcional (--with-rust ou cargo detectado)
+#   - Configura WSLg GUI (python3-tk + fontes) e Web Spatial Shell (Node.js)
+#   - Gera /etc/onix/onix.json, dominio Zero-Trust (--domain) e snapshot NixOS SHA-256
+#   - Cria comandos globais: onix, onix-desktop, onix-office, onix-web, onix-autostart, onix-uninstall
+#   - Suporte opcional a systemd no WSL2 (--enable-systemd) com backup de /etc/wsl.conf
+#
+# Uso dentro do WSL:
+#   sudo bash scripts/install_onix_wsl.sh [opcoes] [diretorio_fonte]
+
+set -euo pipefail
+
+VERSION="2.2.0"
+TARGET_DIR="/opt/onixos"
+DATA_DIR="/var/onix"
+CONF_DIR="/etc/onix"
+ONIX_USER="${SUDO_USER:-onix}"
+DOMAIN="work"
+AUTOSTART="desktop"
+WITH_GUI=1
+WITH_WEB=1
+WITH_RUST=0
+ENABLE_SYSTEMD=0
+DRY_RUN=0
+DO_UNINSTALL=0
+PURGE_DATA=0
+CLEAN_STATE=0
+CHECK_ONLY=0
+JAIL_DIRS=""
+SRC_DIR=""
+PREV_VERSION="nenhuma"
+
+usage() {
+    cat <<EOF
+Onix OS - Instalador WSL2 / WSLg v${VERSION}
+
+Uso:
+  sudo bash scripts/install_onix_wsl.sh [opcoes] [diretorio_fonte]
+
+Opcoes:
+  --src <dir>            Diretorio fonte do repositorio Onix OS
+  --user <usuario>       Usuario Linux dono de /var/onix (padrao: SUDO_USER ou onix)
+  --domain <dom>         Dominio Zero-Trust padrao: work | vault | untrusted | soc (padrao: work)
+  --autostart <modo>     Inicio direto ao abrir WSL: desktop | console | off (padrao: desktop)
+  --jail <pastas>        Raizes de confinamento File Jail separadas por ':'
+  --no-gui               Nao instala pacotes WSLg/tkinter (modo servidor headless)
+  --no-web               Nao instala Node.js / launcher onix-web
+  --with-rust            Compila tambem o motor nativo Rust FFI (se cargo disponivel)
+  --enable-systemd       Ativa [boot] systemd=true em /etc/wsl.conf (com backup)
+  --clean-state          Faz backup e reinicia tambem /var/onix/state (padrao: preserva auditoria)
+  --check                Apenas diagnostica ambiente WSL (nao requer root)
+  --dry-run              Mostra plano de instalacao sem modificar o sistema
+  --uninstall            Remove /opt/onixos e launchers (preserva /var/onix)
+  --purge                Usado com --uninstall: remove tambem /var/onix e /etc/onix
+  -h, --help             Exibe esta ajuda
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --src)
+            SRC_DIR="${2:-}"
+            shift 2
+            ;;
+        --user)
+            ONIX_USER="${2:-}"
+            shift 2
+            ;;
+        --domain)
+            DOMAIN="$(printf '%s' "${2:-work}" | tr '[:upper:]' '[:lower:]')"
+            shift 2
+            ;;
+        --autostart)
+            AUTOSTART="$(printf '%s' "${2:-desktop}" | tr '[:upper:]' '[:lower:]')"
+            shift 2
+            ;;
+        --jail)
+            JAIL_DIRS="${2:-}"
+            shift 2
+            ;;
+        --no-gui)
+            WITH_GUI=0
+            shift
+            ;;
+        --no-web)
+            WITH_WEB=0
+            shift
+            ;;
+        --with-rust)
+            WITH_RUST=1
+            shift
+            ;;
+        --enable-systemd)
+            ENABLE_SYSTEMD=1
+            shift
+            ;;
+        --clean-state)
+            CLEAN_STATE=1
+            shift
+            ;;
+        --check)
+            CHECK_ONLY=1
+            shift
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        --uninstall)
+            DO_UNINSTALL=1
+            shift
+            ;;
+        --purge)
+            PURGE_DATA=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -*)
+            echo "[ERRO] Opcao desconhecida: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            if [ -z "${SRC_DIR}" ]; then
+                SRC_DIR="$1"
+            else
+                echo "[ERRO] Argumento extra inesperado: $1" >&2
+                exit 2
+            fi
+            shift
+            ;;
+    esac
+done
+
+case "${DOMAIN}" in
+    work|vault|untrusted|soc) ;;
+    *)
+        echo "[ERRO] Dominio invalido '${DOMAIN}'. Use: work, vault, untrusted ou soc." >&2
+        exit 2
+        ;;
+esac
+
+case "${AUTOSTART}" in
+    desktop|console|off) ;;
+    *)
+        echo "[ERRO] Modo --autostart invalido '${AUTOSTART}'. Use: desktop, console ou off." >&2
+        exit 2
+        ;;
+esac
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -z "${SRC_DIR}" ]; then
+    SRC_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+
+detect_pkg_mgr() {
+    if command -v apt-get >/dev/null 2>&1; then
+        echo "apt"
+    elif command -v dnf >/dev/null 2>&1; then
+        echo "dnf"
+    elif command -v pacman >/dev/null 2>&1; then
+        echo "pacman"
+    elif command -v zypper >/dev/null 2>&1; then
+        echo "zypper"
+    elif command -v apk >/dev/null 2>&1; then
+        echo "apk"
+    else
+        echo "unknown"
+    fi
+}
+
+is_wsl_env() {
+    if [ -n "${WSL_DISTRO_NAME:-}" ] || [ -n "${WSL_INTEROP:-}" ]; then
+        return 0
+    fi
+    if [ -r /proc/version ] && grep -qiE "microsoft|wsl" /proc/version 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+detect_wsl_version() {
+    if [ -n "${WSL_INTEROP:-}" ] || [ -d /run/WSL ]; then
+        echo "WSL2"
+    elif is_wsl_env; then
+        echo "WSL1"
+    else
+        echo "Linux-Nativo"
+    fi
+}
+
+has_wslg() {
+    if [ -d /mnt/wslg ] || [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
+        return 0
+    fi
+    return 1
+}
+
+detect_installed_version() {
+    if [ -r "${CONF_DIR}/onix.conf" ]; then
+        local v
+        v="$(awk -F= '/^ONIX_VERSION=/{print $2}' "${CONF_DIR}/onix.conf" 2>/dev/null | tail -n 1 || true)"
+        if [ -n "${v}" ]; then
+            echo "${v}"
+            return
+        fi
+    fi
+    if [ -d "${TARGET_DIR}" ] || [ -x /usr/local/bin/onix ]; then
+        echo "legada"
+        return
+    fi
+    echo "nenhuma"
+}
+
+run_diagnostics() {
+    local pm wsl_ver pid1_comm wslg_st py_ver gcc_st node_st cargo_st inst_ver
+    pm="$(detect_pkg_mgr)"
+    wsl_ver="$(detect_wsl_version)"
+    pid1_comm="$(cat /proc/1/comm 2>/dev/null || echo 'desconhecido')"
+    wslg_st="$(has_wslg && echo 'ATIVO' || echo 'indisponivel')"
+    py_ver="$(python3 --version 2>/dev/null || echo 'ausente')"
+    gcc_st="$(command -v gcc >/dev/null 2>&1 && echo 'ok' || echo 'ausente')"
+    node_st="$(node --version 2>/dev/null || echo 'ausente')"
+    cargo_st="$(command -v cargo >/dev/null 2>&1 && echo 'ok' || echo 'ausente')"
+    inst_ver="$(detect_installed_version)"
+
+    echo "============================================================"
+    echo "  ONIX OS - Diagnostico de Ambiente WSL v${VERSION}"
+    echo "============================================================"
+    echo "  Ambiente        : ${wsl_ver} (distro=${WSL_DISTRO_NAME:-n/a})"
+    echo "  Versao anterior : ${inst_ver} (sera removida antes da nova instalacao)"
+    echo "  Gerenciador Pkg : ${pm}"
+    echo "  PID 1 (init)    : ${pid1_comm}"
+    echo "  WSLg / Display  : ${wslg_st} (DISPLAY=${DISPLAY:-vazio} WAYLAND=${WAYLAND_DISPLAY:-vazio})"
+    echo "  Python 3        : ${py_ver}"
+    echo "  GCC (C11 FFI)   : ${gcc_st}"
+    echo "  Node.js (HUD)   : ${node_st}"
+    echo "  Cargo (Rust)    : ${cargo_st}"
+    echo "  Origem          : ${SRC_DIR}"
+    echo "  Dominio alvo    : ${DOMAIN}"
+    echo "  Inicio direto   : ${AUTOSTART} (desktop=WSLg com fallback console)"
+    echo "  GUI / Web / Rust: GUI=${WITH_GUI} WEB=${WITH_WEB} RUST=${WITH_RUST} SYSTEMD=${ENABLE_SYSTEMD} CLEAN_STATE=${CLEAN_STATE}"
+    echo "============================================================"
+}
+
+if [ "${CHECK_ONLY}" -eq 1 ]; then
+    run_diagnostics
+    exit 0
+fi
+
+if [ "${DRY_RUN}" -eq 1 ]; then
+    run_diagnostics
+    echo "[DRY-RUN] Plano de atualizacao limpa validado:"
+    echo "  0. Parar servicos/processos antigos, fazer backup de /etc/onix e remover ${TARGET_DIR} + launchers antigos"
+    echo "  1. Instalar/atualizar pacotes base via $(detect_pkg_mgr) (python3, gcc, make, rsync, GUI=${WITH_GUI}, WEB=${WITH_WEB})"
+    echo "  2. Instalar copia limpa de ${SRC_DIR} -> ${TARGET_DIR} (normalizando CRLF -> LF)"
+    echo "  3. Compilar C11 Sandbox (libonix_sandbox.so) e Rust FFI se habilitado (${WITH_RUST})"
+    echo "  4. Criar ${CONF_DIR}/onix.json (domain=${DOMAIN}) e estrutura ${DATA_DIR}/state (clean_state=${CLEAN_STATE})"
+    echo "  5. Instalar launchers globais: onix, onix-desktop, onix-office, onix-web, onix-autostart, onix-uninstall"
+    echo "  6. Configurar inicio direto (${AUTOSTART}), hardening sysctl, systemd (${ENABLE_SYSTEMD}) e selftest"
+    exit 0
+fi
+
+if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+    echo "[ERRO] Execute como root dentro do WSL (ex.: sudo bash scripts/install_onix_wsl.sh)." >&2
+    exit 1
+fi
+
+if [ "${DO_UNINSTALL}" -eq 1 ]; then
+    echo "=== Onix OS - Desinstalacao no WSL ==="
+    if command -v systemctl >/dev/null 2>&1 && [ "$(cat /proc/1/comm 2>/dev/null || true)" = "systemd" ]; then
+        systemctl disable --now onix-os.service >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/onix-os.service
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    rm -rf "${TARGET_DIR}"
+    rm -f /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
+          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-uninstall \
+          /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh
+    if [ "${PURGE_DATA}" -eq 1 ]; then
+        rm -rf "${DATA_DIR}" "${CONF_DIR}"
+        echo "[OK] Onix OS e todos os dados/auditorias removidos (--purge)."
+    else
+        echo "[OK] Binarios do Onix OS removidos. Auditoria preservada em ${DATA_DIR}."
+    fi
+    exit 0
+fi
+
+if [ ! -f "${SRC_DIR}/main.py" ] || [ ! -d "${SRC_DIR}/onixos" ]; then
+    echo "[ERRO] Origem invalida ('${SRC_DIR}'): main.py ou onixos/ nao encontrados." >&2
+    exit 1
+fi
+
+install_packages() {
+    local pm="$1"
+    echo "[1/8] Instalando dependencias (${pm}) [GUI=${WITH_GUI}, WEB=${WITH_WEB}]..."
+    case "${pm}" in
+        apt)
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            local pkgs=(python3 gcc libc6-dev make rsync ca-certificates)
+            if [ "${WITH_GUI}" -eq 1 ]; then
+                pkgs+=(python3-tk fonts-dejavu-core)
+            fi
+            if [ "${WITH_WEB}" -eq 1 ]; then
+                pkgs+=(nodejs)
+            fi
+            apt-get install -y --no-install-recommends "${pkgs[@]}" >/dev/null
+            ;;
+        dnf)
+            local pkgs=(python3 gcc glibc-devel make rsync ca-certificates)
+            if [ "${WITH_GUI}" -eq 1 ]; then
+                pkgs+=(python3-tkinter dejavu-sans-fonts)
+            fi
+            if [ "${WITH_WEB}" -eq 1 ]; then
+                pkgs+=(nodejs)
+            fi
+            dnf install -y -q "${pkgs[@]}" >/dev/null
+            ;;
+        pacman)
+            local pkgs=(python gcc make rsync ca-certificates)
+            if [ "${WITH_GUI}" -eq 1 ]; then
+                pkgs+=(tk ttf-dejavu)
+            fi
+            if [ "${WITH_WEB}" -eq 1 ]; then
+                pkgs+=(nodejs)
+            fi
+            pacman -Sy --noconfirm --needed "${pkgs[@]}" >/dev/null
+            ;;
+        zypper)
+            local pkgs=(python3 gcc glibc-devel make rsync ca-certificates)
+            if [ "${WITH_GUI}" -eq 1 ]; then
+                pkgs+=(python3-tk dejavu-fonts)
+            fi
+            if [ "${WITH_WEB}" -eq 1 ]; then
+                pkgs+=(nodejs)
+            fi
+            zypper --non-interactive install -y "${pkgs[@]}" >/dev/null
+            ;;
+        apk)
+            local pkgs=(python3 gcc musl-dev make rsync ca-certificates bash)
+            if [ "${WITH_GUI}" -eq 1 ]; then
+                pkgs+=(py3-tkinter font-dejavu)
+            fi
+            if [ "${WITH_WEB}" -eq 1 ]; then
+                pkgs+=(nodejs)
+            fi
+            apk add --no-cache "${pkgs[@]}" >/dev/null
+            ;;
+        *)
+            echo "[AVISO] Gerenciador de pacotes nao reconhecido; verificando python3/gcc existentes..."
+            ;;
+    esac
+}
+
+cleanup_previous_version() {
+    PREV_VERSION="$(detect_installed_version)"
+    if [ "${PREV_VERSION}" = "nenhuma" ] && [ ! -d "${TARGET_DIR}" ] && [ ! -e /usr/local/bin/onix ]; then
+        echo "[0/8] Nenhuma versao anterior encontrada; iniciando instalacao limpa v${VERSION}..."
+        return
+    fi
+
+    echo "[0/8] Versao anterior detectada (${PREV_VERSION}) -> removendo instalacao antiga antes de instalar v${VERSION}..."
+
+    # 1. Para servico systemd e processos antigos executando em /opt/onixos
+    if command -v systemctl >/dev/null 2>&1 && [ "$(cat /proc/1/comm 2>/dev/null || true)" = "systemd" ]; then
+        systemctl stop onix-os.service >/dev/null 2>&1 || true
+        systemctl disable onix-os.service >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/onix-os.service
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    if command -v pkill >/dev/null 2>&1; then
+        pkill -f "/opt/onixos/main.py" >/dev/null 2>&1 || true
+        pkill -f "/opt/onixos/web-dashboard/server.mjs" >/dev/null 2>&1 || true
+    fi
+
+    # 2. Backup automatico das configuracoes antigas (mantem ultimos 5 backups)
+    local ts bk_dir
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    bk_dir="${DATA_DIR}/backups/prev-${PREV_VERSION}-${ts}"
+    if [ -d "${CONF_DIR}" ]; then
+        mkdir -p "${bk_dir}"
+        cp -a "${CONF_DIR}/." "${bk_dir}/" 2>/dev/null || true
+        echo "      Backup de ${CONF_DIR} salvo em ${bk_dir}"
+    fi
+    if [ "${CLEAN_STATE}" -eq 1 ] && [ -d "${DATA_DIR}/state" ]; then
+        mkdir -p "${bk_dir}"
+        cp -a "${DATA_DIR}/state" "${bk_dir}/state" 2>/dev/null || true
+        rm -rf "${DATA_DIR}/state"
+        echo "      Estado anterior arquivado e reiniciado (--clean-state)."
+    fi
+    if [ -d "${DATA_DIR}/backups" ]; then
+        find "${DATA_DIR}/backups" -mindepth 1 -maxdepth 1 -type d | sort | head -n -5 | xargs -r rm -rf 2>/dev/null || true
+    fi
+
+    # 3. Remove completamente binarios antigos, .so, caches __pycache__, launchers e hooks antigos
+    rm -rf "${TARGET_DIR}"
+    rm -f /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
+          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-uninstall \
+          /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh
+    echo "      [OK] Versao antiga (${PREV_VERSION}) removida com seguranca."
+}
+
+run_diagnostics
+cleanup_previous_version
+PKG_MGR="$(detect_pkg_mgr)"
+install_packages "${PKG_MGR}"
+
+if ! python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null; then
+    echo "[ERRO] Python 3.10+ obrigatorio; encontrado: $(python3 --version 2>&1 || echo nenhum)." >&2
+    exit 1
+fi
+
+echo "[2/8] Sincronizando Onix OS para ${TARGET_DIR}..."
+mkdir -p "${TARGET_DIR}"
+if command -v rsync >/dev/null 2>&1; then
+    rsync -a --delete \
+        --exclude '.git' \
+        --exclude 'dist' \
+        --exclude '__pycache__' \
+        --exclude '*.pyc' \
+        --exclude '*.exe' \
+        --exclude '*.dll' \
+        --exclude '*.zip' \
+        --exclude '*.pyz' \
+        --exclude '.onix_audit.jsonl' \
+        --exclude '.onix_fim_baseline.json' \
+        --exclude '.onix_canaries.json' \
+        "${SRC_DIR}/" "${TARGET_DIR}/"
+else
+    rm -rf "${TARGET_DIR:?}"/*
+    cp -a "${SRC_DIR}/." "${TARGET_DIR}/"
+    rm -rf "${TARGET_DIR}/.git" "${TARGET_DIR}/dist"
+fi
+
+# Normaliza CRLF -> LF apenas na copia Linux (nunca modifica o repo Windows)
+find "${TARGET_DIR}" -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.py' -o -name '*.c' -o -name '*.h' \) -exec sed -i 's/\r$//' {} +
+
+echo "[3/8] Compilando motores nativos FFI (C11 Seccomp-BPF + Landlock)..."
+if command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then
+    make -C "${TARGET_DIR}/native/onix-sandbox-c" clean >/dev/null 2>&1 || true
+    make -C "${TARGET_DIR}/native/onix-sandbox-c"
+    ls -lh "${TARGET_DIR}/native/onix-sandbox-c/libonix_sandbox.so"
+else
+    echo "[AVISO] gcc/make ausentes; Onix OS usara fallback Python stdlib."
+fi
+
+if [ "${WITH_RUST}" -eq 1 ] && command -v cargo >/dev/null 2>&1; then
+    echo "      Compilando motor Rust FFI (libonix_crypto.so)..."
+    (cd "${TARGET_DIR}/native/onix-crypto-rust" && cargo build --release --quiet) || \
+        echo "[AVISO] Compilacao Rust FFI ignorada (sem rede/crates ou cargo indisponivel)."
+elif [ "${WITH_RUST}" -eq 1 ]; then
+    echo "[AVISO] --with-rust solicitado, mas 'cargo' nao encontrado no WSL (usando C11 + Python)."
+fi
+
+echo "[4/8] Criando estrutura FHS Zero-Trust, configuracao JSON e permissoes..."
+if ! id -u "${ONIX_USER}" >/dev/null 2>&1; then
+    useradd -m -s /bin/bash "${ONIX_USER}"
+fi
+
+mkdir -p "${DATA_DIR}/state" "${DATA_DIR}/docs" "${CONF_DIR}" /usr/local/bin
+chown -R "${ONIX_USER}:${ONIX_USER}" "${DATA_DIR}"
+chmod 750 "${DATA_DIR}"
+
+python3 - "${CONF_DIR}/onix.json" "${DATA_DIR}" "${DOMAIN}" "${JAIL_DIRS}" <<'PYEOF'
+import json, sys
+out_path, data_dir, domain, jail_raw = sys.argv[1:5]
+roots = [p.strip() for p in jail_raw.split(":") if p.strip()]
+cfg = {
+    "system_name": "Onix OS (WSL2)",
+    "workdir": data_dir + "/docs",
+    "audit_log_path": data_dir + "/state/audit.jsonl",
+    "fim_baseline_path": data_dir + "/state/fim_baseline.json",
+    "canary_db_path": data_dir + "/state/canaries.json",
+    "default_mode": "defesa",
+    "default_theme": "aether",
+    "security_domain": domain,
+    "file_jail_roots": roots,
+}
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(cfg, fh, indent=2)
+    fh.write("\n")
+PYEOF
+chmod 644 "${CONF_DIR}/onix.json"
+
+cat > "${CONF_DIR}/onix.conf" <<EOF
+ONIX_VERSION=${VERSION}
+ONIX_PREV_VERSION=${PREV_VERSION}
+ONIX_UPDATED_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+ONIX_DIR=${TARGET_DIR}
+ONIX_DATA_DIR=${DATA_DIR}
+ONIX_USER=${ONIX_USER}
+ONIX_DOMAIN=${DOMAIN}
+ONIX_AUTOSTART=${AUTOSTART}
+ONIX_CONFIG=${CONF_DIR}/onix.json
+EOF
+chmod 644 "${CONF_DIR}/onix.conf"
+
+echo "[5/8] Instalando launchers globais (onix, onix-desktop, onix-office, onix-web, onix-autostart)..."
+cat > /usr/local/bin/onix <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+export ONIX_AUDIT_LOG="\${ONIX_AUDIT_LOG:-${DATA_DIR}/state/audit.jsonl}"
+export ONIX_FIM_BASELINE="\${ONIX_FIM_BASELINE:-${DATA_DIR}/state/fim_baseline.json}"
+export ONIX_CANARY_DB="\${ONIX_CANARY_DB:-${DATA_DIR}/state/canaries.json}"
+export ONIX_DOMAIN="\${ONIX_DOMAIN:-${DOMAIN}}"
+exec /usr/bin/python3 "${TARGET_DIR}/main.py" --config "${CONF_DIR}/onix.json" "\$@"
+EOF
+
+cat > /usr/local/bin/onix-desktop <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [ -z "\${DISPLAY:-}" ] && [ -d /mnt/wslg ]; then
+    export DISPLAY=":0"
+fi
+exec /usr/local/bin/onix --gui "\$@"
+EOF
+
+cat > /usr/local/bin/onix-office <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [ -z "\${DISPLAY:-}" ] && [ -d /mnt/wslg ]; then
+    export DISPLAY=":0"
+fi
+exec /usr/local/bin/onix --office "\$@"
+EOF
+
+cat > /usr/local/bin/onix-web <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if ! command -v node >/dev/null 2>&1; then
+    echo "[ERRO] Node.js nao encontrado. Instale nodejs ou execute install_onix_wsl.sh sem --no-web." >&2
+    exit 1
+fi
+export ONIX_DOMAIN="\${ONIX_DOMAIN:-${DOMAIN}}"
+exec node "${TARGET_DIR}/web-dashboard/server.mjs" "\$@"
+EOF
+
+cat > /usr/local/bin/onix-autostart <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+CONF="/etc/onix/onix.conf"
+MODE="${1:-status}"
+case "${MODE}" in
+    status)
+        grep -E '^ONIX_AUTOSTART=' "${CONF}" 2>/dev/null || echo "ONIX_AUTOSTART=off"
+        ;;
+    desktop|console|off)
+        if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+            exec sudo "$0" "${MODE}"
+        fi
+        if grep -qE '^ONIX_AUTOSTART=' "${CONF}" 2>/dev/null; then
+            sed -i "s/^ONIX_AUTOSTART=.*/ONIX_AUTOSTART=${MODE}/" "${CONF}"
+        else
+            echo "ONIX_AUTOSTART=${MODE}" >> "${CONF}"
+        fi
+        echo "[OK] Inicio direto do Onix OS no WSL definido para: ${MODE}"
+        ;;
+    *)
+        echo "Uso: onix-autostart [desktop | console | off | status]" >&2
+        exit 2
+        ;;
+esac
+EOF
+
+cat > /usr/local/bin/onix-uninstall <<EOF
+#!/usr/bin/env bash
+exec sudo bash "${TARGET_DIR}/scripts/install_onix_wsl.sh" --uninstall "\$@"
+EOF
+
+chmod 755 /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
+          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-uninstall
+
+echo "[6/8] Aplicando hardening de kernel (sysctl), inicio direto no WSL e systemd..."
+if [ -f "${TARGET_DIR}/linux/sysctl-onix-hardening.conf" ]; then
+    mkdir -p /etc/sysctl.d
+    install -m 0644 "${TARGET_DIR}/linux/sysctl-onix-hardening.conf" /etc/sysctl.d/99-onix-hardening.conf
+    sysctl --system >/dev/null 2>&1 || true
+fi
+
+cat > /etc/profile.d/onix-autostart.sh <<'EOF'
+# Onix OS - Inicio direto seguro em sessoes interativas WSL
+# Ignorado em scripts nao-interativos, VS Code Remote, root ou quando ONIX_NO_AUTOSTART=1
+if [ -n "${PS1:-}" ] && [ -t 0 ] && [ -t 1 ] \
+   && [ "${EUID:-$(id -u)}" -ne 0 ] \
+   && [ -z "${ONIX_NO_AUTOSTART:-}" ] \
+   && [ -z "${ONIX_IN_SESSION:-}" ] \
+   && [ -z "${VSCODE_IPC_HOOK_CLI:-}" ] \
+   && [ -x /usr/local/bin/onix ]; then
+    _onix_auto="off"
+    if [ -r /etc/onix/onix.conf ]; then
+        _onix_auto="$(awk -F= '/^ONIX_AUTOSTART=/{print $2}' /etc/onix/onix.conf 2>/dev/null | tail -n 1)"
+    fi
+    if [ "${_onix_auto}" = "desktop" ]; then
+        export ONIX_IN_SESSION=1
+        if [ -d /mnt/wslg ] || [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+            printf '\033[1;36m<> ONIX OS (WSL2)\033[0m iniciando Concept Desktop via WSLg... (dica: ONIX_NO_AUTOSTART=1 para bash puro)\n'
+            /usr/local/bin/onix-desktop || /usr/local/bin/onix
+        else
+            /usr/local/bin/onix
+        fi
+    elif [ "${_onix_auto}" = "console" ]; then
+        export ONIX_IN_SESSION=1
+        /usr/local/bin/onix
+    else
+        printf '\033[1;36m<> ONIX OS (WSL2)\033[0m  |  Comandos: \033[1monix\033[0m | \033[1monix-desktop\033[0m | \033[1monix-office\033[0m | \033[1monix-web\033[0m\n'
+    fi
+    unset _onix_auto
+fi
+EOF
+chmod 644 /etc/profile.d/onix-autostart.sh
+rm -f /etc/profile.d/onix-motd.sh
+
+# Garante execucao tambem em shells interativos nao-login (~/.bashrc do usuario WSL)
+USER_HOME="$(getent passwd "${ONIX_USER}" | cut -d: -f6 || true)"
+if [ -n "${USER_HOME}" ] && [ -d "${USER_HOME}" ]; then
+    BASHRC="${USER_HOME}/.bashrc"
+    touch "${BASHRC}"
+    if ! grep -q "onix-autostart.sh" "${BASHRC}" 2>/dev/null; then
+        cat >> "${BASHRC}" <<'EOF'
+
+# Onix OS - Inicio direto automatico ao abrir o WSL
+if [ -r /etc/profile.d/onix-autostart.sh ]; then
+    . /etc/profile.d/onix-autostart.sh
+fi
+EOF
+        chown "${ONIX_USER}:${ONIX_USER}" "${BASHRC}"
+    fi
+fi
+
+if [ "${ENABLE_SYSTEMD}" -eq 1 ]; then
+    if [ -f /etc/wsl.conf ]; then
+        cp -a /etc/wsl.conf "/etc/wsl.conf.onix.bak.$(date +%s)"
+    fi
+    if ! grep -qE '^\s*systemd\s*=\s*true' /etc/wsl.conf 2>/dev/null; then
+        printf '\n[boot]\nsystemd=true\n' >> /etc/wsl.conf
+        echo "      [INFO] systemd=true gravado em /etc/wsl.conf (reinicie WSL via 'wsl --shutdown' no Windows)."
+    fi
+fi
+
+if [ "$(cat /proc/1/comm 2>/dev/null || true)" = "systemd" ] && [ -d /etc/systemd/system ]; then
+    cat > /etc/systemd/system/onix-os.service <<EOF
+[Unit]
+Description=Onix OS Zero-Trust Verification Service (WSL2)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=${ONIX_USER}
+WorkingDirectory=${DATA_DIR}
+ExecStart=/usr/local/bin/onix --exec "sistema snapshot ; auditoria verificar"
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${DATA_DIR}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable onix-os.service >/dev/null 2>&1 || true
+fi
+
+echo "[7/8] Executando selftest completo do Onix OS no WSL..."
+python3 "${TARGET_DIR}/main.py" --selftest
+
+if [ "${WITH_WEB}" -eq 1 ] && command -v node >/dev/null 2>&1; then
+    node "${TARGET_DIR}/web-dashboard/server.mjs" --selftest || \
+        echo "[AVISO] Selftest do Web HUD retornou aviso (verifique versao do Node.js >= 18)."
+fi
+
+echo "[8/8] Gerando snapshot declarativo de instalacao (NixOS SHA-256) e historico de upgrade..."
+su - "${ONIX_USER}" -c "onix --exec 'sistema snapshot' > '${DATA_DIR}/state/install_snapshot.json'"
+printf '{"ts_utc":"%s","action":"clean_upgrade","from_version":"%s","to_version":"%s","domain":"%s","autostart":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PREV_VERSION}" "${VERSION}" "${DOMAIN}" "${AUTOSTART}" \
+    >> "${DATA_DIR}/state/install_history.jsonl"
+chown -R "${ONIX_USER}:${ONIX_USER}" "${DATA_DIR}"
+su - "${ONIX_USER}" -c 'onix --exec "nativos ; linux info ; relatorio"'
+
+echo "============================================================"
+echo " [OK] Onix OS v${VERSION} instalado com sucesso no WSL!"
+echo "   Upgrade        : ${PREV_VERSION} -> ${VERSION} (versao antiga removida)"
+echo "   Inicio direto  : ${AUTOSTART} (altere com: onix-autostart desktop|console|off)"
+echo "   Console CLI    : onix"
+echo "   Concept GUI    : onix-desktop   (WSLg no Windows 11)"
+echo "   Onix Office    : onix-office    (Writer/Calc/Slides)"
+echo "   Web Spatial HUD: onix-web       (http://127.0.0.1:8787)"
+echo "   Desinstalar    : onix-uninstall [--purge]"
+echo "============================================================"

@@ -33,11 +33,35 @@ COMPLETION_WORDS = [
     "/history",
     "/exit",
     "sistema",
+    "sistema snapshot",
+    "snapshot",
+    "office status",
+    "office calc",
+    "office doc",
+    "office xlsx",
+    "office slides",
     "listar",
     "ler",
+    "metadados",
+    "buscar",
     "escrever",
+    "copiar",
+    "mover",
+    "recortar",
     "criar pasta",
     "abrir",
+    "processos",
+    "processo",
+    "cgroups",
+    "portas-pid",
+    "hardware inventario",
+    "hardware usb",
+    "hardware energia",
+    "hardware discos",
+    "rede interfaces",
+    "rede rotas",
+    "rede dns",
+    "rede firewall",
     "hardening",
     "relatorio",
     "relatorio json",
@@ -187,6 +211,7 @@ class Console:
             print(self.help_system.tour())
         elif cmd == "/status":
             print("nucleo  : %s (%s)" % (self.core.name, self.origin))
+            print("dominio : %s" % getattr(self.router.policy, "domain", getattr(self.config, "security_domain", "work")))
             print("agentes : %d" % len(self.router.agents))
             print("modo    : %s" % self.prompt_engine.mode)
             print("dry-run : %s" % ("sim" if self.router.dry_run else "nao"))

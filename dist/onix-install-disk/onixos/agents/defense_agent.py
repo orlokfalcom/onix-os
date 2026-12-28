@@ -26,7 +26,7 @@ import urllib.parse
 from onixos.agents.base_agent import BaseAgent
 from onixos.core.intent import Action
 from onixos.security.native_bridge import get_native_bridge
-from onixos.security.permissions import PermissionPolicy
+from onixos.security.permissions import PermissionPolicy, check_file_jail
 
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules"}
 
@@ -159,6 +159,9 @@ class DefenseAgent(BaseAgent):
 
     def do_fim_baseline(self, path=".", baseline=None) -> str:
         target = _resolve(path)
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
         if not os.path.isdir(target):
             return "[ERRO] pasta nao encontrada: %s" % target
         bpath = self._baseline_path(baseline)
@@ -194,10 +197,18 @@ class DefenseAgent(BaseAgent):
         bpath = self._baseline_path(baseline)
         if not os.path.isfile(bpath):
             return "[ERRO] baseline FIM nao encontrado: %s (crie com 'fim baseline')" % bpath
-        with open(bpath, "r", encoding="utf-8") as fh:
-            snapshot = json.load(fh)
+        try:
+            with open(bpath, "r", encoding="utf-8") as fh:
+                snapshot = json.load(fh)
+            if not isinstance(snapshot, dict):
+                raise ValueError("formato invalido")
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            return "[ALERTA] baseline FIM corrompido ou ilegivel (%s): %s" % (type(exc).__name__, bpath)
 
         target = _resolve(path) if path else snapshot.get("root", _resolve("."))
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
         if not os.path.isdir(target):
             return "[ERRO] pasta nao encontrada: %s" % target
 
@@ -238,6 +249,9 @@ class DefenseAgent(BaseAgent):
 
     def do_secret_scan(self, path=".") -> str:
         target = _resolve(path)
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
         if not os.path.isdir(target):
             return "[ERRO] pasta nao encontrada: %s" % target
         _, max_bytes = self._limits()
@@ -286,6 +300,9 @@ class DefenseAgent(BaseAgent):
 
     def do_entropy_scan(self, path=".", threshold=7.2) -> str:
         target = _resolve(path)
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
         if not os.path.isdir(target):
             return "[ERRO] pasta nao encontrada: %s" % target
         limit_ent = float(threshold)
@@ -504,6 +521,9 @@ class DefenseAgent(BaseAgent):
     def do_hexdump(self, path, offset=0, length=256) -> str:
         """Visualizador hexadecimal somente leitura (limitado a 1024 bytes)."""
         target = _resolve(path)
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
         if not os.path.isfile(target):
             return "[ERRO] arquivo nao encontrado: %s" % target
         off = max(0, int(offset))
@@ -525,12 +545,21 @@ class DefenseAgent(BaseAgent):
     def do_bin_header(self, path) -> str:
         """Inspecao forense somente leitura de cabecalho/magic bytes (ELF, PE, etc.)."""
         target = _resolve(path)
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
         if not os.path.isfile(target):
             return "[ERRO] arquivo nao encontrado: %s" % target
         size = os.path.getsize(target)
         digest = _sha256_file(target)
         with open(target, "rb") as fh:
-            head = fh.read(512)
+            head = fh.read(4096)
+            pe_extra = b""
+            if head.startswith(b"MZ") and len(head) >= 64:
+                pe_off = struct.unpack("<I", head[60:64])[0]
+                if pe_off + 24 > len(head) and pe_off < 65536 and pe_off + 24 <= size:
+                    fh.seek(pe_off)
+                    pe_extra = fh.read(24)
 
         fmt = "Desconhecido / binario generico"
         details = []
@@ -547,8 +576,9 @@ class DefenseAgent(BaseAgent):
         elif head.startswith(b"MZ") and len(head) >= 64:
             fmt = "Windows PE/MZ"
             pe_off = struct.unpack("<I", head[60:64])[0]
-            if pe_off + 24 <= len(head) and head[pe_off:pe_off + 4] == b"PE\x00\x00":
-                machine, sections = struct.unpack("<HH", head[pe_off + 4:pe_off + 8])
+            pe_hdr = head[pe_off:pe_off + 24] if pe_off + 24 <= len(head) else pe_extra
+            if len(pe_hdr) >= 8 and pe_hdr[:4] == b"PE\x00\x00":
+                machine, sections = struct.unpack("<HH", pe_hdr[4:8])
                 m_map = {0x014C: "x86 (i386)", 0x8664: "x86_64 (AMD64)", 0xAA64: "ARM64"}
                 details.append("Arquit. PE : %s | Secoes: %d" % (m_map.get(machine, hex(machine)), sections))
         elif head.startswith(b"PK\x03\x04"):
@@ -576,7 +606,8 @@ class DefenseAgent(BaseAgent):
         sig = get_native_bridge().windows_verify_signature(target)
         if sig and sig.get("ok"):
             if sig.get("authenticode_signed"):
-                lines.append("  Authenticode: ASSINADO (%s)" % sig.get("subject", "?"))
+                trust = "cadeia confiavel" if sig.get("chain_trusted") else "cadeia nao verificada"
+                lines.append("  Authenticode: ASSINADO (%s) [%s]" % (sig.get("subject", "?"), trust))
             else:
                 lines.append("  Authenticode: sem assinatura digital embutida (verificado via C#/.NET)")
         return "\n".join(lines)
@@ -587,7 +618,8 @@ class DefenseAgent(BaseAgent):
         lines = [
             "=== Motores Nativos Poliglotas (NativeBridge FFI) ===",
             "  Rust (onix_guard)     : %s" % st["rust_guard"],
-            "  C11  (onix_sandbox)   : %s (flags=0x%x)" % (st["c_sandbox"], st["c_sandbox_flags"]),
+            "  C11  (onix_sandbox)   : %s (flags=0x%x [%s])"
+            % (st["c_sandbox"], st["c_sandbox_flags"], st.get("c_sandbox_flags_text", "NONE")),
             "  C#   (onix-win-guard) : %s" % st["csharp_win_guard"],
         ]
         win_posture = get_native_bridge().windows_posture()

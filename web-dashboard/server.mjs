@@ -14,7 +14,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -24,7 +24,38 @@ const MAIN_PY = path.join(PROJECT_ROOT, 'main.py');
 
 const HOST = '127.0.0.1';
 const PORT = Number.parseInt(process.env.ONIX_WEB_PORT || '8787', 10);
-const PYTHON_BIN = process.env.ONIX_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+
+function resolvePythonCommand() {
+  if (process.env.ONIX_PYTHON && process.env.ONIX_PYTHON.trim()) {
+    return { bin: process.env.ONIX_PYTHON.trim(), prefixArgs: [] };
+  }
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          { bin: 'py', prefixArgs: ['-3'] },
+          { bin: 'python3', prefixArgs: [] },
+          { bin: 'python', prefixArgs: [] },
+        ]
+      : [
+          { bin: 'python3', prefixArgs: [] },
+          { bin: 'python', prefixArgs: [] },
+        ];
+  for (const cand of candidates) {
+    try {
+      execFileSync(
+        cand.bin,
+        [...cand.prefixArgs, '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'],
+        { timeout: 3000, windowsHide: true, stdio: 'ignore' }
+      );
+      return cand;
+    } catch {
+      // tenta proximo candidato
+    }
+  }
+  return { bin: process.platform === 'win32' ? 'python' : 'python3', prefixArgs: [] };
+}
+
+const PYTHON_CMD = resolvePythonCommand();
 const SESSION_TOKEN = crypto.randomBytes(24).toString('hex');
 
 const SECURITY_HEADERS = {
@@ -43,14 +74,19 @@ function timingSafeCompare(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function runOnix(command, { mode = 'defesa', dryRun = false } = {}) {
+function runOnix(command, { mode = 'defesa', dryRun = false, domain = '' } = {}) {
   return new Promise((resolve, reject) => {
     const safeMode = ['padrao', 'defesa', 'linux', 'conciso'].includes(mode) ? mode : 'defesa';
-    const args = [MAIN_PY, '--mode', safeMode, '--exec', String(command || ''), '--json'];
+    const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
+    const args = [...PYTHON_CMD.prefixArgs, MAIN_PY, '--mode', safeMode];
+    if (['work', 'vault', 'untrusted', 'soc'].includes(rawDom)) {
+      args.push('--domain', rawDom);
+    }
+    args.push('--exec', String(command || ''), '--json');
     if (dryRun) args.push('--dry-run');
 
     execFile(
-      PYTHON_BIN,
+      PYTHON_CMD.bin,
       args,
       {
         cwd: PROJECT_ROOT,
@@ -112,9 +148,33 @@ function readJsonBody(req, maxBytes = 16384) {
   });
 }
 
+function isAllowedHostHeader(hostHeader) {
+  if (!hostHeader) return true;
+  const h = String(hostHeader).trim().toLowerCase();
+  return (
+    h === '127.0.0.1' ||
+    h.startsWith('127.0.0.1:') ||
+    h === 'localhost' ||
+    h.startsWith('localhost:') ||
+    h === '[::1]' ||
+    h.startsWith('[::1]:')
+  );
+}
+
 function createServer() {
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    if (!isAllowedHostHeader(req.headers.host)) {
+      sendJson(res, 403, { ok: false, error: 'Host nao permitido (protecao anti-DNS-rebinding).' });
+      return;
+    }
+
+    let url;
+    try {
+      url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'URL malformada.' });
+      return;
+    }
     const pathname = url.pathname;
 
     if (req.method === 'GET' && pathname === '/') {
@@ -182,14 +242,23 @@ function createServer() {
       if (req.method === 'POST' && pathname === '/api/exec') {
         try {
           const body = await readJsonBody(req);
+          if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            sendJson(res, 400, { ok: false, error: 'Corpo JSON deve ser um objeto.' });
+            return;
+          }
           const cmd = String(body.command || '').trim();
-          if (!cmd) {
-            sendJson(res, 400, { ok: false, error: 'Comando vazio.' });
+          if (!cmd || cmd === '-') {
+            sendJson(res, 400, { ok: false, error: 'Comando vazio ou invalido.' });
+            return;
+          }
+          if (cmd.length > 2000) {
+            sendJson(res, 400, { ok: false, error: 'Comando excede o limite de 2000 caracteres.' });
             return;
           }
           const result = await runOnix(cmd, {
             mode: body.mode || 'defesa',
             dryRun: Boolean(body.dryRun),
+            domain: body.domain || '',
           });
           sendJson(res, 200, result);
         } catch (err) {
@@ -238,6 +307,22 @@ async function runSelftest() {
       body: JSON.stringify({ command: 'abrir notepad', dryRun: true }),
     });
     const execJson = await execRes.json();
+
+    // 5. Rejeita comando '-' (protecao contra bloqueio de stdin)
+    const dashRes = await fetch(`${base}/api/exec`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Onix-Token': SESSION_TOKEN,
+      },
+      body: JSON.stringify({ command: '-' }),
+    });
+    if (dashRes.status !== 400) throw new Error('esperado 400 para comando "-"');
+
+    // 6. Protecao anti-DNS-rebinding (Host externo bloqueado)
+    if (isAllowedHostHeader('evil.example.com:8787')) {
+      throw new Error('protecao de Host falhou');
+    }
     if (execRes.status !== 200 || !String(execJson.output).includes('[DRY-RUN]')) {
       throw new Error('exec dry-run falhou');
     }

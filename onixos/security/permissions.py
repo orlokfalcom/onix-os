@@ -1,11 +1,84 @@
-"""Politica central de permissoes.
+"""Politica central de permissoes e confinamento de diretorios (File Jail).
 
 Aplicada a TODA action, venha do stub ou da Onix.
 """
 
+import os
+
+
+def check_file_jail(config, target: str) -> str:
+    """Valida confinamento contra traversal (..) e escape por symlink.
+
+    Retorna string de erro '[NEGADO] ...' se bloqueado, ou '' se permitido.
+    """
+    roots = getattr(config, "file_jail_roots", None) if config is not None else None
+    if not roots:
+        return ""
+    resolved_roots = [os.path.realpath(os.path.expanduser(str(r))) for r in roots if str(r).strip()]
+    if not resolved_roots:
+        return ""
+    real_target = os.path.realpath(target)
+    for root in resolved_roots:
+        try:
+            if os.path.commonpath([root, real_target]) == root:
+                return ""
+        except ValueError:
+            continue
+    return "[NEGADO] acesso bloqueado fora do jail de diretorios: %s" % target
+
+
+SECURITY_DOMAINS = {
+    "work": {
+        "label": "WORK",
+        "color_key": "cyan",
+        "desc": "Dominio padrao de produtividade Zero-Trust",
+        "extra_denied": set(),
+        "readonly": False,
+    },
+    "vault": {
+        "label": "VAULT",
+        "color_key": "emerald",
+        "desc": "Cofre isolado (estilo Qubes Vault): bloqueia apps externos",
+        "extra_denied": {"open"},
+        "readonly": False,
+    },
+    "untrusted": {
+        "label": "UNTRUSTED",
+        "color_key": "crimson",
+        "desc": "Sandbox somente leitura (Qubes Untrusted / OpenBSD pledge)",
+        "extra_denied": {
+            "open",
+            "write",
+            "mkdir",
+            "copy",
+            "move",
+            "fim_baseline",
+            "canary_deploy",
+            "new_doc",
+            "export_docx",
+            "export_xlsx",
+            "new_deck",
+            "export_deck_html",
+        },
+        "readonly": True,
+    },
+    "soc": {
+        "label": "SOC",
+        "color_key": "violet",
+        "desc": "Operacoes defensivas e forense (bloqueia apps externos)",
+        "extra_denied": {"open"},
+        "readonly": False,
+    },
+}
+
 
 class PermissionPolicy:
-    def __init__(self, denied_verbs=None, confirm_verbs=None):
+    def __init__(self, denied_verbs=None, confirm_verbs=None, domain="work"):
+        dom = str(domain or "work").strip().lower()
+        if dom not in SECURITY_DOMAINS:
+            dom = "work"
+        self.domain = dom
+        self.domain_denied_verbs = set(SECURITY_DOMAINS[dom]["extra_denied"])
         # NUNCA executados, mesmo com confirmacao humana.
         self.denied_verbs = set(
             denied_verbs
@@ -16,7 +89,19 @@ class PermissionPolicy:
         self.confirm_verbs = set(
             confirm_verbs
             if confirm_verbs is not None
-            else {"write", "mkdir", "fim_baseline", "canary_deploy"}
+            else {
+                "write",
+                "mkdir",
+                "copy",
+                "move",
+                "fim_baseline",
+                "canary_deploy",
+                "new_doc",
+                "export_docx",
+                "export_xlsx",
+                "new_deck",
+                "export_deck_html",
+            }
         )
 
     def check(self, agent, action):
@@ -26,6 +111,12 @@ class PermissionPolicy:
             return False, "verbo vazio nao permitido"
         if verb in self.denied_verbs:
             return False, "verbo '%s' proibido pela politica" % verb
+        if verb in self.domain_denied_verbs:
+            return False, "verbo '%s' bloqueado no dominio de seguranca '%s' (%s)" % (
+                verb,
+                self.domain,
+                SECURITY_DOMAINS[self.domain]["desc"],
+            )
         if verb not in getattr(agent, "capabilities", set()):
             return False, "verbo '%s' nao declarado pelo agente '%s' (negar por padrao)" % (
                 verb,

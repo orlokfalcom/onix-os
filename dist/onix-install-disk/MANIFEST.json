@@ -1,9 +1,14 @@
 {
+  "answer_file_embedded": false,
   "blue_team": true,
-  "created_at_utc": "2026-12-12T23:40:37Z",
-  "creator_version": "1.0.0",
-  "files_copied": 68,
+  "created_at_utc": "2026-12-28T18:04:55Z",
+  "creator_version": "1.1.0",
+  "encrypt_luks2": true,
+  "files_copied": 74,
+  "firmware": false,
   "host_os": "Windows 10",
   "include_onix_core": false,
-  "profile": "dual-boot"
+  "profile": "dedicated",
+  "secure_boot": false,
+  "zram": true
 }

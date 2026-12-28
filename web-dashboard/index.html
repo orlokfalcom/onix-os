@@ -4,71 +4,142 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="onix-token" content="__ONIX_SESSION_TOKEN__" />
-  <title>Onix OS — Executive Security HUD</title>
+  <title>Onix OS // Concept Spatial Shell</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="dot-matrix"></div>
+  </div>
+
   <header class="topbar">
-    <div class="brand">
-      <span class="logo-dot"></span>
-      <div>
-        <h1>ONIX OS</h1>
-        <span class="subtitle">AI-Native Zero-Trust Operating System</span>
+    <div class="island island-left">
+      <div class="brand">
+        <span class="logo-prism"></span>
+        <div>
+          <h1>ONIX OS</h1>
+          <span class="subtitle">CONCEPT OS // ZERO-TRUST</span>
+        </div>
       </div>
+      <span id="badge-version" class="pill pill-dim">v1.0.0</span>
     </div>
-    <div class="badges">
-      <span id="badge-version" class="badge">v1.0.0</span>
-      <span id="badge-audit" class="badge badge-ok">SHA-256: VERIFICANDO</span>
-      <span id="badge-native" class="badge badge-accent">POLIGLOTA: CARREGANDO</span>
-      <button id="btn-refresh" class="btn-secondary">Atualizar Telemetria</button>
+
+    <div class="island island-center" id="dynamic-island">
+      <span class="pulse-dot" id="core-pulse"></span>
+      <span id="island-clock" class="island-clock">--:--:--</span>
+      <span class="island-sep"></span>
+      <select id="sel-domain" class="domain-select" title="Dominio de Seguranca (Qubes / OpenBSD)">
+        <option value="work">DOM: WORK</option>
+        <option value="vault">DOM: VAULT</option>
+        <option value="untrusted">DOM: UNTRUSTED</option>
+        <option value="soc">DOM: SOC</option>
+      </select>
+      <button id="btn-palette" class="btn-island" type="button" title="Abrir Command Palette (Ctrl+K)">
+        AI Command <kbd>Ctrl+K</kbd>
+      </button>
+    </div>
+
+    <div class="island island-right">
+      <span id="badge-audit" class="pill pill-ok">SHA-256: ...</span>
+      <span id="badge-native" class="pill pill-violet">POLIGLOTA: ...</span>
+      <button id="btn-refresh" class="btn-ghost" type="button">Sync</button>
     </div>
   </header>
 
-  <main class="grid">
+  <main class="stage">
     <section class="kpis">
-      <article class="card">
-        <div class="kpi-label">Postura Defensiva</div>
-        <div id="kpi-score" class="kpi-value">--%</div>
-        <div id="kpi-score-sub" class="kpi-sub">Avaliando controles...</div>
+      <article class="glass-card kpi-card" data-accent="cyan">
+        <div class="kpi-ring-wrap">
+          <svg class="kpi-ring" viewBox="0 0 64 64">
+            <circle class="ring-track" cx="32" cy="32" r="26"></circle>
+            <circle id="ring-score" class="ring-fill ring-cyan" cx="32" cy="32" r="26"></circle>
+          </svg>
+          <span id="kpi-score" class="ring-num">--%</span>
+        </div>
+        <div class="kpi-meta">
+          <div class="kpi-label">Postura Defensiva</div>
+          <div id="kpi-score-sub" class="kpi-sub">Avaliando controles KSPP/Zero-Trust...</div>
+        </div>
       </article>
-      <article class="card">
-        <div class="kpi-label">Cadeia SHA-256</div>
-        <div id="kpi-audit" class="kpi-value">--</div>
-        <div id="kpi-audit-sub" class="kpi-sub">Trilha anti-adulteração</div>
+
+      <article class="glass-card kpi-card" data-accent="emerald">
+        <div class="kpi-ring-wrap">
+          <svg class="kpi-ring" viewBox="0 0 64 64">
+            <circle class="ring-track" cx="32" cy="32" r="26"></circle>
+            <circle id="ring-audit" class="ring-fill ring-emerald" cx="32" cy="32" r="26"></circle>
+          </svg>
+          <span id="kpi-audit" class="ring-num">--</span>
+        </div>
+        <div class="kpi-meta">
+          <div class="kpi-label">Cadeia SHA-256</div>
+          <div id="kpi-audit-sub" class="kpi-sub">Trilha anti-adulteração</div>
+        </div>
       </article>
-      <article class="card">
-        <div class="kpi-label">Arquitetura Zero-Trust</div>
-        <div id="kpi-agents" class="kpi-value">--</div>
-        <div id="kpi-agents-sub" class="kpi-sub">Agentes & verbos fechados</div>
+
+      <article class="glass-card kpi-card" data-accent="violet">
+        <div class="kpi-ring-wrap">
+          <svg class="kpi-ring" viewBox="0 0 64 64">
+            <circle class="ring-track" cx="32" cy="32" r="26"></circle>
+            <circle id="ring-agents" class="ring-fill ring-violet" cx="32" cy="32" r="26"></circle>
+          </svg>
+          <span id="kpi-agents" class="ring-num">--</span>
+        </div>
+        <div class="kpi-meta">
+          <div class="kpi-label">Agentes Fechados</div>
+          <div id="kpi-agents-sub" class="kpi-sub">Arquitetura Zero-Trust</div>
+        </div>
       </article>
-      <article class="card">
-        <div class="kpi-label">Guarda Nativo</div>
-        <div id="kpi-native" class="kpi-value">--</div>
-        <div id="kpi-native-sub" class="kpi-sub">Rust / C11 / C# / Python</div>
+
+      <article class="glass-card kpi-card" data-accent="amber">
+        <div class="kpi-ring-wrap">
+          <svg class="kpi-ring" viewBox="0 0 64 64">
+            <circle class="ring-track" cx="32" cy="32" r="26"></circle>
+            <circle id="ring-native" class="ring-fill ring-amber" cx="32" cy="32" r="26"></circle>
+          </svg>
+          <span id="kpi-native" class="ring-num">--</span>
+        </div>
+        <div class="kpi-meta">
+          <div class="kpi-label">Guarda Nativo</div>
+          <div id="kpi-native-sub" class="kpi-sub">Rust / C11 / C# / Python</div>
+        </div>
       </article>
     </section>
 
     <section class="workspace">
-      <aside class="card dock">
-        <h2>Ações Rápidas</h2>
-        <div class="dock-list">
-          <button class="dock-btn" data-cmd="relatorio">Relatório Executivo</button>
-          <button class="dock-btn" data-cmd="nativos">Motores Poliglotas (FFI)</button>
-          <button class="dock-btn" data-cmd="hardening">Postura & Hardening</button>
-          <button class="dock-btn" data-cmd="auditoria">Verificar Cadeia SHA-256</button>
-          <button class="dock-btn" data-cmd="escudo matriz">Escudo: Matriz de Ameaças</button>
-          <button class="dock-btn" data-cmd="escudo persistencia">Escudo: Persistência & Hijack</button>
-          <button class="dock-btn" data-cmd="escudo exfiltracao">Escudo: Anti-Exfiltração</button>
-          <button class="dock-btn" data-cmd="linux servicos">Auditoria de Portas TCP</button>
-          <button class="dock-btn" data-cmd="linux forense">Snapshot Forense JSON</button>
-          <button class="dock-btn" data-cmd="@auditoria-completa">Plano: Auditoria Completa</button>
-          <button class="dock-btn" data-cmd="@contra-espionagem">Plano: Contra-Espionagem</button>
+      <aside class="glass-card rail">
+        <div class="section-head">
+          <h2>Módulos &amp; Planos</h2>
+          <span class="tag-micro">10 AGENTES</span>
+        </div>
+        <div class="rail-list">
+          <button class="rail-btn" data-cmd="relatorio">Relatório Executivo</button>
+          <button class="rail-btn" data-cmd="sistema snapshot">Snapshot Declarativo (NixOS)</button>
+          <button class="rail-btn" data-cmd="office calc docs/benchmark_sistemas_operacionais.onixsheet">Planilha: Benchmark SOs</button>
+          <button class="rail-btn" data-cmd="nativos">Motores Poliglotas (FFI)</button>
+          <button class="rail-btn" data-cmd="hardening">Postura &amp; Hardening</button>
+          <button class="rail-btn" data-cmd="auditoria">Verificar Cadeia SHA-256</button>
+          <button class="rail-btn" data-cmd="escudo matriz">Escudo: Matriz de Ameaças</button>
+          <button class="rail-btn" data-cmd="escudo persistencia">Escudo: Persistência &amp; Hijack</button>
+          <button class="rail-btn" data-cmd="processos">Processos &amp; Memória</button>
+          <button class="rail-btn" data-cmd="hardware inventario">Hardware &amp; Discos</button>
+          <button class="rail-btn" data-cmd="rede firewall">Rede &amp; Firewall</button>
+          <button class="rail-btn" data-cmd="@auditoria-so">Plano: Auditoria de SO</button>
+          <button class="rail-btn" data-cmd="@auditoria-completa">Plano: Auditoria Completa</button>
+          <button class="rail-btn" data-cmd="@contra-espionagem">Plano: Contra-Espionagem</button>
         </div>
       </aside>
 
-      <section class="card console-panel">
+      <section class="glass-card console-panel">
         <div class="console-header">
-          <h2>Console Zero-Trust (Loopback API)</h2>
+          <div class="win-dots">
+            <span class="dot dot-r"></span>
+            <span class="dot dot-y"></span>
+            <span class="dot dot-g"></span>
+            <h2>Neural Terminal // Loopback Zero-Trust</h2>
+          </div>
           <div class="controls">
             <label class="toggle">
               <input type="checkbox" id="chk-dryrun" />
@@ -80,7 +151,8 @@
               <option value="linux">Modo: Linux</option>
               <option value="conciso">Modo: Conciso</option>
             </select>
-            <button id="btn-clear" class="btn-secondary">Limpar</button>
+            <button id="btn-copy-out" class="btn-ghost" type="button">Copiar Saída</button>
+            <button id="btn-clear" class="btn-ghost" type="button">Limpar</button>
           </div>
         </div>
         <pre id="console-output" class="console-output"></pre>
@@ -90,13 +162,37 @@
             id="cmd-input"
             type="text"
             autocomplete="off"
-            placeholder="Digite um comando (ex.: sistema, relatorio, simular files delete, @auditoria-completa)"
+            placeholder="Digite um comando ou pressione Ctrl+K (ex.: sistema snapshot, office calc '=PROCX(...)', @auditoria-so)"
           />
+          <button type="button" id="btn-paste-cmd" class="btn-ghost">Colar</button>
           <button type="submit" class="btn-primary">Executar</button>
         </form>
       </section>
     </section>
   </main>
+
+  <nav class="floating-dock" aria-label="Concept OS Dock">
+    <button class="dock-pill-btn" data-cmd="sistema" title="Sistema">SYS</button>
+    <button class="dock-pill-btn" data-cmd="sistema snapshot" title="Snapshot Declarativo NixOS">SNAP</button>
+    <button class="dock-pill-btn" data-cmd="office calc docs/benchmark_sistemas_operacionais.onixsheet" title="Onix Calc Benchmark SOs">CALC</button>
+    <button class="dock-pill-btn" data-cmd="relatorio" title="Relatorio Executivo">SEC</button>
+    <button class="dock-pill-btn" data-cmd="processos" title="Monitor de Processos">PROC</button>
+    <button class="dock-pill-btn" data-cmd="hardware inventario" title="Inventario Hardware">HW</button>
+    <button class="dock-pill-btn" data-cmd="rede firewall" title="Rede & Firewall">NET</button>
+    <span class="dock-sep"></span>
+    <button class="dock-pill-btn dock-accent" id="btn-dock-ai" type="button" title="Spotlight AI (Ctrl+K)">AI</button>
+  </nav>
+
+  <div id="palette-backdrop" class="palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="Onix AI Command Palette">
+    <div class="palette-modal glass-card">
+      <div class="palette-head">
+        <span class="logo-prism small"></span>
+        <input id="palette-input" type="text" autocomplete="off" placeholder="Pesquisar acoes, planos @, office ou digitar comando..." />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="palette-list" class="palette-list"></div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

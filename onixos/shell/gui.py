@@ -1,45 +1,97 @@
-"""OnixDesktop - ambiente visual moderno (HUD dark) em Python stdlib (tkinter).
+"""OnixDesktop - layout moderno hibrido (Top Bar + Dock Flutuante Centralizado) com Copiar/Recortar/Colar.
 
-Mantem 100% da arquitetura do Onix OS:
-    Entrada -> PromptEngine -> AICore -> Router -> PermissionPolicy + Supervisor -> Agentes
-Toda acao sensivel exibe confirmacao humana em dialogo modal antes de executar.
+Arquitetura moderna estilo Windows 11 / macOS / GNOME (100% Python stdlib tkinter):
+    - Barra Superior (34px): Menu ONIX, Workspaces 1..4, janela ativa, relogio central,
+      indicador de Area de Transferencia (clipboard), SHA-256, layouts e notificacoes
+    - Dock Flutuante Centralizado na base: busca Spotlight, icones vetoriais dos 7 apps
+      e pilulas de janelas abertas/minimizadas com indicador luminoso inferior
+    - Copiar / Recortar / Colar completos:
+        * Texto: menu de contexto (botao direito) + Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+A
+          em TODOS os campos Entry/Text + botoes dedicados no Editor, Terminal, Monitor e Seguranca
+        * Arquivos/Pastas: Copiar (Ctrl+C), Recortar (Ctrl+X) e Colar (Ctrl+V) no Explorador
+          via files.copy / files.move com confirmacao humana modal (s/N), auditoria SHA-256 e --jail
 """
 
+import math
+import os
+import re
+import shutil
 import threading
 import time
 
 from onixos.core.help_system import HelpSystem
-from onixos.core.prompt_engine import PROMPT_MODES, PromptEngine, is_sensitive_command
+from onixos.core.intent import Action, Intent
+from onixos.core.prompt_engine import PROMPT_MODES, PROMPT_TEMPLATES, PromptEngine, is_sensitive_command
+from onixos.security.native_bridge import get_native_bridge
+from onixos.security.permissions import SECURITY_DOMAINS
+from onixos.shell.window_manager import APP_ACCENT_KEYS, DESKTOP_THEMES, PALETTE, WindowManager
 
-PALETTE = {
-    "bg": "#090D16",
-    "surface": "#111827",
-    "card": "#182235",
-    "border": "#1F2937",
-    "cyan": "#22D3EE",
-    "violet": "#A78BFA",
-    "emerald": "#34D399",
-    "amber": "#FBBF24",
-    "crimson": "#F87171",
-    "text": "#F3F4F6",
-    "muted": "#9CA3AF",
-}
-
-DOCK_ACTIONS = [
-    ("Relatorio Executivo", "relatorio"),
-    ("Motores Poliglotas", "nativos"),
-    ("Telemetria Sistema", "sistema"),
-    ("Postura Hardening", "hardening"),
-    ("Auditoria SHA-256", "auditoria"),
-    ("Escudo: Matriz", "escudo matriz"),
-    ("Escudo: Persistencia", "escudo persistencia"),
-    ("Escudo: Exfiltracao", "escudo exfiltracao"),
-    ("Linux: Kernel", "linux kernel"),
-    ("Linux: Servicos TCP", "linux servicos"),
-    ("Plano: Auditoria Total", "@auditoria-completa"),
-    ("Plano: Contra-Espionagem", "@contra-espionagem"),
-    ("Tour & Ajuda", "/tour"),
+DESKTOP_ICONS = [
+    ("TERM", "Terminal\nOnix", "terminal"),
+    ("OFF", "Onix\nOffice", "office"),
+    ("ARQ", "Arquivos", "files"),
+    ("MON", "Monitor\nSistema", "monitor"),
+    ("SEC", "Centro\nSeguranca", "security"),
+    ("EDIT", "Bloco de\nNotas", "editor"),
+    ("CFG", "Configu-\nracoes", "settings"),
+    ("HELP", "Ajuda &\nGuias", "help"),
 ]
+
+
+def _hex_to_rgb(h: str) -> tuple:
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _lerp_color(c1: str, c2: str, t: float) -> str:
+    r1, g1, b1 = _hex_to_rgb(c1)
+    r2, g2, b2 = _hex_to_rgb(c2)
+    r = int(r1 + (r2 - r1) * t)
+    g = int(g1 + (g2 - g1) * t)
+    b = int(b1 + (b2 - b1) * t)
+    return "#%02x%02x%02x" % (r, g, b)
+
+
+def _draw_vector_icon(canvas, tag: str, accent: str, bg_tile: str, text_fg: str, size: int = 44) -> None:
+    """Desenha icone vetorial nitido escalavel no Canvas (padrao 44x44 ou 32x32 no Dock)."""
+    canvas.delete("all")
+    s = size / 44.0
+
+    def sc(*coords):
+        return [int(round(c * s)) for c in coords]
+
+    w2 = max(1, int(round(2 * s)))
+    canvas.create_rectangle(*sc(3, 3, 41, 41), fill=bg_tile, outline=accent, width=1)
+    if tag == "TERM":
+        canvas.create_line(*sc(12, 16, 19, 22, 12, 28), fill=accent, width=w2, capstyle="round", joinstyle="round")
+        canvas.create_line(*sc(22, 28, 32, 28), fill=text_fg, width=w2, capstyle="round")
+    elif tag == "ARQ":
+        canvas.create_polygon(*sc(10, 14, 19, 14, 22, 17, 34, 17, 34, 31, 10, 31), fill="", outline=accent, width=w2)
+        canvas.create_line(*sc(10, 20, 34, 20), fill=accent, width=1)
+    elif tag == "OFF":
+        canvas.create_rectangle(*sc(10, 10, 34, 34), outline=accent, width=w2)
+        canvas.create_line(*sc(10, 18, 34, 18), fill=accent, width=1)
+        canvas.create_line(*sc(19, 18, 19, 34), fill=accent, width=1)
+        canvas.create_line(*sc(22, 23, 30, 23), fill=text_fg, width=w2)
+        canvas.create_line(*sc(22, 28, 30, 28), fill=text_fg, width=w2)
+    elif tag == "MON":
+        canvas.create_rectangle(*sc(9, 12, 35, 31), outline=accent, width=1)
+        canvas.create_line(*sc(11, 23, 16, 23, 19, 16, 23, 28, 26, 20, 29, 23, 33, 23), fill=accent, width=w2)
+    elif tag == "SEC":
+        canvas.create_polygon(*sc(22, 9, 33, 13, 32, 24, 22, 34, 12, 24, 11, 13), fill="", outline=accent, width=w2)
+        canvas.create_line(*sc(17, 21, 21, 25, 28, 17), fill=text_fg, width=w2, capstyle="round", joinstyle="round")
+    elif tag == "EDIT":
+        canvas.create_rectangle(*sc(12, 10, 32, 34), outline=accent, width=w2)
+        canvas.create_line(*sc(16, 17, 28, 17), fill=text_fg, width=w2)
+        canvas.create_line(*sc(16, 22, 28, 22), fill=accent, width=w2)
+        canvas.create_line(*sc(16, 27, 24, 27), fill=text_fg, width=w2)
+    elif tag == "CFG":
+        for y_pos, knob_x in ((15, 26), (22, 17), (29, 28)):
+            canvas.create_line(*sc(11, y_pos, 33, y_pos), fill=text_fg, width=1)
+            canvas.create_oval(*sc(knob_x - 3, y_pos - 3, knob_x + 3, y_pos + 3), fill=accent, outline=accent)
+    else:
+        canvas.create_oval(*sc(11, 11, 33, 33), outline=accent, width=w2)
+        canvas.create_text(*sc(22, 22), text="?", fill=text_fg, font=("Segoe UI", max(9, int(13 * s)), "bold"))
 
 
 class OnixDesktop:
@@ -54,256 +106,849 @@ class OnixDesktop:
         self._hist_idx = -1
 
     def run(self) -> int:
-        import tkinter as tk
-        from tkinter import messagebox, ttk
+        try:
+            import tkinter as tk
+            from tkinter import messagebox, simpledialog, ttk
+        except Exception as exc:
+            print("[ERRO] Interface grafica indisponivel (tkinter ausente: %s)." % exc)
+            print("       Em sessao remota/headless, use o Console CLI ou o Web HUD: node web-dashboard/server.mjs")
+            return 1
 
-        root = tk.Tk()
-        root.title("%s v%s - Desktop HUD" % (self.config.system_name, self.config.version))
-        root.geometry("1180x720")
-        root.minsize(920, 580)
-        root.configure(bg=PALETTE["bg"])
+        try:
+            root = tk.Tk()
+        except Exception as exc:
+            print("[ERRO] Nao foi possivel inicializar a area grafica (DISPLAY/RDP/WSLg): %s" % exc)
+            print("       Dica: verifique a variavel DISPLAY (Linux/WSL) ou use o Web HUD: node web-dashboard/server.mjs")
+            return 1
+
+        root.title("%s v%s // Concept OS" % (self.config.system_name, self.config.version))
+        sw = max(800, root.winfo_screenwidth() or 1280)
+        sh = max(600, root.winfo_screenheight() or 720)
+        init_w = min(1340, max(860, sw - 48))
+        init_h = min(820, max(560, sh - 76))
+        pos_x = max(0, (sw - init_w) // 2)
+        pos_y = max(0, (sh - init_h) // 2 - 12)
+        root.geometry("%dx%d+%d+%d" % (init_w, init_h, pos_x, pos_y))
+        root.minsize(min(820, sw - 20), min(520, sh - 40))
+
+        cfg_theme = getattr(self.config, "default_theme", "aether")
+        init_theme = cfg_theme if (cfg_theme in DESKTOP_THEMES and cfg_theme != "cyber") else "aether"
+        PALETTE.clear()
+        PALETTE.update(DESKTOP_THEMES[init_theme])
+        root.configure(bg=PALETTE["desktop"])
+
+        ui_state = {
+            "show_grid": True,
+            "show_widget": True,
+            "notifications": [],
+            "toast_frame": None,
+            "notif_drawer": None,
+            "clip_drawer": None,
+            "cc_drawer": None,
+            "icon_canvases": [],
+            "dock_canvases": [],
+            "file_clipboard": {"mode": "", "path": ""},  # mode: "copy" | "cut"
+            "text_clip_history": [],  # Historico Win+V / Klipper (ultimos 15 recortes)
+        }
 
         style = ttk.Style()
         try:
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("Dark.TFrame", background=PALETTE["bg"])
-        style.configure("Surface.TFrame", background=PALETTE["surface"])
-        style.configure("Card.TFrame", background=PALETTE["card"])
-        style.configure("TCombobox", fieldbackground=PALETTE["card"], background=PALETTE["card"], foreground=PALETTE["text"])
 
-        # === TOP HUD BAR ===
-        topbar = tk.Frame(root, bg=PALETTE["surface"], height=54, highlightthickness=1, highlightbackground=PALETTE["border"])
+        def apply_ttk_theme():
+            p = wm.palette
+            style.configure("TNotebook", background=p["win_bg"], borderwidth=0)
+            style.configure(
+                "TNotebook.Tab",
+                background=p["card"],
+                foreground=p["muted"],
+                padding=[12, 6],
+                font=("Segoe UI", 9, "bold"),
+            )
+            style.map(
+                "TNotebook.Tab",
+                background=[("selected", p["title_active"])],
+                foreground=[("selected", p["cyan"])],
+            )
+            style.configure("TCombobox", fieldbackground=p["card"], background=p["card"], foreground=p["text"])
+            style.configure(
+                "Onix.Vertical.TScrollbar",
+                background=p["card"],
+                troughcolor=p["surface"],
+                bordercolor=p["surface"],
+                arrowcolor=p["cyan"],
+                relief="flat",
+            )
+            style.map("Onix.Vertical.TScrollbar", background=[("active", p["hover"])])
+            style.configure(
+                "Onix.Treeview",
+                background=p["card"],
+                fieldbackground=p["card"],
+                foreground=p["text"],
+                rowheight=24,
+                font=("Consolas", 9),
+                borderwidth=0,
+            )
+            style.configure(
+                "Onix.Treeview.Heading",
+                background=p["title_active"],
+                foreground=p["cyan"],
+                font=("Segoe UI", 8, "bold"),
+                relief="flat",
+            )
+            style.map("Onix.Treeview", background=[("selected", p["cyan"])], foreground=[("selected", "#070B14")])
+
+        # =====================================================================
+        # CLIPBOARD UNIVERSAL DE TEXTO (COPIAR / RECORTAR / COLAR / SELECIONAR)
+        # =====================================================================
+        def _push_clip_history(text_val: str) -> None:
+            clean = (text_val or "").strip()
+            if not clean or is_sensitive_command(clean):
+                return
+            snippet = clean[:400]
+            hist = ui_state["text_clip_history"]
+            if snippet in hist:
+                hist.remove(snippet)
+            hist.insert(0, snippet)
+            if len(hist) > 15:
+                del hist[15:]
+            try:
+                update_clip_badge()
+            except Exception:
+                pass
+
+        def text_copy(widget) -> bool:
+            try:
+                if isinstance(widget, tk.Text):
+                    if widget.tag_ranges("sel"):
+                        sel = widget.get("sel.first", "sel.last")
+                    else:
+                        sel = widget.get("1.0", "end-1c")
+                else:
+                    if widget.selection_present():
+                        sel = widget.selection_get()
+                    else:
+                        sel = widget.get()
+                if sel:
+                    root.clipboard_clear()
+                    root.clipboard_append(sel)
+                    root.update_idletasks()
+                    _push_clip_history(sel)
+                    return True
+            except Exception:
+                pass
+            return False
+
+        def text_cut(widget) -> bool:
+            try:
+                if str(widget.cget("state")) == "disabled":
+                    return False
+                if isinstance(widget, tk.Text):
+                    if not widget.tag_ranges("sel"):
+                        return False
+                    sel = widget.get("sel.first", "sel.last")
+                    root.clipboard_clear()
+                    root.clipboard_append(sel)
+                    widget.delete("sel.first", "sel.last")
+                    _push_clip_history(sel)
+                    return True
+                if widget.selection_present():
+                    sel = widget.selection_get()
+                    root.clipboard_clear()
+                    root.clipboard_append(sel)
+                    widget.delete("sel.first", "sel.last")
+                    _push_clip_history(sel)
+                    return True
+            except Exception:
+                pass
+            return False
+
+        def text_paste(widget) -> bool:
+            try:
+                if str(widget.cget("state")) == "disabled":
+                    return False
+                clip = root.clipboard_get()
+                if not clip:
+                    return False
+                if isinstance(widget, tk.Text):
+                    if widget.tag_ranges("sel"):
+                        widget.delete("sel.first", "sel.last")
+                    widget.insert(tk.INSERT, clip)
+                else:
+                    if widget.selection_present():
+                        widget.delete("sel.first", "sel.last")
+                    widget.insert(tk.INSERT, clip)
+                return True
+            except Exception:
+                return False
+
+        def text_select_all(widget):
+            try:
+                if isinstance(widget, tk.Text):
+                    widget.tag_add("sel", "1.0", "end-1c")
+                    widget.mark_set(tk.INSERT, "end-1c")
+                else:
+                    widget.selection_range(0, tk.END)
+                    widget.icursor(tk.END)
+            except Exception:
+                pass
+            return "break"
+
+        def attach_clipboard_menu(widget, readonly: bool = False) -> None:
+            """Adiciona menu de contexto (Copiar/Recortar/Colar/Selecionar Tudo) + Ctrl+A."""
+            widget.bind("<Control-a>", lambda _e, w=widget: text_select_all(w))
+            widget.bind("<Control-A>", lambda _e, w=widget: text_select_all(w))
+            if readonly:
+                widget.bind("<Control-c>", lambda _e, w=widget: (text_copy(w), "break")[1])
+                widget.bind("<Control-C>", lambda _e, w=widget: (text_copy(w), "break")[1])
+
+            def _popup(event, w=widget):
+                p = wm.palette
+                m = tk.Menu(
+                    root,
+                    tearoff=0,
+                    bg=p["surface"],
+                    fg=p["text"],
+                    activebackground=p["cyan"],
+                    activeforeground="#060A14",
+                )
+                is_ro = readonly or (str(w.cget("state")) == "disabled")
+                if not is_ro:
+                    m.add_command(label="Recortar   (Ctrl+X)", command=lambda: text_cut(w))
+                m.add_command(label="Copiar     (Ctrl+C)", command=lambda: text_copy(w))
+                if not is_ro:
+                    m.add_command(label="Colar      (Ctrl+V)", command=lambda: text_paste(w))
+                m.add_separator()
+                m.add_command(label="Selecionar Tudo (Ctrl+A)", command=lambda: text_select_all(w))
+                try:
+                    m.tk_popup(event.x_root, event.y_root)
+                finally:
+                    m.grab_release()
+
+            widget.bind("<Button-3>", _popup)
+
+        def make_scrolled_text(parent, font=("Consolas", 9), bg="#050912", readonly=True):
+            holder = tk.Frame(parent, bg=bg)
+            sb = ttk.Scrollbar(holder, orient=tk.VERTICAL, style="Onix.Vertical.TScrollbar")
+            sb.pack(side=tk.RIGHT, fill=tk.Y)
+            txt = tk.Text(
+                holder,
+                bg=bg,
+                fg=wm.palette["text"],
+                insertbackground=wm.palette["cyan"],
+                font=font,
+                wrap=tk.WORD,
+                relief=tk.FLAT,
+                padx=11,
+                pady=9,
+                yscrollcommand=sb.set,
+                selectbackground=wm.palette["cyan"],
+                selectforeground="#060A14",
+            )
+            txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            sb.configure(command=txt.yview)
+            setup_text_tags(txt)
+            if readonly:
+                txt.configure(state=tk.DISABLED)
+            attach_clipboard_menu(txt, readonly=readonly)
+            return holder, txt
+
+        # =====================================================================
+        # BARRA SUPERIOR CONCEPT OS (3 ILHAS FLUTUANTES + DYNAMIC ISLAND CENTRAL)
+        # =====================================================================
+        topbar = tk.Frame(root, bg=PALETTE["desktop"], height=42, bd=0)
         topbar.pack(fill=tk.X, side=tk.TOP)
         topbar.pack_propagate(False)
 
-        tk.Label(
-            topbar,
-            text="ONIX OS",
-            bg=PALETTE["surface"],
-            fg=PALETTE["cyan"],
-            font=("Segoe UI", 15, "bold"),
-        ).pack(side=tk.LEFT, padx=(16, 8))
+        topbar_line = tk.Frame(root, bg=PALETTE["desktop_grid"], height=1)
+        topbar_line.pack(fill=tk.X, side=tk.TOP)
 
-        tk.Label(
+        popups = {"start": None, "spotlight": None}
+
+        def close_popups():
+            for key in ("start", "spotlight"):
+                if popups[key] is not None:
+                    popups[key].destroy()
+                    popups[key] = None
+            for dkey in ("notif_drawer", "clip_drawer", "cc_drawer"):
+                if ui_state[dkey] is not None:
+                    ui_state[dkey].destroy()
+                    ui_state[dkey] = None
+
+        # Ilha Esquerda: ONIX + Workspaces 1..4 + Janela Ativa
+        left_island = tk.Frame(
             topbar,
-            text="v%s  |  NUCLEO: %s (%s)" % (self.config.version, self.core.name.upper(), self.origin),
-            bg=PALETTE["card"],
-            fg=PALETTE["violet"],
-            font=("Consolas", 9, "bold"),
+            bg=PALETTE["taskbar"],
+            highlightthickness=1,
+            highlightbackground=PALETTE["border_inactive"],
+        )
+        left_island.pack(side=tk.LEFT, padx=(10, 4), pady=5)
+
+        start_btn = tk.Button(
+            left_island,
+            text="<> ONIX",
+            bg=PALETTE["cyan"],
+            fg="#05070E",
+            activebackground=PALETTE["violet"],
+            activeforeground="#05070E",
+            font=("Segoe UI", 8, "bold"),
+            relief=tk.FLAT,
+            padx=11,
+            pady=2,
+            cursor="hand2",
+        )
+        start_btn.pack(side=tk.LEFT, padx=(4, 4), pady=3)
+
+        ws_bar = tk.Frame(left_island, bg=PALETTE["taskbar"])
+        ws_bar.pack(side=tk.LEFT, padx=2)
+
+        active_win_lbl = tk.Label(
+            left_island,
+            text="Concept Space",
+            bg=PALETTE["taskbar"],
+            fg=PALETTE["muted"],
+            font=("Segoe UI", 8, "bold"),
             padx=10,
-            pady=4,
-        ).pack(side=tk.LEFT, padx=6)
+        )
+        active_win_lbl.pack(side=tk.LEFT)
 
-        audit_badge = tk.Label(
+        # Ilha Central (Dynamic Island): Pulso Neural + Relogio + Atalho AI Spotlight
+        center_island = tk.Frame(
             topbar,
-            text="SHA-256: VERIFICANDO",
-            bg=PALETTE["card"],
+            bg=PALETTE["taskbar"],
+            highlightthickness=1,
+            highlightbackground=PALETTE["border_active"],
+            cursor="hand2",
+        )
+        center_island.place(relx=0.5, rely=0.5, anchor="center")
+
+        busy_badge = tk.Label(
+            center_island,
+            text="* CORE READY",
+            bg=PALETTE["taskbar"],
             fg=PALETTE["emerald"],
-            font=("Consolas", 9, "bold"),
-            padx=10,
-            pady=4,
+            font=("Consolas", 8, "bold"),
+            padx=9,
+            pady=3,
+            cursor="hand2",
         )
-        audit_badge.pack(side=tk.LEFT, padx=6)
+        busy_badge.pack(side=tk.LEFT)
 
-        status_badge = tk.Label(
-            topbar,
-            text="PRONTO",
-            bg=PALETTE["card"],
-            fg=PALETTE["cyan"],
-            font=("Consolas", 9, "bold"),
-            padx=10,
-            pady=4,
-        )
-        status_badge.pack(side=tk.LEFT, padx=6)
+        tk.Frame(center_island, bg=PALETTE["border_inactive"], width=1, height=16).pack(side=tk.LEFT, pady=4)
 
         clock_lbl = tk.Label(
-            topbar,
+            center_island,
             text="",
-            bg=PALETTE["surface"],
-            fg=PALETTE["muted"],
-            font=("Consolas", 10, "bold"),
-        )
-        clock_lbl.pack(side=tk.RIGHT, padx=16)
-
-        mode_var = tk.StringVar(value=self.prompt_engine.mode)
-        mode_box = ttk.Combobox(topbar, textvariable=mode_var, values=sorted(PROMPT_MODES), state="readonly", width=10)
-        mode_box.pack(side=tk.RIGHT, padx=8)
-        tk.Label(topbar, text="MODO:", bg=PALETTE["surface"], fg=PALETTE["muted"], font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT)
-
-        def on_mode_change(_evt=None):
-            msg = self.prompt_engine.set_mode(mode_var.get())
-            append_console(msg + "\n", "cyan")
-
-        mode_box.bind("<<ComboboxSelected>>", on_mode_change)
-
-        # === MAIN 3-COLUMN WORKSPACE ===
-        body = tk.Frame(root, bg=PALETTE["bg"])
-        body.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-
-        # Left Dock
-        dock = tk.Frame(body, bg=PALETTE["surface"], width=215, highlightthickness=1, highlightbackground=PALETTE["border"])
-        dock.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
-        dock.pack_propagate(False)
-
-        tk.Label(
-            dock,
-            text="ACOES RAPIDAS",
-            bg=PALETTE["surface"],
-            fg=PALETTE["cyan"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        ).pack(fill=tk.X, padx=12, pady=(12, 8))
-
-        # Center Console Panel
-        center = tk.Frame(body, bg=PALETTE["surface"], highlightthickness=1, highlightbackground=PALETTE["border"])
-        center.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
-
-        tk.Label(
-            center,
-            text="CONSOLE INTERATIVO ONIX OS",
-            bg=PALETTE["surface"],
-            fg=PALETTE["muted"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        ).pack(fill=tk.X, padx=12, pady=(10, 4))
-
-        console_txt = tk.Text(
-            center,
-            bg="#060A12",
+            bg=PALETTE["taskbar"],
             fg=PALETTE["text"],
-            insertbackground=PALETTE["cyan"],
-            font=("Consolas", 10),
-            wrap=tk.WORD,
-            relief=tk.FLAT,
-            padx=12,
-            pady=10,
+            font=("Consolas", 9, "bold"),
+            padx=10,
+            cursor="hand2",
         )
-        console_txt.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 8))
-        console_txt.tag_configure("cyan", foreground=PALETTE["cyan"])
-        console_txt.tag_configure("violet", foreground=PALETTE["violet"])
-        console_txt.tag_configure("emerald", foreground=PALETTE["emerald"])
-        console_txt.tag_configure("amber", foreground=PALETTE["amber"])
-        console_txt.tag_configure("crimson", foreground=PALETTE["crimson"])
-        console_txt.tag_configure("muted", foreground=PALETTE["muted"])
-        console_txt.configure(state=tk.DISABLED)
+        clock_lbl.pack(side=tk.LEFT)
 
-        # Command Input Bar
-        input_bar = tk.Frame(center, bg=PALETTE["surface"])
-        input_bar.pack(fill=tk.X, padx=10, pady=(0, 10))
+        tk.Frame(center_island, bg=PALETTE["border_inactive"], width=1, height=16).pack(side=tk.LEFT, pady=4)
 
-        tk.Label(
-            input_bar,
-            text="onix>",
-            bg=PALETTE["surface"],
-            fg=PALETTE["cyan"],
-            font=("Consolas", 11, "bold"),
-        ).pack(side=tk.LEFT, padx=(2, 8))
-
-        cmd_var = tk.StringVar()
-        cmd_entry = tk.Entry(
-            input_bar,
-            textvariable=cmd_var,
+        island_ai_lbl = tk.Label(
+            center_island,
+            text="AI Ctrl+K",
             bg=PALETTE["card"],
-            fg=PALETTE["text"],
-            insertbackground=PALETTE["cyan"],
-            font=("Consolas", 10),
-            relief=tk.FLAT,
-            highlightthickness=1,
-            highlightbackground=PALETTE["cyan"],
+            fg=PALETTE["cyan"],
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=2,
+            cursor="hand2",
         )
-        cmd_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6)
+        island_ai_lbl.pack(side=tk.LEFT, padx=(4, 4), pady=2)
 
-        # Right Telemetry HUD
-        right = tk.Frame(body, bg=PALETTE["surface"], width=270, highlightthickness=1, highlightbackground=PALETTE["border"])
-        right.pack(side=tk.RIGHT, fill=tk.Y)
-        right.pack_propagate(False)
+        # Ilha Direita: Tray Espacial (Control Center, Notif, SHA-256, Dominio, Clipboard, Layouts)
+        tray = tk.Frame(
+            topbar,
+            bg=PALETTE["taskbar"],
+            highlightthickness=1,
+            highlightbackground=PALETTE["border_inactive"],
+        )
+        tray.pack(side=tk.RIGHT, padx=(4, 10), pady=5)
 
-        tk.Label(
-            right,
-            text="SUPERVISOR & TELEMETRIA",
-            bg=PALETTE["surface"],
+        cc_btn = tk.Button(
+            tray,
+            text="CC",
+            bg=PALETTE["card"],
             fg=PALETTE["violet"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        ).pack(fill=tk.X, padx=12, pady=(12, 6))
+            activebackground=PALETTE["violet"],
+            activeforeground="#05070E",
+            font=("Consolas", 8, "bold"),
+            relief=tk.FLAT,
+            padx=8,
+            pady=2,
+            cursor="hand2",
+        )
+        cc_btn.pack(side=tk.RIGHT, padx=(2, 4), pady=3)
 
-        health_box = tk.Text(
-            right,
-            height=11,
+        notif_btn = tk.Button(
+            tray,
+            text="Notif [0]",
+            bg=PALETTE["card"],
+            fg=PALETTE["muted"],
+            activebackground=PALETTE["hover"],
+            activeforeground=PALETTE["cyan"],
+            font=("Consolas", 8, "bold"),
+            relief=tk.FLAT,
+            padx=7,
+            pady=2,
+            cursor="hand2",
+        )
+        notif_btn.pack(side=tk.RIGHT, padx=2, pady=3)
+
+        audit_badge = tk.Label(
+            tray,
+            text="SHA-256: ...",
             bg=PALETTE["card"],
             fg=PALETTE["emerald"],
-            font=("Consolas", 9),
-            relief=tk.FLAT,
+            font=("Consolas", 8, "bold"),
             padx=8,
-            pady=8,
+            pady=2,
+            cursor="hand2",
         )
-        health_box.pack(fill=tk.X, padx=10, pady=(0, 10))
-        health_box.configure(state=tk.DISABLED)
+        audit_badge.pack(side=tk.RIGHT, padx=2, pady=3)
 
-        tk.Label(
-            right,
-            text="EVENTBUS (TEMPO REAL)",
-            bg=PALETTE["surface"],
-            fg=PALETTE["cyan"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        ).pack(fill=tk.X, padx=12, pady=(4, 6))
-
-        events_box = tk.Text(
-            right,
+        active_dom = getattr(getattr(self.router, "policy", None), "domain", getattr(self.config, "security_domain", "work"))
+        dom_meta = SECURITY_DOMAINS.get(active_dom, SECURITY_DOMAINS["work"])
+        domain_badge = tk.Label(
+            tray,
+            text="DOM: %s" % dom_meta["label"],
             bg=PALETTE["card"],
+            fg=PALETTE.get(dom_meta["color_key"], PALETTE["cyan"]),
+            font=("Consolas", 8, "bold"),
+            padx=8,
+            pady=2,
+            cursor="hand2",
+        )
+        domain_badge.pack(side=tk.RIGHT, padx=2, pady=3)
+        domain_badge.bind(
+            "<Button-1>",
+            lambda _e: push_toast(
+                "Dominio de Seguranca: %s" % dom_meta["label"],
+                "%s (estilo Qubes/OpenBSD)" % dom_meta["desc"],
+                "warn" if dom_meta["readonly"] else "info",
+            ),
+        )
+
+        clip_badge = tk.Label(
+            tray,
+            text="Clip [0]",
+            bg=PALETTE["surface"],
             fg=PALETTE["muted"],
             font=("Consolas", 8),
-            relief=tk.FLAT,
-            padx=8,
-            pady=8,
+            padx=7,
+            pady=2,
+            cursor="hand2",
         )
-        events_box.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
-        events_box.configure(state=tk.DISABLED)
+        clip_badge.pack(side=tk.RIGHT, padx=2, pady=3)
 
-        def append_console(text: str, default_tag: str = "") -> None:
-            console_txt.configure(state=tk.NORMAL)
-            for line in text.splitlines(True):
-                up = line.upper()
-                tag = default_tag
-                if any(t in up for t in ("[ERRO]", "[NEGADO]", "[INTRUSAO]", "[ALERTA", "[RISCO]", "CRITICO", "[ISOLADO]")):
-                    tag = "crimson"
-                elif any(t in up for t in ("[OK]", "HEALTHY", "MUITO FORTE", "FORTE")):
-                    tag = "emerald"
-                elif any(t in up for t in ("[AVISO]", "[DRY-RUN]", "[CANCELADO]", "[SIMULACAO]")):
-                    tag = "amber"
-                elif line.startswith(("[ONIX", "[TEMPLATE", "===", "onix>")):
-                    tag = "cyan"
-                if tag:
-                    console_txt.insert(tk.END, line, tag)
-                else:
-                    console_txt.insert(tk.END, line)
-            console_txt.see(tk.END)
-            console_txt.configure(state=tk.DISABLED)
+        # === AREA DE TRABALHO PRINCIPAL ===
+        workspace = tk.Frame(root, bg=PALETTE["desktop"])
+        workspace.pack(fill=tk.BOTH, expand=True, side=tk.TOP)
 
-        def refresh_hud() -> None:
-            # Atualiza badge de auditoria
-            audit = self.router.audit_log
-            if audit is not None:
-                ok, total, _ = audit.verify_chain()
-                audit_badge.configure(
-                    text="SHA-256: %s (%d)" % ("OK" if ok else "ALERTA", total),
-                    fg=PALETTE["emerald"] if ok else PALETTE["crimson"],
+        wallpaper = tk.Canvas(workspace, bg=PALETTE["desktop"], highlightthickness=0, bd=0)
+        wallpaper.place(relx=0, rely=0, relwidth=1, relheight=1)
+
+        # =====================================================================
+        # DOCK FLUTUANTE CENTRALIZADO NA BASE (ESTILO WINDOWS 11 / MACOS)
+        # =====================================================================
+        dock_shell = tk.Frame(
+            root,
+            bg=PALETTE["desktop"],
+            height=64,
+            bd=0,
+        )
+        dock_shell.pack(fill=tk.X, side=tk.BOTTOM)
+        dock_shell.pack_propagate(False)
+
+        dock_pill = tk.Frame(
+            dock_shell,
+            bg=PALETTE["taskbar"],
+            highlightthickness=1,
+            highlightbackground=PALETTE["border_active"],
+            padx=10,
+            pady=4,
+        )
+        dock_pill.place(relx=0.5, rely=0.5, anchor="center")
+
+        search_btn = tk.Button(
+            dock_pill,
+            text="Buscar",
+            bg=PALETTE["card"],
+            fg=PALETTE["cyan"],
+            activebackground=PALETTE["hover"],
+            activeforeground=PALETTE["text"],
+            font=("Segoe UI", 8, "bold"),
+            relief=tk.FLAT,
+            padx=10,
+            pady=7,
+            cursor="hand2",
+        )
+        search_btn.pack(side=tk.LEFT, padx=(2, 6))
+
+        dock_apps_frame = tk.Frame(dock_pill, bg=PALETTE["taskbar"])
+        dock_apps_frame.pack(side=tk.LEFT)
+
+        tk.Frame(dock_pill, bg=PALETTE["border_inactive"], width=1, height=30).pack(side=tk.LEFT, padx=8)
+
+        taskbar_wins = tk.Frame(dock_pill, bg=PALETTE["taskbar"])
+        taskbar_wins.pack(side=tk.LEFT)
+
+        wm = WindowManager(
+            root,
+            workspace,
+            taskbar_wins,
+            workspace_bar_frame=ws_bar,
+            num_workspaces=4,
+            theme_name=init_theme,
+        )
+        apply_ttk_theme()
+
+        for lbl, tip_fn in (("Desk", wm.minimize_all), ("Tile", wm.arrange_tile), ("Casc", wm.arrange_cascade)):
+            tk.Button(
+                tray,
+                text=lbl,
+                command=tip_fn,
+                bg=PALETTE["surface"],
+                fg=PALETTE["muted"],
+                activebackground=PALETTE["hover"],
+                activeforeground=PALETTE["cyan"],
+                font=("Consolas", 8),
+                relief=tk.FLAT,
+                padx=5,
+                pady=2,
+                cursor="hand2",
+            ).pack(side=tk.RIGHT, padx=1, pady=4)
+
+        def update_clip_badge():
+            mode = ui_state["file_clipboard"]["mode"]
+            path = ui_state["file_clipboard"]["path"]
+            if mode and path:
+                tag = "COPIAR" if mode == "copy" else "RECORTAR"
+                name = os.path.basename(path)[:16]
+                clip_badge.configure(
+                    text="%s: %s" % (tag, name),
+                    bg=wm.palette["card"],
+                    fg=wm.palette["amber"] if mode == "cut" else wm.palette["cyan"],
                 )
-            # Atualiza painel Supervisor
-            health_box.configure(state=tk.NORMAL)
-            health_box.delete("1.0", tk.END)
-            health_box.insert(tk.END, self.router.supervisor.report(self.router.agents.keys()))
-            health_box.configure(state=tk.DISABLED)
-            # Atualiza painel EventBus
-            events_box.configure(state=tk.NORMAL)
-            events_box.delete("1.0", tk.END)
-            for ev in self.router.event_bus.recent(10):
-                events_box.insert(tk.END, "[%s]\n %s\n" % (ev["topic"], ev["payload"]))
-            events_box.configure(state=tk.DISABLED)
+            else:
+                n_hist = len(ui_state["text_clip_history"])
+                clip_badge.configure(
+                    text="Clip [%d]" % n_hist,
+                    bg=wm.palette["card"] if n_hist else wm.palette["surface"],
+                    fg=wm.palette["cyan"] if n_hist else wm.palette["muted"],
+                )
 
+        def toggle_clip_drawer(_evt=None):
+            if ui_state["clip_drawer"] is not None:
+                ui_state["clip_drawer"].destroy()
+                ui_state["clip_drawer"] = None
+                return
+            close_popups()
+            p = wm.palette
+            dr = tk.Frame(root, bg=p["surface"], highlightbackground=p["cyan"], highlightthickness=1)
+            ui_state["clip_drawer"] = dr
+            hdr = tk.Frame(dr, bg=p["title_active"], padx=10, pady=6)
+            hdr.pack(fill=tk.X)
+            tk.Label(hdr, text="HISTORICO CLIPBOARD (Win+V)", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT)
+            tk.Button(
+                hdr,
+                text="Limpar",
+                command=lambda: (ui_state["text_clip_history"].clear(), update_clip_badge(), close_popups()),
+                bg=p["card"],
+                fg=p["muted"],
+                font=("Segoe UI", 7),
+                relief=tk.FLAT,
+                padx=6,
+                cursor="hand2",
+            ).pack(side=tk.RIGHT)
+            body = tk.Frame(dr, bg=p["surface"], padx=8, pady=6)
+            body.pack(fill=tk.BOTH, expand=True)
+            hist = ui_state["text_clip_history"]
+            if not hist:
+                tk.Label(body, text="Nenhum texto copiado ainda.\nUse Ctrl+C ou menu de contexto.", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8), justify=tk.LEFT).pack(anchor="w", pady=8)
+            else:
+                for item in hist[:10]:
+                    preview = item.replace("\n", " ")[:46]
+                    if len(item) > 46:
+                        preview += "..."
+
+                    def _restore(val=item):
+                        root.clipboard_clear()
+                        root.clipboard_append(val)
+                        close_popups()
+                        push_toast("Clipboard", "Item restaurado na area de transferencia.", "ok")
+
+                    tk.Button(
+                        body,
+                        text=preview,
+                        command=_restore,
+                        bg=p["card"],
+                        fg=p["text"],
+                        activebackground=p["hover"],
+                        activeforeground=p["cyan"],
+                        font=("Consolas", 8),
+                        anchor="w",
+                        relief=tk.FLAT,
+                        padx=8,
+                        pady=4,
+                        cursor="hand2",
+                    ).pack(fill=tk.X, pady=2)
+            dr.place(relx=1.0, x=-150, y=38, width=320, anchor="ne")
+            tk.Misc.lift(dr)
+
+        clip_badge.bind("<Button-1>", toggle_clip_drawer)
+        root.bind("<Control-Shift-V>", toggle_clip_drawer)
+        root.bind("<Control-Shift-v>", toggle_clip_drawer)
+
+        # === WIDGET ESPACIAL CONCEPT OS (RELOGIO + ANEIS RADIAIS + PROMPT NEURAL) ===
+        desk_widget = tk.Frame(
+            workspace,
+            bg=PALETTE["surface"],
+            highlightthickness=1,
+            highlightbackground=PALETTE["border_active"],
+        )
+        dw_top_accent = tk.Frame(desk_widget, bg=PALETTE["cyan"], height=2)
+        dw_top_accent.pack(fill=tk.X)
+
+        dw_hdr = tk.Frame(desk_widget, bg=PALETTE["surface"], padx=14, pady=8)
+        dw_hdr.pack(fill=tk.X)
+        dw_time_lbl = tk.Label(dw_hdr, text="00:00", bg=PALETTE["surface"], fg=PALETTE["text"], font=("Segoe UI Light", 28, "bold"), anchor="w")
+        dw_time_lbl.pack(fill=tk.X)
+        dw_date_lbl = tk.Label(dw_hdr, text="", bg=PALETTE["surface"], fg=PALETTE["cyan"], font=("Consolas", 8, "bold"), anchor="w")
+        dw_date_lbl.pack(fill=tk.X)
+
+        dw_bars = tk.Frame(desk_widget, bg=PALETTE["surface"], padx=10, pady=4)
+        dw_bars.pack(fill=tk.X)
+
+        dw_ring_row = tk.Frame(dw_bars, bg=PALETTE["surface"])
+        dw_ring_row.pack(fill=tk.X)
+
+        dw_ram_cv = tk.Canvas(dw_ring_row, width=108, height=96, bg=PALETTE["surface"], highlightthickness=0)
+        dw_ram_cv.pack(side=tk.LEFT, expand=True)
+        dw_disk_cv = tk.Canvas(dw_ring_row, width=108, height=96, bg=PALETTE["surface"], highlightthickness=0)
+        dw_disk_cv.pack(side=tk.LEFT, expand=True)
+
+        dw_ram_lbl = tk.Label(dw_bars, text="RAM: --%", bg=PALETTE["surface"], fg=PALETTE["muted"], font=("Consolas", 7), anchor="w")
+        dw_ram_lbl.pack(fill=tk.X, padx=4)
+        dw_disk_lbl = tk.Label(dw_bars, text="DISCO: --%", bg=PALETTE["surface"], fg=PALETTE["muted"], font=("Consolas", 7), anchor="w")
+        dw_disk_lbl.pack(fill=tk.X, padx=4)
+
+        dw_sec_lbl = tk.Label(
+            desk_widget,
+            text="DOM: %s | %d Agentes | SHA-256 OK" % (dom_meta["label"], len(self.router.agents)),
+            bg=PALETTE["card"],
+            fg=PALETTE["emerald"],
+            font=("Consolas", 8, "bold"),
+            padx=10,
+            pady=6,
+            anchor="w",
+        )
+        dw_sec_lbl.pack(fill=tk.X, padx=12, pady=(6, 4))
+
+        dw_prompt_row = tk.Frame(desk_widget, bg=PALETTE["surface"], padx=12, pady=3)
+        dw_prompt_row.pack(fill=tk.X)
+        dw_cmd_var = tk.StringVar()
+        dw_cmd_entry = tk.Entry(
+            dw_prompt_row,
+            textvariable=dw_cmd_var,
+            bg="#050812",
+            fg=PALETTE["text"],
+            insertbackground=PALETTE["cyan"],
+            font=("Consolas", 8),
+            relief=tk.FLAT,
+            highlightthickness=1,
+            highlightbackground=PALETTE["border_inactive"],
+        )
+        dw_cmd_entry.pack(fill=tk.X, ipady=4)
+        dw_cmd_entry.insert(0, "comando rapido + Enter...")
+        dw_cmd_entry.configure(fg=PALETTE["muted"])
+
+        def _dw_focus_in(_e):
+            if dw_cmd_var.get() == "comando rapido + Enter...":
+                dw_cmd_var.set("")
+                dw_cmd_entry.configure(fg=wm.palette["text"], highlightbackground=wm.palette["cyan"])
+
+        def _dw_focus_out(_e):
+            if not dw_cmd_var.get().strip():
+                dw_cmd_var.set("comando rapido + Enter...")
+                dw_cmd_entry.configure(fg=wm.palette["muted"], highlightbackground=wm.palette["border_inactive"])
+
+        def _dw_exec(_e=None):
+            c = dw_cmd_var.get().strip()
+            if c and c != "comando rapido + Enter...":
+                dw_cmd_var.set("")
+                open_terminal(c)
+
+        dw_cmd_entry.bind("<FocusIn>", _dw_focus_in)
+        dw_cmd_entry.bind("<FocusOut>", _dw_focus_out)
+        dw_cmd_entry.bind("<Return>", _dw_exec)
+        attach_clipboard_menu(dw_cmd_entry, readonly=False)
+
+        dw_btn_row = tk.Frame(desk_widget, bg=PALETTE["surface"], padx=12, pady=6)
+        dw_btn_row.pack(fill=tk.X)
+
+        def position_desktop_widget():
+            if not ui_state["show_widget"]:
+                desk_widget.place_forget()
+                return
+            aw, _ = wm.workspace_size()
+            desk_widget.place(x=max(160, aw - 282), y=16, width=262)
+            tk.Misc.lower(desk_widget)
+            tk.Misc.lower(wallpaper)
+
+        def sync_topbar_active_title():
+            try:
+                cur_w = topbar.winfo_width() or init_w
+                fw = wm.focused_window()
+                if cur_w < 1120:
+                    active_win_lbl.configure(text="")
+                elif fw is not None and fw.is_visible_in_current_workspace():
+                    active_win_lbl.configure(text="[%s] %s" % (fw.icon_tag, fw.title[:22]), fg=wm.palette["cyan"])
+                else:
+                    active_win_lbl.configure(text="Concept Space %d/4" % wm.current_workspace, fg=wm.palette["muted"])
+            except Exception:
+                pass
+
+        def draw_wallpaper(_event=None):
+            p = wm.palette
+            wallpaper.configure(bg=p["desktop"])
+            wallpaper.delete("all")
+            w = max(920, workspace.winfo_width())
+            h = max(540, workspace.winfo_height())
+
+            bands = 32
+            top_c = p.get("desktop_top", p["desktop"])
+            bot_c = p.get("desktop_bottom", p["desktop"])
+            bh = (h / float(bands)) + 1.0
+            for i in range(bands):
+                col = _lerp_color(top_c, bot_c, i / float(bands - 1))
+                wallpaper.create_rectangle(0, int(i * bh), w, int((i + 1) * bh) + 1, fill=col, outline="")
+
+            # Matriz de pontos estilo Nothing OS / Concept OS
+            if ui_state["show_grid"]:
+                step = 44
+                dot_c = p["desktop_grid"]
+                for gx in range(22, w, step):
+                    for gy in range(22, h, step):
+                        wallpaper.create_rectangle(gx, gy, gx + 1, gy + 1, fill=dot_c, outline="")
+
+            cx, cy = int(w * 0.50), int(h * 0.47)
+            # Orbitas espaciais concentricas + arco luminoso
+            for rad, dash in ((120, None), (185, (4, 6)), (260, (2, 10))):
+                wallpaper.create_oval(cx - rad, cy - rad, cx + rad, cy + rad, outline=p["desktop_grid"], width=1, dash=dash)
+            wallpaper.create_arc(cx - 185, cy - 185, cx + 185, cy + 185, start=35, extent=80, style=tk.ARC, outline=p["cyan"], width=2)
+            wallpaper.create_arc(cx - 185, cy - 185, cx + 185, cy + 185, start=215, extent=65, style=tk.ARC, outline=p["violet"], width=2)
+
+            # Emblema Hexa-Prisma central
+            pts_out = []
+            pts_in = []
+            for k in range(6):
+                ang = math.radians(60 * k - 30)
+                pts_out.extend([cx + 70 * math.cos(ang), cy + 70 * math.sin(ang)])
+                pts_in.extend([cx + 52 * math.cos(ang), cy + 52 * math.sin(ang)])
+            wallpaper.create_polygon(pts_out, fill="", outline=p["border_inactive"], width=2)
+            wallpaper.create_polygon(pts_in, fill="", outline=p["desktop_grid"], width=1)
+            wallpaper.create_text(cx, cy - 10, text="ONIX", fill=p["cyan"], font=("Segoe UI", 18, "bold"))
+            wallpaper.create_text(cx, cy + 13, text="CONCEPT OS", fill=p["muted"], font=("Consolas", 8, "bold"))
+            wallpaper.create_text(cx, cy + 28, text="ZERO-TRUST", fill=p["desktop_grid"], font=("Consolas", 7, "bold"))
+
+            position_desktop_widget()
+            sync_topbar_active_title()
+
+        workspace.bind("<Configure>", draw_wallpaper, add="+")
+        wm.on_state_change = draw_wallpaper
+
+        # === NOTIFICACOES TOAST + CENTRAL ===
+        def push_toast(title: str, body: str, level: str = "info") -> None:
+            ts = time.strftime("%H:%M:%S")
+            ui_state["notifications"].append((ts, level, title, body))
+            if len(ui_state["notifications"]) > 50:
+                ui_state["notifications"] = ui_state["notifications"][-50:]
+            notif_btn.configure(
+                text="Notif [%d]" % len(ui_state["notifications"]),
+                fg=wm.palette["amber"] if level in ("warn", "error") else wm.palette["cyan"],
+            )
+
+            if ui_state["toast_frame"] is not None:
+                try:
+                    ui_state["toast_frame"].destroy()
+                except Exception:
+                    pass
+                ui_state["toast_frame"] = None
+
+            p = wm.palette
+            accent = {"ok": p["emerald"], "warn": p["amber"], "error": p["crimson"]}.get(level, p["cyan"])
+            tf = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=accent)
+            tk.Frame(tf, bg=accent, width=4).pack(side=tk.LEFT, fill=tk.Y)
+            inner = tk.Frame(tf, bg=p["surface"])
+            inner.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+            aw, ah = wm.workspace_size()
+            tf.place(x=max(12, aw - 344), y=max(12, ah - 90), width=330, height=76)
+            tf.lift()
+            ui_state["toast_frame"] = tf
+
+            tk.Label(inner, text="%s  (%s)" % (title, ts), bg=p["surface"], fg=accent, font=("Segoe UI", 9, "bold"), anchor="w", padx=10, pady=4).pack(fill=tk.X)
+            tk.Label(inner, text=body[:112], bg=p["surface"], fg=p["text"], font=("Segoe UI", 8), anchor="w", justify=tk.LEFT, wraplength=300, padx=10).pack(fill=tk.BOTH, expand=True)
+
+            def _dismiss(target=tf):
+                if ui_state["toast_frame"] is target:
+                    try:
+                        target.destroy()
+                    except Exception:
+                        pass
+                    ui_state["toast_frame"] = None
+
+            root.after(4200, _dismiss)
+
+        def toggle_notif_drawer():
+            if ui_state["notif_drawer"] is not None:
+                ui_state["notif_drawer"].destroy()
+                ui_state["notif_drawer"] = None
+                return
+            close_popups()
+            p = wm.palette
+            drawer = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=p["cyan"])
+            tk.Frame(drawer, bg=p["cyan"], height=2).pack(fill=tk.X)
+            aw, ah = wm.workspace_size()
+            drawer.place(x=max(12, aw - 364), y=12, width=350, height=max(300, ah - 24))
+            drawer.lift()
+            ui_state["notif_drawer"] = drawer
+
+            hdr = tk.Frame(drawer, bg=p["title_active"])
+            hdr.pack(fill=tk.X)
+            tk.Label(hdr, text="Central de Notificacoes", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 9, "bold"), padx=10, pady=8).pack(side=tk.LEFT)
+            tk.Button(
+                hdr,
+                text="Limpar",
+                command=lambda: (ui_state["notifications"].clear(), notif_btn.configure(text="Notif [0]", fg=p["muted"]), toggle_notif_drawer()),
+                bg=p["card"],
+                fg=p["muted"],
+                font=("Segoe UI", 8),
+                relief=tk.FLAT,
+                padx=8,
+                cursor="hand2",
+            ).pack(side=tk.RIGHT, padx=6, pady=5)
+
+            holder, txt = make_scrolled_text(drawer, font=("Consolas", 8), bg=p["win_bg"], readonly=False)
+            holder.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+            if not ui_state["notifications"]:
+                txt.insert(tk.END, "Nenhuma notificacao recente.\n")
+            else:
+                for ts, lvl, ttl, bdy in reversed(ui_state["notifications"]):
+                    txt.insert(tk.END, "[%s] %s (%s)\n  %s\n\n" % (ts, ttl, lvl.upper(), bdy))
+            txt.configure(state=tk.DISABLED)
+
+        notif_btn.configure(command=toggle_notif_drawer)
+
+        # === INFRAESTRUTURA ZERO-TRUST ===
         def modal_confirm(action) -> bool:
             desc = action.description or "%s.%s" % (action.agent, action.verb)
             done = threading.Event()
@@ -312,8 +957,8 @@ class OnixDesktop:
             def _ask():
                 holder[0] = bool(
                     messagebox.askyesno(
-                        "Confirmacao Humana - Onix OS",
-                        "Confirmar acao:\n\n%s?" % desc,
+                        "Confirmacao Humana - Onix OS Zero-Trust",
+                        "O sistema exige autorizacao explicita para executar:\n\n%s\n\nPermitir?" % desc,
                     )
                 )
                 done.set()
@@ -322,202 +967,1387 @@ class OnixDesktop:
             done.wait()
             return holder[0]
 
-        def set_busy(busy: bool) -> None:
-            status_badge.configure(
-                text="EXECUTANDO..." if busy else "PRONTO",
-                fg=PALETTE["amber"] if busy else PALETTE["cyan"],
-            )
-
-        def run_command_line(raw: str) -> None:
-            line = (raw or "").strip()
-            if not line:
-                return
-            display_line = "%s [REDIGIDO]" % line.split()[0] if is_sensitive_command(line) else line
-            self._cmd_history.append(display_line)
-            self._hist_idx = len(self._cmd_history)
-            append_console("\nonix> %s\n" % display_line, "cyan")
-
-            if line.startswith("/"):
-                parts = line.split(None, 2)
-                c = parts[0].lower()
-                arg = line[len(c):].strip()
-                if c in ("/exit", "/sair", "/quit"):
-                    root.destroy()
+        def refresh_tray() -> None:
+            try:
+                if not root.winfo_exists():
                     return
-                if c == "/help":
-                    append_console(self.help_system.search(arg, active_mode=self.prompt_engine.mode) + "\n")
-                elif c in ("/guide", "/guia"):
-                    append_console(self.help_system.guide(arg) + "\n")
-                elif c == "/tour":
-                    append_console(self.help_system.tour() + "\n")
-                elif c == "/status":
-                    append_console(
-                        "nucleo  : %s (%s)\nagentes : %d\nmodo    : %s\ndry-run : %s\n"
-                        % (
-                            self.core.name,
-                            self.origin,
-                            len(self.router.agents),
-                            self.prompt_engine.mode,
-                            "sim" if self.router.dry_run else "nao",
-                        )
+                audit = self.router.audit_log
+                if audit is not None:
+                    ok, total, _ = audit.verify_chain()
+                    audit_badge.configure(
+                        text="SHA-256: %s (%d)" % ("OK" if ok else "ALERTA", total),
+                        fg=wm.palette["emerald"] if ok else wm.palette["crimson"],
                     )
-                elif c == "/agents":
-                    for name, agent in sorted(self.router.agents.items()):
-                        append_console("  %-8s %s\n" % (name, ", ".join(sorted(agent.capabilities))))
-                elif c == "/core":
-                    append_console("nucleo ativo: %s (%s)\n" % (self.core.name, self.origin))
-                elif c == "/health":
-                    append_console(self.router.supervisor.report(self.router.agents.keys()) + "\n")
-                elif c == "/events":
-                    limit = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 10
-                    events = self.router.event_bus.recent(limit)
-                    if not events:
-                        append_console("Nenhum evento no EventBus.\n")
-                    else:
-                        for ev in events:
-                            append_console("  %s [%-16s] %s\n" % (ev["ts"], ev["topic"], ev["payload"]))
-                elif c == "/mode":
-                    if not arg:
-                        append_console("Modo atual: %s\n" % self.prompt_engine.mode)
-                    else:
-                        msg = self.prompt_engine.set_mode(arg)
-                        mode_var.set(self.prompt_engine.mode)
-                        append_console(msg + "\n", "cyan")
-                elif c == "/templates":
-                    append_console(self.prompt_engine.list_templates() + "\n")
-                elif c == "/run" and len(parts) >= 2:
-                    tpl_arg = parts[2] if len(parts) > 2 else ""
-                    run_command_line("@%s %s" % (parts[1], tpl_arg))
-                    return
-                elif c == "/history":
-                    hist = self.prompt_engine.history
-                    if not hist:
-                        append_console("Historico vazio.\n")
-                    else:
-                        for idx, h in enumerate(hist[-15:], max(1, len(hist) - 14)):
-                            append_console("  %3d  %s\n" % (idx, h))
-                elif c == "/audit" and self.router.audit_log:
-                    ok, _, msg = self.router.audit_log.verify_chain()
-                    append_console("[%s] %s\n" % ("OK" if ok else "ALERTA", msg))
-                elif c == "/reset":
-                    append_console(self.router.supervisor.reset(arg) + "\n")
-                else:
-                    append_console("Comando interno desconhecido: %s (use /help)\n" % c, "amber")
-                refresh_hud()
-                return
+                    dw_sec_lbl.configure(
+                        text="DOM: %s | %d Agentes | SHA-256 %s" % (dom_meta["label"], len(self.router.agents), "OK" if ok else "ALERTA"),
+                        fg=wm.palette["emerald"] if ok else wm.palette["crimson"],
+                    )
+            except tk.TclError:
+                pass
 
+        def set_busy(is_busy: bool) -> None:
+            try:
+                if not root.winfo_exists():
+                    return
+                busy_badge.configure(
+                    text="* EXECUTANDO" if is_busy else "* CORE READY",
+                    fg=wm.palette["amber"] if is_busy else wm.palette["emerald"],
+                )
+            except tk.TclError:
+                pass
+
+        def run_action_async(agent_name: str, verb: str, args: dict, desc: str, on_done) -> None:
             set_busy(True)
 
             def _worker():
                 try:
-                    resolved = self.prompt_engine.resolve_history(line)
-                    self.prompt_engine.record(resolved)
-                    intent = self.prompt_engine.interpret(self.core, resolved)
-                    if intent.reply and intent.actions:
-                        root.after(0, lambda r=intent.reply: append_console(r + "\n", "cyan"))
-                    result = self.router.execute(intent, confirm_fn=modal_confirm)
-                    if result:
-                        root.after(0, lambda res=result: append_console(res + "\n"))
+                    intent = Intent(
+                        raw_input="%s.%s" % (agent_name, verb),
+                        reply="",
+                        actions=[Action(agent_name, verb, args, description=desc)],
+                    )
+                    out = self.router.execute(intent, confirm_fn=modal_confirm)
                 except Exception as exc:
-                    err = "[ERRO] %s: %s\n" % (type(exc).__name__, exc)
-                    root.after(0, lambda e=err: append_console(e, "crimson"))
-                finally:
-                    root.after(0, lambda: (set_busy(False), refresh_hud()))
+                    out = "[ERRO] %s: %s" % (type(exc).__name__, exc)
+
+                def _finish():
+                    try:
+                        if not root.winfo_exists():
+                            return
+                        set_busy(False)
+                        refresh_tray()
+                        if "[NEGADO]" in out:
+                            push_toast("Zero-Trust: Acao Negada", out.splitlines()[0], "error")
+                        elif "[INTRUSAO]" in out or "[ALERTA" in out:
+                            push_toast("Alerta de Seguranca", out.splitlines()[0], "warn")
+                        on_done(out)
+                    except tk.TclError:
+                        pass
+
+                try:
+                    root.after(0, _finish)
+                except tk.TclError:
+                    pass
 
             threading.Thread(target=_worker, daemon=True).start()
 
-        def on_submit(_evt=None):
-            text = cmd_var.get()
-            cmd_var.set("")
-            run_command_line(text)
+        def setup_text_tags(text_widget) -> None:
+            p = wm.palette
+            text_widget.tag_configure("cyan", foreground=p["cyan"])
+            text_widget.tag_configure("violet", foreground=p["violet"])
+            text_widget.tag_configure("emerald", foreground=p["emerald"])
+            text_widget.tag_configure("amber", foreground=p["amber"])
+            text_widget.tag_configure("crimson", foreground=p["crimson"])
+            text_widget.tag_configure("muted", foreground=p["muted"])
 
-        def on_hist_up(_evt):
-            if self._cmd_history and self._hist_idx > 0:
-                self._hist_idx -= 1
-                cmd_var.set(self._cmd_history[self._hist_idx])
-                cmd_entry.icursor(tk.END)
-            return "break"
+        def insert_colored(text_widget, content: str, default_tag: str = "", clear: bool = False) -> None:
+            try:
+                if not text_widget.winfo_exists():
+                    return
+                text_widget.configure(state=tk.NORMAL)
+                if clear:
+                    text_widget.delete("1.0", tk.END)
+                for line in (content or "").splitlines(True):
+                    up = line.upper()
+                    tag = default_tag
+                    if any(t in up for t in ("[ERRO]", "[NEGADO]", "[INTRUSAO]", "[ALERTA", "[RISCO]", "CRITICO", "[ISOLADO]")):
+                        tag = "crimson"
+                    elif any(t in up for t in ("[OK]", "HEALTHY", "MUITO FORTE", "FORTE", "EXCELENTE")):
+                        tag = "emerald"
+                    elif any(t in up for t in ("[AVISO]", "[DRY-RUN]", "[CANCELADO]", "[SIMULACAO]")):
+                        tag = "amber"
+                    elif line.startswith(("[ONIX", "[TEMPLATE", "===", "onix>")):
+                        tag = "cyan"
+                    if tag:
+                        text_widget.insert(tk.END, line, tag)
+                    else:
+                        text_widget.insert(tk.END, line)
+                text_widget.see(tk.END)
+                text_widget.configure(state=tk.DISABLED)
+            except tk.TclError:
+                pass
 
-        def on_hist_down(_evt):
-            if self._cmd_history and self._hist_idx < len(self._cmd_history) - 1:
-                self._hist_idx += 1
-                cmd_var.set(self._cmd_history[self._hist_idx])
-                cmd_entry.icursor(tk.END)
-            else:
-                self._hist_idx = len(self._cmd_history)
-                cmd_var.set("")
-            return "break"
+        def draw_mini_bar(cv, pct: int):
+            try:
+                if not cv.winfo_exists():
+                    return
+                pct = max(0, min(100, int(pct)))
+                color = wm.palette["crimson"] if pct >= 85 else (wm.palette["amber"] if pct >= 65 else wm.palette["emerald"])
+                cv.delete("all")
+                w = max(120, cv.winfo_width() or 210)
+                cv.create_rectangle(0, 0, int(w * pct / 100.0), 12, fill=color, outline="")
+            except tk.TclError:
+                pass
 
-        cmd_entry.bind("<Return>", on_submit)
-        cmd_entry.bind("<Up>", on_hist_up)
-        cmd_entry.bind("<Down>", on_hist_down)
+        def draw_radial_gauge(cv, pct: int, title_txt: str, accent_override: str = ""):
+            try:
+                if not cv.winfo_exists():
+                    return
+                pct = max(0, min(100, int(pct)))
+                p = wm.palette
+                color = accent_override or (p["crimson"] if pct >= 85 else (p["amber"] if pct >= 65 else p["cyan"]))
+                cv.configure(bg=p["surface"])
+                cv.delete("all")
+                cx, cy, r = 54, 46, 32
+                cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline=p["card"], width=6)
+                extent = -(pct / 100.0) * 359.5
+                if pct > 0:
+                    cv.create_arc(cx - r, cy - r, cx + r, cy + r, start=90, extent=extent, style=tk.ARC, outline=color, width=6)
+                cv.create_text(cx, cy - 3, text="%d%%" % pct, fill=p["text"], font=("Consolas", 11, "bold"))
+                cv.create_text(cx, cy + 13, text=title_txt, fill=p["muted"], font=("Segoe UI", 7, "bold"))
+            except tk.TclError:
+                pass
 
-        tk.Button(
-            input_bar,
-            text="Executar",
-            command=on_submit,
-            bg=PALETTE["cyan"],
-            fg="#090D16",
-            font=("Segoe UI", 9, "bold"),
-            relief=tk.FLAT,
-            padx=14,
-            pady=5,
-            cursor="hand2",
-        ).pack(side=tk.LEFT, padx=(8, 4))
+        def refresh_desktop_widget():
+            try:
+                u = shutil.disk_usage(os.getcwd())
+                dpct = int((u.used / u.total) * 100) if u.total else 0
+                dw_disk_lbl.configure(text="DISCO: %d%% (%.0f GB livres)" % (dpct, u.free / (1024 ** 3)))
+                draw_radial_gauge(dw_disk_cv, dpct, "DISCO", wm.palette["violet"] if dpct < 80 else wm.palette["crimson"])
+            except OSError:
+                draw_radial_gauge(dw_disk_cv, 0, "DISCO")
+            rpct = 0
+            try:
+                sys_ag = self.router.agents.get("system")
+                if sys_ag is not None:
+                    info = sys_ag.do_info()
+                    m = re.search(r"\((\d+)% em uso\)", info)
+                    if m:
+                        rpct = int(m.group(1))
+                        dw_ram_lbl.configure(text="RAM: %d%% em uso" % rpct)
+            except Exception:
+                pass
+            draw_radial_gauge(dw_ram_cv, rpct, "RAM")
 
-        def clear_console():
-            console_txt.configure(state=tk.NORMAL)
-            console_txt.delete("1.0", tk.END)
-            console_txt.configure(state=tk.DISABLED)
+        # =====================================================================
+        # APP 1: TERMINAL ONIX (COM COPIAR SAIDA / COLAR COMANDO)
+        # =====================================================================
+        def open_terminal(initial_cmd: str = ""):
+            win = wm.open_window("Terminal Onix", icon_tag="TERM", width=820, height=510, singleton_key="app_terminal")
+            if getattr(win, "_initialized", False):
+                if initial_cmd and hasattr(win, "_run_cmd"):
+                    win._run_cmd(initial_cmd)
+                return win
+            win._initialized = True
+            p = wm.palette
 
-        tk.Button(
-            input_bar,
-            text="Limpar",
-            command=clear_console,
-            bg=PALETTE["card"],
-            fg=PALETTE["muted"],
-            font=("Segoe UI", 9),
-            relief=tk.FLAT,
-            padx=10,
-            pady=5,
-            cursor="hand2",
-        ).pack(side=tk.LEFT)
+            bar = tk.Frame(win.content, bg=p["surface"], height=36)
+            bar.pack(fill=tk.X, side=tk.TOP)
 
-        # Populate Left Dock Buttons
-        for label, action_cmd in DOCK_ACTIONS:
-            tk.Button(
-                dock,
-                text=label,
-                command=lambda c=action_cmd: run_command_line(c),
-                bg=PALETTE["card"],
-                fg=PALETTE["text"],
-                activebackground=PALETTE["cyan"],
-                activeforeground="#090D16",
-                font=("Segoe UI", 9),
-                anchor="w",
+            tk.Label(bar, text="Modo:", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 4), pady=6)
+            mode_var = tk.StringVar(value=self.prompt_engine.mode)
+            mode_cb = ttk.Combobox(bar, textvariable=mode_var, values=sorted(PROMPT_MODES), state="readonly", width=10)
+            mode_cb.pack(side=tk.LEFT, pady=6)
+
+            dry_var = tk.BooleanVar(value=bool(self.router.dry_run))
+            tk.Checkbutton(bar, text="Dry-Run", variable=dry_var, bg=p["surface"], fg=p["amber"], selectcolor=p["card"], activebackground=p["surface"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=8)
+
+            out_holder, out_txt = make_scrolled_text(win.content, font=("Consolas", 10), bg="#050912", readonly=True)
+            out_holder.pack(fill=tk.BOTH, expand=True, padx=6, pady=(6, 4))
+
+            inp_bar = tk.Frame(win.content, bg=p["win_bg"])
+            inp_bar.pack(fill=tk.X, padx=6, pady=(0, 6))
+            tk.Label(inp_bar, text="onix>", bg=p["win_bg"], fg=p["cyan"], font=("Consolas", 10, "bold")).pack(side=tk.LEFT, padx=(4, 6))
+            cmd_var = tk.StringVar()
+            entry = tk.Entry(
+                inp_bar,
+                textvariable=cmd_var,
+                bg=p["card"],
+                fg=p["text"],
+                insertbackground=p["cyan"],
+                font=("Consolas", 10),
                 relief=tk.FLAT,
-                padx=12,
-                pady=6,
+                highlightthickness=1,
+                highlightbackground=p["cyan"],
+            )
+            entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
+            attach_clipboard_menu(entry, readonly=False)
+
+            mode_cb.bind("<<ComboboxSelected>>", lambda _e: insert_colored(out_txt, self.prompt_engine.set_mode(mode_var.get()) + "\n", "cyan"))
+
+            def exec_line(raw: str):
+                line = (raw or "").strip()
+                if not line:
+                    return
+                disp = "%s [REDIGIDO]" % line.split()[0] if is_sensitive_command(line) else line
+                self._cmd_history.append(disp)
+                self._hist_idx = len(self._cmd_history)
+                insert_colored(out_txt, "\nonix> %s\n" % disp, "cyan")
+
+                if line.startswith("/"):
+                    parts = line.split(None, 2)
+                    c = parts[0].lower()
+                    arg = line[len(c):].strip()
+                    if c in ("/exit", "/sair", "/quit"):
+                        win.close()
+                        return
+                    if c == "/help":
+                        insert_colored(out_txt, self.help_system.search(arg, active_mode=self.prompt_engine.mode) + "\n")
+                    elif c in ("/guide", "/guia"):
+                        insert_colored(out_txt, self.help_system.guide(arg) + "\n")
+                    elif c == "/tour":
+                        insert_colored(out_txt, self.help_system.tour() + "\n")
+                    elif c == "/agents":
+                        for name, ag in sorted(self.router.agents.items()):
+                            insert_colored(out_txt, "  %-9s %s\n" % (name, ", ".join(sorted(ag.capabilities))))
+                    elif c == "/health":
+                        insert_colored(out_txt, self.router.supervisor.report(self.router.agents.keys()) + "\n")
+                    elif c == "/templates":
+                        insert_colored(out_txt, self.prompt_engine.list_templates() + "\n")
+                    elif c == "/audit" and self.router.audit_log:
+                        ok, _, msg = self.router.audit_log.verify_chain()
+                        insert_colored(out_txt, "[%s] %s\n" % ("OK" if ok else "ALERTA", msg))
+                    else:
+                        insert_colored(out_txt, "Comando interno desconhecido: %s (use /help)\n" % c, "amber")
+                    refresh_tray()
+                    return
+
+                set_busy(True)
+                win.set_status("Executando: %s" % disp[:48])
+
+                def _worker():
+                    prev_dry = self.router.dry_run
+                    try:
+                        self.router.dry_run = bool(dry_var.get())
+                        resolved = self.prompt_engine.resolve_history(line)
+                        self.prompt_engine.record(resolved)
+                        intent = self.prompt_engine.interpret(self.core, resolved)
+                        if intent.reply and intent.actions:
+                            root.after(0, lambda r=intent.reply: insert_colored(out_txt, r + "\n", "cyan"))
+                        result = self.router.execute(intent, confirm_fn=modal_confirm)
+                        if result:
+                            root.after(0, lambda res=result: insert_colored(out_txt, res + "\n"))
+                            if "[NEGADO]" in result:
+                                root.after(0, lambda res=result: push_toast("Zero-Trust: Acao Negada", res.splitlines()[0], "error"))
+                    except Exception as exc:
+                        err = "[ERRO] %s: %s\n" % (type(exc).__name__, exc)
+                        root.after(0, lambda e=err: insert_colored(out_txt, e, "crimson"))
+                    finally:
+                        self.router.dry_run = prev_dry
+                        root.after(0, lambda: (set_busy(False), refresh_tray(), win.set_status("Pronto")))
+
+                threading.Thread(target=_worker, daemon=True).start()
+
+            win._run_cmd = exec_line
+
+            def on_sub(_e=None):
+                t = cmd_var.get()
+                cmd_var.set("")
+                exec_line(t)
+
+            def on_up(_e):
+                if self._cmd_history and self._hist_idx > 0:
+                    self._hist_idx -= 1
+                    cmd_var.set(self._cmd_history[self._hist_idx])
+                    entry.icursor(tk.END)
+                return "break"
+
+            def on_down(_e):
+                if self._cmd_history and self._hist_idx < len(self._cmd_history) - 1:
+                    self._hist_idx += 1
+                    cmd_var.set(self._cmd_history[self._hist_idx])
+                    entry.icursor(tk.END)
+                else:
+                    self._hist_idx = len(self._cmd_history)
+                    cmd_var.set("")
+                return "break"
+
+            entry.bind("<Return>", on_sub)
+            entry.bind("<Up>", on_up)
+            entry.bind("<Down>", on_down)
+
+            tk.Button(inp_bar, text="Colar", command=lambda: text_paste(entry), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=9, cursor="hand2").pack(side=tk.LEFT, padx=(6, 2))
+            tk.Button(inp_bar, text="Executar", command=on_sub, bg=p["cyan"], fg="#060A14", font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=14, cursor="hand2").pack(side=tk.LEFT, padx=(2, 4))
+
+            def copy_terminal_out():
+                if text_copy(out_txt):
+                    win.set_status("Texto copiado para a Area de Transferencia")
+
+            for q_lbl, q_fn in (
+                ("Limpar", lambda: insert_colored(out_txt, "", clear=True)),
+                ("Copiar Saida", copy_terminal_out),
+                ("Relatorio", lambda: exec_line("relatorio")),
+                ("@auditoria-so", lambda: exec_line("@auditoria-so")),
+            ):
+                tk.Button(bar, text=q_lbl, command=q_fn, bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.RIGHT, padx=2, pady=5)
+
+            insert_colored(
+                out_txt,
+                "============================================================\n"
+                "  ONIX OS v%s - Terminal Zero-Trust\n"
+                "  Copiar/Colar/Recortar ativos (Ctrl+C/X/V ou botao direito)\n"
+                "============================================================\n" % self.config.version,
+                "cyan",
+            )
+            entry.focus_set()
+            if initial_cmd:
+                exec_line(initial_cmd)
+            return win
+
+        # =====================================================================
+        # APP 2: EXPLORADOR DE ARQUIVOS (COPIAR / RECORTAR / COLAR ARQUIVOS)
+        # =====================================================================
+        def open_file_explorer(start_path: str = ""):
+            win = wm.open_window("Explorador de Arquivos", icon_tag="ARQ", width=950, height=550, singleton_key="app_files")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            base_root = os.path.abspath(start_path or self.config.workdir or os.getcwd())
+            cur_dir = {"path": base_root}
+
+            nav = tk.Frame(win.content, bg=p["surface"], height=38)
+            nav.pack(fill=tk.X, side=tk.TOP)
+            path_var = tk.StringVar(value=base_root)
+
+            # Barra de acoes de Clipboard de Arquivos (Copiar / Recortar / Colar)
+            clip_bar = tk.Frame(win.content, bg=p["card"], height=32)
+            clip_bar.pack(fill=tk.X, side=tk.TOP)
+            clip_status_lbl = tk.Label(clip_bar, text="Clipboard: vazio", bg=p["card"], fg=p["muted"], font=("Consolas", 8), padx=10)
+            clip_status_lbl.pack(side=tk.RIGHT)
+
+            body = tk.Frame(win.content, bg=p["win_bg"])
+            body.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            places = tk.Frame(body, bg=p["surface"], width=150)
+            places.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 6))
+            places.pack_propagate(False)
+            tk.Label(places, text="LOCAIS RAPIDOS", bg=p["surface"], fg=p["amber"], font=("Segoe UI", 8, "bold"), padx=10, pady=8).pack(anchor="w")
+
+            pane = tk.PanedWindow(body, orient=tk.HORIZONTAL, bg=p["border_inactive"], sashwidth=4)
+            pane.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+
+            left_box = tk.Frame(pane, bg=p["card"])
+            right_box = tk.Frame(pane, bg="#050912")
+            pane.add(left_box, width=430)
+            pane.add(right_box)
+
+            tree_sb = ttk.Scrollbar(left_box, orient=tk.VERTICAL, style="Onix.Vertical.TScrollbar")
+            tree_sb.pack(side=tk.RIGHT, fill=tk.Y)
+            tree = ttk.Treeview(left_box, columns=("tipo", "tamanho"), show="tree headings", style="Onix.Treeview", yscrollcommand=tree_sb.set)
+            tree_sb.configure(command=tree.yview)
+            tree.heading("#0", text="Nome", anchor="w")
+            tree.heading("tipo", text="Tipo", anchor="w")
+            tree.heading("tamanho", text="Tamanho", anchor="e")
+            tree.column("#0", width=230, stretch=True)
+            tree.column("tipo", width=65, anchor="w")
+            tree.column("tamanho", width=85, anchor="e")
+            tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+            prev_bar = tk.Frame(right_box, bg=p["surface"])
+            prev_bar.pack(fill=tk.X)
+            prev_title = tk.Label(prev_bar, text="Pre-visualizacao & SHA-256", bg=p["surface"], fg=p["cyan"], font=("Segoe UI", 8, "bold"), padx=10, pady=5)
+            prev_title.pack(side=tk.LEFT)
+
+            selected_item = {"kind": "", "path": ""}
+
+            tk.Button(
+                prev_bar,
+                text="Abrir no Editor",
+                command=lambda: open_editor(selected_item["path"]) if selected_item["kind"] == "file" else None,
+                bg=p["card"],
+                fg=p["text"],
+                font=("Segoe UI", 8),
+                relief=tk.FLAT,
+                padx=8,
                 cursor="hand2",
-            ).pack(fill=tk.X, padx=10, pady=3)
+            ).pack(side=tk.RIGHT, padx=6, pady=3)
+
+            prev_holder, preview = make_scrolled_text(right_box, font=("Consolas", 9), bg="#050912", readonly=True)
+            prev_holder.pack(fill=tk.BOTH, expand=True)
+
+            item_map = {}
+
+            def _tree_alive() -> bool:
+                try:
+                    return (not win._closed) and bool(tree.winfo_exists())
+                except tk.TclError:
+                    return False
+
+            def sync_file_clip_ui():
+                update_clip_badge()
+                try:
+                    if win._closed or not clip_status_lbl.winfo_exists():
+                        return
+                    m = ui_state["file_clipboard"]["mode"]
+                    fp = ui_state["file_clipboard"]["path"]
+                    if m and fp:
+                        tag = "COPIAR" if m == "copy" else "RECORTAR"
+                        clip_status_lbl.configure(
+                            text="[%s] %s" % (tag, os.path.basename(fp)),
+                            fg=wm.palette["amber"] if m == "cut" else wm.palette["cyan"],
+                        )
+                    else:
+                        clip_status_lbl.configure(text="Clipboard: vazio", fg=wm.palette["muted"])
+                except tk.TclError:
+                    pass
+
+            def load_dir(target: str):
+                if not _tree_alive():
+                    return
+                abs_t = os.path.abspath(os.path.expanduser(target or "."))
+                win.set_status("Listando %s..." % abs_t)
+
+                def _on_list(out: str):
+                    if not _tree_alive():
+                        return
+                    if out.startswith(("[ERRO]", "[NEGADO]")):
+                        insert_colored(preview, out + "\n", "crimson", clear=True)
+                        win.set_status("Acesso negado ou invalido")
+                        return
+                    cur_dir["path"] = abs_t
+                    path_var.set(abs_t)
+                    try:
+                        for iid in tree.get_children():
+                            tree.delete(iid)
+                        item_map.clear()
+                        for raw_ln in out.splitlines()[1:]:
+                            s = raw_ln.strip()
+                            if s.startswith("[DIR]"):
+                                dname = s[5:].strip()
+                                iid = tree.insert("", tk.END, text="[+] " + dname, values=("Pasta", "-"))
+                                item_map[iid] = ("dir", os.path.join(abs_t, dname))
+                            elif raw_ln.startswith("  ") and not s.startswith("...") and not s.endswith("arquivo(s)"):
+                                fname = raw_ln[2:42].strip()
+                                size_col = raw_ln[42:53].strip()
+                                if fname:
+                                    iid = tree.insert("", tk.END, text="    " + fname, values=("Arquivo", size_col))
+                                    item_map[iid] = ("file", os.path.join(abs_t, fname))
+                        win.set_status("%d item(ns) em %s" % (len(item_map), abs_t))
+                    except tk.TclError:
+                        pass
+
+                run_action_async("files", "list", {"path": abs_t}, "listar %s" % abs_t, _on_list)
+
+            def _safe_tree_selection():
+                if not _tree_alive():
+                    return ()
+                try:
+                    return tree.selection()
+                except tk.TclError:
+                    return ()
+
+            def do_copy_item():
+                sel = _safe_tree_selection()
+                if not sel or sel[0] not in item_map:
+                    win.set_status("Selecione um arquivo ou pasta para copiar")
+                    return
+                _, full = item_map[sel[0]]
+                ui_state["file_clipboard"] = {"mode": "copy", "path": full}
+                sync_file_clip_ui()
+                push_toast("Copiar Arquivo", "Pronto para colar: %s" % os.path.basename(full), "info")
+
+            def do_cut_item():
+                sel = _safe_tree_selection()
+                if not sel or sel[0] not in item_map:
+                    win.set_status("Selecione um arquivo ou pasta para recortar")
+                    return
+                _, full = item_map[sel[0]]
+                ui_state["file_clipboard"] = {"mode": "cut", "path": full}
+                sync_file_clip_ui()
+                push_toast("Recortar Arquivo", "Pronto para mover: %s" % os.path.basename(full), "warn")
+
+            def do_paste_item():
+                if not _tree_alive():
+                    return
+                mode = ui_state["file_clipboard"]["mode"]
+                src = ui_state["file_clipboard"]["path"]
+                if not mode or not src:
+                    win.set_status("Area de transferencia de arquivos vazia")
+                    return
+                dst_dir = cur_dir["path"]
+                verb = "copy" if mode == "copy" else "move"
+                action_label = "copiar" if mode == "copy" else "mover (recortar/colar)"
+
+                def _after_paste(out: str):
+                    insert_colored(preview, out + "\n", clear=True)
+                    if mode == "cut" and not out.startswith(("[ERRO]", "[NEGADO]", "[CANCELADO]")):
+                        ui_state["file_clipboard"] = {"mode": "", "path": ""}
+                        sync_file_clip_ui()
+                    if not out.startswith(("[ERRO]", "[NEGADO]", "[CANCELADO]")):
+                        push_toast("Colar Concluido", out, "ok")
+                        load_dir(dst_dir)
+
+                run_action_async("files", verb, {"src": src, "dst": dst_dir}, "%s %s para %s" % (action_label, os.path.basename(src), dst_dir), _after_paste)
+
+            def copy_item_path():
+                sel = _safe_tree_selection()
+                target = item_map[sel[0]][1] if (sel and sel[0] in item_map) else cur_dir["path"]
+                root.clipboard_clear()
+                root.clipboard_append(target)
+                win.set_status("Caminho copiado: %s" % target)
+
+            for clbl, cfn, cfg_fg in (
+                ("Copiar (Ctrl+C)", do_copy_item, p["cyan"]),
+                ("Recortar (Ctrl+X)", do_cut_item, p["amber"]),
+                ("Colar (Ctrl+V)", do_paste_item, p["emerald"]),
+                ("Copiar Caminho", copy_item_path, p["text"]),
+            ):
+                tk.Button(clip_bar, text=clbl, command=cfn, bg=p["surface"], fg=cfg_fg, font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3, pady=3)
+
+            def on_select(_evt=None):
+                sel = _safe_tree_selection()
+                if not sel or sel[0] not in item_map:
+                    return
+                kind, full = item_map[sel[0]]
+                selected_item["kind"] = kind
+                selected_item["path"] = full
+                if kind == "file":
+                    try:
+                        if prev_title.winfo_exists():
+                            prev_title.configure(text=os.path.basename(full))
+                    except tk.TclError:
+                        return
+                    run_action_async(
+                        "files",
+                        "stat",
+                        {"path": full},
+                        "metadados %s" % full,
+                        lambda st_out: run_action_async("files", "read", {"path": full}, "ler %s" % full, lambda rd_out: insert_colored(preview, st_out + "\n" + ("-" * 52) + "\n" + rd_out + "\n", clear=True)),
+                    )
+
+            def on_dbl_click(_evt=None):
+                sel = _safe_tree_selection()
+                if not sel or sel[0] not in item_map:
+                    return
+                kind, full = item_map[sel[0]]
+                if kind == "dir":
+                    load_dir(full)
+                else:
+                    open_editor(full)
+
+            def on_tree_rclick(event):
+                if not _tree_alive():
+                    return
+                try:
+                    iid = tree.identify_row(event.y)
+                    if iid:
+                        tree.selection_set(iid)
+                except tk.TclError:
+                    return
+                p_cur = wm.palette
+                m = tk.Menu(root, tearoff=0, bg=p_cur["surface"], fg=p_cur["text"], activebackground=p_cur["cyan"], activeforeground="#060A14")
+                m.add_command(label="Abrir", command=on_dbl_click)
+                m.add_separator()
+                m.add_command(label="Copiar      (Ctrl+C)", command=do_copy_item)
+                m.add_command(label="Recortar    (Ctrl+X)", command=do_cut_item)
+                m.add_command(label="Colar aqui  (Ctrl+V)", command=do_paste_item)
+                m.add_separator()
+                m.add_command(label="Copiar Caminho", command=copy_item_path)
+                try:
+                    m.tk_popup(event.x_root, event.y_root)
+                finally:
+                    m.grab_release()
+
+            tree.bind("<<TreeviewSelect>>", on_select)
+            tree.bind("<Double-Button-1>", on_dbl_click)
+            tree.bind("<Button-3>", on_tree_rclick)
+            tree.bind("<Control-c>", lambda _e: (do_copy_item(), "break")[1])
+            tree.bind("<Control-C>", lambda _e: (do_copy_item(), "break")[1])
+            tree.bind("<Control-x>", lambda _e: (do_cut_item(), "break")[1])
+            tree.bind("<Control-X>", lambda _e: (do_cut_item(), "break")[1])
+            tree.bind("<Control-v>", lambda _e: (do_paste_item(), "break")[1])
+            tree.bind("<Control-V>", lambda _e: (do_paste_item(), "break")[1])
+
+            for pl_lbl, pl_path in (
+                ("Workspace", base_root),
+                ("onixos/", os.path.join(base_root, "onixos")),
+                ("onix-installer/", os.path.join(base_root, "onix-installer")),
+                ("native/", os.path.join(base_root, "native")),
+                ("web-dashboard/", os.path.join(base_root, "web-dashboard")),
+                ("Home (~)", os.path.expanduser("~")),
+            ):
+                tk.Button(places, text=pl_lbl, command=lambda tgt=pl_path: load_dir(tgt), bg=p["card"], fg=p["text"], activebackground=p["amber"], activeforeground="#060A14", font=("Segoe UI", 8), anchor="w", relief=tk.FLAT, padx=10, pady=5, cursor="hand2").pack(fill=tk.X, padx=6, pady=2)
+
+            def go_up():
+                parent = os.path.dirname(cur_dir["path"])
+                if parent:
+                    load_dir(parent)
+
+            def do_mkdir():
+                name = simpledialog.askstring("Nova Pasta (Confirmacao s/N)", "Nome da nova pasta:", parent=root)
+                if not name:
+                    return
+                new_p = os.path.join(cur_dir["path"], name.strip())
+                run_action_async("files", "mkdir", {"path": new_p}, "criar pasta %s" % new_p, lambda out: (insert_colored(preview, out + "\n", clear=True), load_dir(cur_dir["path"])))
+
+            def do_search():
+                q = simpledialog.askstring("Buscar Arquivos", "Termo de busca na pasta atual:", parent=root)
+                if not q:
+                    return
+                run_action_async("files", "search", {"query": q.strip(), "path": cur_dir["path"]}, "buscar '%s'" % q.strip(), lambda out: insert_colored(preview, out + "\n", clear=True))
+
+            for lbl, fn in (("..", go_up), ("Atualizar", lambda: load_dir(path_var.get())), ("Buscar", do_search), ("+ Pasta", do_mkdir)):
+                tk.Button(nav, text=lbl, command=fn, bg=p["card"], fg=p["text"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=3, pady=5)
+
+            p_entry = tk.Entry(nav, textvariable=path_var, bg=p["card"], fg=p["text"], font=("Consolas", 9), relief=tk.FLAT)
+            p_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6, pady=5, ipady=3)
+            p_entry.bind("<Return>", lambda _e: load_dir(path_var.get()))
+            attach_clipboard_menu(p_entry, readonly=False)
+
+            sync_file_clip_ui()
+            load_dir(base_root)
+            return win
+
+        # =====================================================================
+        # APP 3: MONITOR DO SISTEMA
+        # =====================================================================
+        def open_system_monitor():
+            win = wm.open_window("Monitor do Sistema & Processos", icon_tag="MON", width=890, height=560, singleton_key="app_monitor")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            top_bar = tk.Frame(win.content, bg=p["surface"])
+            top_bar.pack(fill=tk.X)
+
+            auto_var = tk.BooleanVar(value=False)
+            tk.Checkbutton(top_bar, text="Auto-Atualizar (5s)", variable=auto_var, bg=p["surface"], fg=p["emerald"], selectcolor=p["card"], activebackground=p["surface"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=10, pady=5)
+
+            gauges = tk.Frame(win.content, bg=p["win_bg"])
+            gauges.pack(fill=tk.X, padx=8, pady=(8, 4))
+
+            def make_gauge(parent, title: str):
+                box = tk.Frame(parent, bg=p["card"], padx=10, pady=6, highlightthickness=1, highlightbackground=p["border_inactive"])
+                box.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+                lbl = tk.Label(box, text="%s: --%%" % title, bg=p["card"], fg=p["text"], font=("Consolas", 8, "bold"), anchor="w")
+                lbl.pack(fill=tk.X)
+                cv = tk.Canvas(box, height=10, bg="#050912", highlightthickness=0)
+                cv.pack(fill=tk.X, pady=(4, 0))
+                return lbl, cv
+
+            ram_lbl, ram_cv = make_gauge(gauges, "MEMORIA RAM")
+            disk_lbl, disk_cv = make_gauge(gauges, "ARMAZENAMENTO")
+
+            nb = ttk.Notebook(win.content)
+            nb.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            def make_tab(title: str):
+                f = tk.Frame(nb, bg=p["win_bg"])
+                nb.add(f, text=title)
+                h, t = make_scrolled_text(f, font=("Consolas", 9), bg="#050912", readonly=True)
+                h.pack(fill=tk.BOTH, expand=True)
+                return f, h, t
+
+            _, _, txt_sys = make_tab("Sistema")
+            f_proc, h_proc, txt_proc = make_tab("Processos")
+            _, _, txt_net = make_tab("Rede & Portas")
+            _, _, txt_hw = make_tab("Hardware & Discos")
+            _, _, txt_sup = make_tab("Supervisor & EventBus")
+
+            pbar = tk.Frame(f_proc, bg=p["surface"])
+            pbar.pack(fill=tk.X, before=h_proc)
+            tk.Label(pbar, text="Filtro:", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(8, 4))
+            pfilt = tk.StringVar()
+            pe = tk.Entry(pbar, textvariable=pfilt, bg=p["card"], fg=p["text"], font=("Consolas", 9), relief=tk.FLAT, width=22)
+            pe.pack(side=tk.LEFT, padx=4, pady=5, ipady=2)
+            attach_clipboard_menu(pe, readonly=False)
+
+            def refresh_procs():
+                run_action_async("process", "list", {"limit": 30, "filter_name": pfilt.get().strip()}, "listar processos", lambda o: insert_colored(txt_proc, o + "\n", clear=True))
+
+            pe.bind("<Return>", lambda _e: refresh_procs())
+            tk.Button(pbar, text="Filtrar / Atualizar", command=refresh_procs, bg=p["emerald"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, cursor="hand2").pack(side=tk.LEFT, padx=6)
+
+            def refresh_all():
+                if win._closed:
+                    return
+                win.set_status("Coletando telemetria...")
+                try:
+                    u = shutil.disk_usage(os.getcwd())
+                    dpct = int((u.used / u.total) * 100) if u.total else 0
+                    disk_lbl.configure(text="ARMAZENAMENTO: %d%% (%.1f GB livres)" % (dpct, u.free / (1024 ** 3)))
+                    draw_mini_bar(disk_cv, dpct)
+                except OSError:
+                    pass
+
+                def _on_sys(o1):
+                    m = re.search(r"\((\d+)% em uso\)", o1)
+                    if m:
+                        rp = int(m.group(1))
+                        ram_lbl.configure(text="MEMORIA RAM: %d%% em uso" % rp)
+                        draw_mini_bar(ram_cv, rp)
+                    run_action_async("linux", "resources", {}, "recursos", lambda o2: insert_colored(txt_sys, o1 + "\n\n" + o2 + "\n", clear=True))
+
+                run_action_async("system", "info", {}, "telemetria sistema", _on_sys)
+                refresh_procs()
+                run_action_async("process", "ports_map", {}, "portas/PID", lambda o1: run_action_async("network", "firewall_status", {}, "firewall", lambda o2: run_action_async("network", "interfaces", {}, "interfaces", lambda o3: insert_colored(txt_net, o2 + "\n\n" + o1 + "\n\n" + o3 + "\n", clear=True))))
+                run_action_async("hardware", "inventory", {}, "inventario", lambda o1: run_action_async("hardware", "storage_health", {}, "discos", lambda o2: run_action_async("hardware", "power_status", {}, "energia", lambda o3: run_action_async("hardware", "usb_audit", {}, "USB", lambda o4: insert_colored(txt_hw, o1 + "\n\n" + o2 + "\n\n" + o3 + "\n\n" + o4 + "\n", clear=True)))))
+                sup_txt = self.router.supervisor.report(self.router.agents.keys()) + "\n\n=== Ultimos Eventos (EventBus) ===\n"
+                for ev in self.router.event_bus.recent(15):
+                    sup_txt += "  %s [%-16s] %s\n" % (ev["ts"], ev["topic"], ev["payload"])
+                insert_colored(txt_sup, sup_txt, clear=True)
+                win.set_status("Atualizado as %s" % time.strftime("%H:%M:%S"))
+
+            tk.Button(top_bar, text="Atualizar Tudo", command=refresh_all, bg=p["emerald"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=12, pady=4, cursor="hand2").pack(side=tk.RIGHT, padx=8, pady=5)
+
+            def auto_tick():
+                if win._closed:
+                    return
+                if auto_var.get():
+                    refresh_all()
+                root.after(5000, auto_tick)
+
+            refresh_all()
+            root.after(5000, auto_tick)
+            return win
+
+        # =====================================================================
+        # APP 4: CENTRO DE SEGURANCA & DEFESA
+        # =====================================================================
+        def open_security_center():
+            win = wm.open_window("Centro de Seguranca & Defesa", icon_tag="SEC", width=880, height=550, singleton_key="app_security")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            body = tk.Frame(win.content, bg=p["win_bg"])
+            body.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            sidebar = tk.Frame(body, bg=p["surface"], width=220)
+            sidebar.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 6))
+            sidebar.pack_propagate(False)
+            tk.Label(sidebar, text="CONTROLES DEFENSIVOS", bg=p["surface"], fg=p["violet"], font=("Segoe UI", 8, "bold"), padx=10, pady=8).pack(anchor="w")
+
+            right_panel = tk.Frame(body, bg=p["win_bg"])
+            right_panel.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+
+            sec_hdr = tk.Frame(right_panel, bg=p["surface"])
+            sec_hdr.pack(fill=tk.X)
+            tk.Label(sec_hdr, text="Relatorio & Diagnostico", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), padx=10, pady=4).pack(side=tk.LEFT)
+
+            out_holder, out_box = make_scrolled_text(right_panel, font=("Consolas", 9), bg="#050912", readonly=True)
+            out_holder.pack(fill=tk.BOTH, expand=True)
+
+            tk.Button(
+                sec_hdr,
+                text="Copiar Relatorio",
+                command=lambda: (text_copy(out_box), win.set_status("Relatorio copiado para Area de Transferencia")),
+                bg=p["card"],
+                fg=p["cyan"],
+                font=("Segoe UI", 8, "bold"),
+                relief=tk.FLAT,
+                padx=10,
+                pady=2,
+                cursor="hand2",
+            ).pack(side=tk.RIGHT, padx=6, pady=3)
+
+            def run_sec(ag, vb, args, title):
+                win.set_status("Executando %s..." % title)
+                run_action_async(ag, vb, args, title, lambda o: (insert_colored(out_box, "=== %s ===\n%s\n" % (title, o), clear=True), win.set_status("Concluido: %s" % title)))
+
+            def run_prompt_shield():
+                sample = simpledialog.askstring("Prompt Shield", "Cole o texto para analise anti-injection / Trojan Source:", parent=root)
+                if sample:
+                    run_sec("shield", "prompt_shield", {"text": sample}, "Prompt Shield")
+
+            for lbl, fn in (
+                ("Relatorio Executivo", lambda: run_sec("defense", "security_report", {"fmt": "text"}, "Relatorio Executivo")),
+                ("Postura & Hardening", lambda: run_sec("defense", "hardening_check", {}, "Postura Defensiva")),
+                ("Motores Nativos (FFI)", lambda: run_sec("defense", "native_status", {}, "Motores Poliglotas")),
+                ("Hardening de Kernel", lambda: run_sec("linux", "kernel_hardening", {}, "Kernel Hardening")),
+                ("Auditoria SHA-256", lambda: run_sec("defense", "audit_verify", {}, "Cadeia SHA-256")),
+                ("Ultimos Eventos Log", lambda: run_sec("defense", "audit_tail", {"limit": 20}, "Ultimos 20 Eventos")),
+                ("FIM: Criar Baseline (s/N)", lambda: run_sec("defense", "fim_baseline", {"path": "."}, "FIM Baseline")),
+                ("FIM: Verificar Integridade", lambda: run_sec("defense", "fim_verify", {}, "FIM Verificacao")),
+                ("Scanner de Segredos", lambda: run_sec("defense", "secret_scan", {"path": "."}, "Scanner de Segredos")),
+                ("Analise de Entropia", lambda: run_sec("defense", "entropy_scan", {"path": "."}, "Entropia de Shannon")),
+                ("Escudo: Matriz Ameacas", lambda: run_sec("shield", "threat_matrix", {}, "Matriz de Contra-Medidas")),
+                ("Escudo: Persistencia", lambda: run_sec("shield", "persistence_audit", {}, "Auditoria Persistencia")),
+                ("Escudo: Exfiltracao", lambda: run_sec("shield", "net_exfil_audit", {}, "Auditoria Exfiltracao")),
+                ("Escudo: Verificar Canarios", lambda: run_sec("shield", "canary_check", {}, "Verificacao Canarios")),
+                ("Escudo: Prompt Shield...", run_prompt_shield),
+            ):
+                tk.Button(sidebar, text=lbl, command=fn, bg=p["card"], fg=p["text"], activebackground=p["violet"], activeforeground="#060A14", font=("Segoe UI", 8), anchor="w", relief=tk.FLAT, padx=10, pady=4, cursor="hand2").pack(fill=tk.X, padx=6, pady=2)
+
+            run_sec("defense", "security_report", {"fmt": "text"}, "Relatorio Executivo")
+            return win
+
+        # =====================================================================
+        # APP 5: BLOCO DE NOTAS SEGURO (BARRA COMPLETA COPIAR / RECORTAR / COLAR)
+        # =====================================================================
+        def open_editor(file_path: str = ""):
+            win = wm.open_window("Bloco de Notas Seguro", icon_tag="EDIT", width=760, height=500)
+            p = wm.palette
+            bar = tk.Frame(win.content, bg=p["surface"])
+            bar.pack(fill=tk.X)
+
+            path_var = tk.StringVar(value=file_path or os.path.join(self.config.workdir, "nota.txt"))
+            tk.Label(bar, text="Arquivo:", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 4))
+            pe = tk.Entry(bar, textvariable=path_var, bg=p["card"], fg=p["text"], font=("Consolas", 9), relief=tk.FLAT)
+            pe.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=6, ipady=2)
+            attach_clipboard_menu(pe, readonly=False)
+
+            edit_bar = tk.Frame(win.content, bg=p["card"])
+            edit_bar.pack(fill=tk.X)
+
+            ed_holder, editor = make_scrolled_text(win.content, font=("Consolas", 10), bg="#050912", readonly=False)
+            ed_holder.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            for elbl, efn, efg in (
+                ("Copiar (Ctrl+C)", lambda: (text_copy(editor), win.set_status("Texto copiado")), p["cyan"]),
+                ("Recortar (Ctrl+X)", lambda: (text_cut(editor), win.set_status("Texto recortado")), p["amber"]),
+                ("Colar (Ctrl+V)", lambda: (text_paste(editor), win.set_status("Texto colado")), p["emerald"]),
+                ("Selecionar Tudo (Ctrl+A)", lambda: text_select_all(editor), p["text"]),
+            ):
+                tk.Button(edit_bar, text=elbl, command=efn, bg=p["surface"], fg=efg, font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3, pady=3)
+
+            def do_open():
+                fp = path_var.get().strip()
+                if not fp:
+                    return
+                run_action_async("files", "read", {"path": fp}, "ler %s" % fp, lambda out: (editor.delete("1.0", tk.END), editor.insert("1.0", out), win.set_status("Aberto: %s" % fp)))
+
+            def do_save():
+                fp = path_var.get().strip()
+                if not fp:
+                    return
+                data = editor.get("1.0", "end-1c")
+                run_action_async("files", "write", {"path": fp, "content": data}, "salvar %d caracteres em %s" % (len(data), fp), lambda out: (win.set_status(out), push_toast("Bloco de Notas", out, "ok" if "gravado" in out else "warn")))
+
+            tk.Button(bar, text="Abrir", command=do_open, bg=p["card"], fg=p["text"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=3)
+            tk.Button(bar, text="Salvar (s/N)", command=do_save, bg=p["emerald"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=12, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=(3, 8))
+
+            if file_path:
+                do_open()
+            return win
+
+        # =====================================================================
+        # APP 6: CONFIGURACOES DO SISTEMA & TEMAS AO VIVO
+        # =====================================================================
+        def redraw_all_icons():
+            p = wm.palette
+            for cv, tag, card, lbl in ui_state["icon_canvases"]:
+                accent = p.get(APP_ACCENT_KEYS.get(tag, "cyan"), p["cyan"])
+                card.configure(bg=p["desktop"], highlightbackground=p["desktop"])
+                cv.configure(bg=p["desktop"])
+                lbl.configure(bg=p["desktop"], fg=p["text"])
+                _draw_vector_icon(cv, tag, accent, p["card"], p["text"], size=44)
+            for cv, tag, wrap in ui_state["dock_canvases"]:
+                accent = p.get(APP_ACCENT_KEYS.get(tag, "cyan"), p["cyan"])
+                wrap.configure(bg=p["taskbar"])
+                cv.configure(bg=p["taskbar"])
+                _draw_vector_icon(cv, tag, accent, p["card"], p["text"], size=32)
+
+        def apply_desktop_theme(tkey: str):
+            if tkey not in DESKTOP_THEMES:
+                return
+            wm.set_theme(tkey)
+            p = wm.palette
+            root.configure(bg=p["desktop"])
+            workspace.configure(bg=p["desktop"])
+            topbar.configure(bg=p["desktop"])
+            topbar_line.configure(bg=p["desktop_grid"])
+            left_island.configure(bg=p["taskbar"], highlightbackground=p["border_inactive"])
+            center_island.configure(bg=p["taskbar"], highlightbackground=p["border_active"])
+            island_ai_lbl.configure(bg=p["card"], fg=p["cyan"])
+            start_btn.configure(bg=p["cyan"], fg="#05070E")
+            ws_bar.configure(bg=p["taskbar"])
+            active_win_lbl.configure(bg=p["taskbar"])
+            clock_lbl.configure(bg=p["taskbar"], fg=p["text"])
+            tray.configure(bg=p["taskbar"], highlightbackground=p["border_inactive"])
+            cc_btn.configure(bg=p["card"], fg=p["violet"])
+            domain_badge.configure(bg=p["card"], fg=p.get(dom_meta["color_key"], p["cyan"]))
+            notif_btn.configure(bg=p["card"], fg=p["cyan"] if ui_state["notifications"] else p["muted"])
+            audit_badge.configure(bg=p["card"])
+            busy_badge.configure(bg=p["taskbar"], fg=p["emerald"])
+            update_clip_badge()
+            dock_shell.configure(bg=p["desktop"])
+            dock_pill.configure(bg=p["taskbar"], highlightbackground=p["border_active"])
+            dock_apps_frame.configure(bg=p["taskbar"])
+            taskbar_wins.configure(bg=p["taskbar"])
+            search_btn.configure(bg=p["card"], fg=p["cyan"])
+            icon_col.configure(bg=p["desktop"])
+            desk_widget.configure(bg=p["surface"], highlightbackground=p["border_active"])
+            dw_top_accent.configure(bg=p["cyan"])
+            dw_hdr.configure(bg=p["surface"])
+            dw_time_lbl.configure(bg=p["surface"], fg=p["text"])
+            dw_date_lbl.configure(bg=p["surface"], fg=p["cyan"])
+            dw_bars.configure(bg=p["surface"])
+            dw_ring_row.configure(bg=p["surface"])
+            dw_ram_lbl.configure(bg=p["surface"], fg=p["muted"])
+            dw_disk_lbl.configure(bg=p["surface"], fg=p["muted"])
+            dw_sec_lbl.configure(bg=p["card"])
+            dw_prompt_row.configure(bg=p["surface"])
+            dw_btn_row.configure(bg=p["surface"])
+            apply_ttk_theme()
+            redraw_all_icons()
+            draw_wallpaper()
+            refresh_desktop_widget()
+            push_toast("Concept Theme", "Tema espacial ativo: %s" % DESKTOP_THEMES[tkey]["name"], "ok")
+
+        def toggle_control_center():
+            if ui_state["cc_drawer"] is not None:
+                ui_state["cc_drawer"].destroy()
+                ui_state["cc_drawer"] = None
+                return
+            close_popups()
+            p = wm.palette
+            cc = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=p["violet"])
+            tk.Frame(cc, bg=p["violet"], height=2).pack(fill=tk.X)
+            aw, _ = wm.workspace_size()
+            cc.place(x=max(12, aw - 332), y=12, width=318)
+            cc.lift()
+            ui_state["cc_drawer"] = cc
+
+            hdr = tk.Frame(cc, bg=p["title_active"], padx=12, pady=8)
+            hdr.pack(fill=tk.X)
+            tk.Label(hdr, text="CONTROL CENTER // CONCEPT OS", bg=p["title_active"], fg=p["violet"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT)
+            tk.Label(hdr, text="DOM: %s" % dom_meta["label"], bg=p["card"], fg=p.get(dom_meta["color_key"], p["cyan"]), font=("Consolas", 7, "bold"), padx=6, pady=2).pack(side=tk.RIGHT)
+
+            body = tk.Frame(cc, bg=p["surface"], padx=12, pady=10)
+            body.pack(fill=tk.BOTH, expand=True)
+
+            tk.Label(body, text="TEMAS ESPACIAIS (1 CLIQUE)", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(0, 6))
+            sw_grid = tk.Frame(body, bg=p["surface"])
+            sw_grid.pack(fill=tk.X)
+            for idx_t, (tk_k, meta) in enumerate(DESKTOP_THEMES.items()):
+                r_i, c_i = divmod(idx_t, 3)
+                tk.Button(
+                    sw_grid,
+                    text=tk_k.capitalize(),
+                    command=lambda k=tk_k: (apply_desktop_theme(k), close_popups()),
+                    bg=meta["card"],
+                    fg=meta["cyan"],
+                    font=("Segoe UI", 8, "bold"),
+                    relief=tk.FLAT,
+                    pady=6,
+                    highlightthickness=1,
+                    highlightbackground=meta["border_active"],
+                    cursor="hand2",
+                ).grid(row=r_i, column=c_i, sticky="nsew", padx=3, pady=3)
+                sw_grid.columnconfigure(c_i, weight=1)
+
+            tk.Label(body, text="CONEXAO & AMBIENTE", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(10, 4))
+            act_row = tk.Frame(body, bg=p["surface"])
+            act_row.pack(fill=tk.X)
+            for al, afn in (
+                ("Pontos HUD", lambda: (ui_state.__setitem__("show_grid", not ui_state["show_grid"]), draw_wallpaper())),
+                ("Telemetria", lambda: (ui_state.__setitem__("show_widget", not ui_state["show_widget"]), position_desktop_widget())),
+                ("Edge Snap", lambda: (setattr(wm, "edge_snap_enabled", not wm.edge_snap_enabled), push_toast("Edge Snap", "Ativo: %s" % wm.edge_snap_enabled, "info"))),
+            ):
+                tk.Button(act_row, text=al, command=afn, bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=6, pady=5, cursor="hand2").pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
+
+            tk.Label(body, text="ACOES RAPIDAS ZERO-TRUST", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(10, 4))
+            tk.Button(body, text="Gerar Snapshot Declarativo (NixOS SHA-256)", command=lambda: (close_popups(), open_terminal("sistema snapshot")), bg=p["card"], fg=p["emerald"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
+            tk.Button(body, text="Abrir Onix Office (Planilha Benchmark SOs)", command=lambda: (close_popups(), launch_app("office")), bg=p["cyan"], fg="#05070E", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
+
+        cc_btn.configure(command=toggle_control_center)
+
+        def open_settings():
+            win = wm.open_window("Configuracoes do Sistema", icon_tag="CFG", width=790, height=510, singleton_key="app_settings")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            nb = ttk.Notebook(win.content)
+            nb.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            tab_app = tk.Frame(nb, bg=p["win_bg"], padx=16, pady=14)
+            nb.add(tab_app, text="Aparencia & Janelas")
+            tk.Label(tab_app, text="Paleta de Tema Visual (aplicacao imediata):", bg=p["win_bg"], fg=p["cyan"], font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 10))
+
+            theme_row = tk.Frame(tab_app, bg=p["win_bg"])
+            theme_row.pack(fill=tk.X, pady=4)
+            for tkey, meta in DESKTOP_THEMES.items():
+                tk.Button(theme_row, text=meta["name"], command=lambda k=tkey: apply_desktop_theme(k), bg=meta["card"], fg=meta["cyan"], font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=14, pady=9, highlightthickness=1, highlightbackground=meta["border_active"], cursor="hand2").pack(side=tk.LEFT, padx=6)
+
+            grid_var = tk.BooleanVar(value=ui_state["show_grid"])
+            snap_var = tk.BooleanVar(value=wm.edge_snap_enabled)
+            wid_var = tk.BooleanVar(value=ui_state["show_widget"])
+
+            tk.Checkbutton(tab_app, text="Exibir grade geometrica no papel de parede", variable=grid_var, command=lambda: (ui_state.__setitem__("show_grid", bool(grid_var.get())), draw_wallpaper()), bg=p["win_bg"], fg=p["text"], selectcolor=p["card"], font=("Segoe UI", 9)).pack(anchor="w", pady=(16, 4))
+            tk.Checkbutton(tab_app, text="Exibir Widget de Telemetria na Area de Trabalho", variable=wid_var, command=lambda: (ui_state.__setitem__("show_widget", bool(wid_var.get())), position_desktop_widget()), bg=p["win_bg"], fg=p["text"], selectcolor=p["card"], font=("Segoe UI", 9)).pack(anchor="w", pady=4)
+            tk.Checkbutton(tab_app, text="Aero/Edge Snap com Ghost Preview ao arrastar para bordas", variable=snap_var, command=lambda: setattr(wm, "edge_snap_enabled", bool(snap_var.get())), bg=p["win_bg"], fg=p["text"], selectcolor=p["card"], font=("Segoe UI", 9)).pack(anchor="w", pady=4)
+
+            tab_sec = tk.Frame(nb, bg=p["win_bg"], padx=12, pady=10)
+            nb.add(tab_sec, text="Seguranca & Zero-Trust")
+            sh, sec_txt = make_scrolled_text(tab_sec, font=("Consolas", 9), bg="#050912", readonly=False)
+            sh.pack(fill=tk.BOTH, expand=True)
+            pub = self.config.to_public_dict()
+            sec_info = [
+                "=== Politica Zero-Trust Ativa ===",
+                "  Dominio Seguranca : %s (%s)" % (dom_meta["label"], dom_meta["desc"]),
+                "  Agentes fechados  : %d (%s)" % (len(self.router.agents), ", ".join(sorted(self.router.agents))),
+                "  Verbos proibidos  : %s" % ", ".join(sorted(self.router.policy.denied_verbs)),
+                "  Bloq. por dominio : %s" % (", ".join(sorted(self.router.policy.domain_denied_verbs)) or "nenhum"),
+                "  Confirmacao s/N   : %s" % ", ".join(sorted(self.router.policy.confirm_verbs)),
+                "  File Jail ativo   : %s" % ("SIM (%s)" % ", ".join(pub["file_jail_roots"]) if pub["file_jail_enabled"] else "nao (use --jail <pasta>)"),
+                "  Trilha SHA-256    : %s" % pub["audit_log_path"],
+                "  Endpoint IA       : %s (token=%s)" % (pub["onix_api_url"], "sim" if pub["onix_api_token_set"] else "nao"),
+                "",
+                "=== Motores Nativos (NativeBridge FFI) ===",
+            ]
+            for k, v in get_native_bridge().status().items():
+                sec_info.append("  %-22s: %s" % (k, v))
+            sec_txt.insert("1.0", "\n".join(sec_info))
+            sec_txt.configure(state=tk.DISABLED)
+
+            tab_about = tk.Frame(nb, bg=p["win_bg"], padx=12, pady=10)
+            nb.add(tab_about, text="Atalhos & Sobre")
+            ah, ab_txt = make_scrolled_text(tab_about, font=("Consolas", 9), bg="#050912", readonly=False)
+            ah.pack(fill=tk.BOTH, expand=True)
+            ab_txt.insert(
+                "1.0",
+                "ONIX OS v%s - Modern Desktop Environment Zero-Trust\n"
+                "Nucleo IA ativo: %s (%s)\n\n"
+                "=== Atalhos de Teclado ===\n"
+                "  Ctrl + C / X / V / A : Copiar / Recortar / Colar / Selecionar Tudo (Texto & Arquivos)\n"
+                "  Ctrl + Shift + V     : Historico da Area de Transferencia (Win+V)\n"
+                "  Ctrl + Space         : Busca Rapida / Spotlight\n"
+                "  Ctrl + 1 .. 4        : Alternar Area de Trabalho Virtual (1 a 4)\n"
+                "  Alt + Setas          : Snap Esquerda / Direita / Maximizar / Restaurar\n"
+                "  Ctrl + Tab           : Alternar foco entre janelas\n"
+                "  Ctrl + W             : Fechar janela ativa\n"
+                "  Ctrl + Shift + T     : Abrir Terminal Onix\n"
+                % (self.config.version, self.core.name, self.origin),
+            )
+            ab_txt.configure(state=tk.DISABLED)
+            return win
+
+        # =====================================================================
+        # APP 7: CENTRAL DE AJUDA
+        # =====================================================================
+        def open_help_window():
+            win = wm.open_window("Central de Ajuda & Guias", icon_tag="HELP", width=770, height=500, singleton_key="app_help")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            bar = tk.Frame(win.content, bg=p["surface"])
+            bar.pack(fill=tk.X)
+            q_var = tk.StringVar()
+            tk.Label(bar, text="Buscar:", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 4))
+            qe = tk.Entry(bar, textvariable=q_var, bg=p["card"], fg=p["text"], font=("Consolas", 9), relief=tk.FLAT)
+            qe.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=6, ipady=2)
+            attach_clipboard_menu(qe, readonly=False)
+
+            hh, txt = make_scrolled_text(win.content, font=("Consolas", 9), bg="#050912", readonly=True)
+            hh.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            def do_search(_e=None):
+                insert_colored(txt, self.help_system.search(q_var.get().strip(), active_mode=self.prompt_engine.mode) + "\n", clear=True)
+
+            qe.bind("<Return>", do_search)
+            tk.Button(bar, text="Pesquisar", command=do_search, bg=p["emerald"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
+            tk.Button(bar, text="Tour", command=lambda: insert_colored(txt, self.help_system.tour() + "\n", clear=True), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
+            tk.Button(bar, text="Guia Auditoria", command=lambda: insert_colored(txt, self.help_system.guide("auditoria") + "\n", clear=True), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=(3, 8))
+
+            insert_colored(txt, self.help_system.tour() + "\n", clear=True)
+            return win
+
+        # =====================================================================
+        # APP 8: ONIX OFFICE SUITE (WRITER + CALC + SLIDES)
+        # =====================================================================
+        def open_office_suite():
+            from onixos.office.gui_app import build_office_suite
+
+            win = wm.open_window("Onix Office Suite (Writer / Calc / Slides)", icon_tag="OFF", width=1060, height=640, singleton_key="app_office")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            build_office_suite(
+                win.content,
+                root,
+                self.config,
+                palette=wm.palette,
+                on_status=win.set_status,
+                on_toast=push_toast,
+                attach_clip_fn=attach_clipboard_menu,
+            )
+            return win
+
+        APP_LAUNCHERS = {
+            "terminal": open_terminal,
+            "office": open_office_suite,
+            "files": open_file_explorer,
+            "monitor": open_system_monitor,
+            "security": open_security_center,
+            "editor": open_editor,
+            "settings": open_settings,
+            "help": open_help_window,
+        }
+
+        def launch_app(app_key: str):
+            close_popups()
+            fn = APP_LAUNCHERS.get(app_key)
+            if fn:
+                fn()
+
+        for wl, wfn in (
+            ("Office", lambda: launch_app("office")),
+            ("Arquivos", lambda: launch_app("files")),
+            ("Seguranca", lambda: launch_app("security")),
+        ):
+            tk.Button(dw_btn_row, text=wl, command=wfn, bg=PALETTE["card"], fg=PALETTE["cyan"], activebackground=PALETTE["cyan"], activeforeground="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=3, expand=True, fill=tk.X)
+
+        # === BUSCA SPOTLIGHT (Ctrl+Space) ===
+        def toggle_spotlight():
+            if popups["spotlight"] is not None:
+                close_popups()
+                return
+            close_popups()
+            p = wm.palette
+            sp = tk.Frame(workspace, bg=p["surface"], highlightthickness=2, highlightbackground=p["cyan"])
+            aw, ah = wm.workspace_size()
+            sw, sh = 560, 360
+            sp.place(x=max(16, (aw - sw) // 2), y=max(24, int(ah * 0.14)), width=sw, height=sh)
+            sp.lift()
+            popups["spotlight"] = sp
+
+            tk.Label(sp, text="ONIX SPOTLIGHT - Busca de Aplicativos, Planos & Comandos", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 9, "bold"), anchor="w", padx=12, pady=8).pack(fill=tk.X)
+
+            q_var = tk.StringVar()
+            q_entry = tk.Entry(sp, textvariable=q_var, bg=p["card"], fg=p["text"], insertbackground=p["cyan"], font=("Consolas", 11), relief=tk.FLAT, highlightthickness=1, highlightbackground=p["cyan"])
+            q_entry.pack(fill=tk.X, padx=12, pady=10, ipady=6)
+            attach_clipboard_menu(q_entry, readonly=False)
+
+            lb = tk.Listbox(sp, bg="#050912", fg=p["text"], selectbackground=p["cyan"], selectforeground="#060A14", font=("Consolas", 9), relief=tk.FLAT, bd=0)
+            lb.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 12))
+
+            catalog = [
+                ("[APP] Terminal Onix (Zero-Trust)", lambda: launch_app("terminal")),
+                ("[APP] Onix Office Suite (Writer DOCX / Calc XLSX / Slides)", lambda: launch_app("office")),
+                ("[APP] Explorador de Arquivos (Copiar/Recortar/Colar)", lambda: launch_app("files")),
+                ("[APP] Monitor do Sistema & Processos", lambda: launch_app("monitor")),
+                ("[APP] Centro de Seguranca & Defesa", lambda: launch_app("security")),
+                ("[APP] Bloco de Notas Seguro", lambda: launch_app("editor")),
+                ("[APP] Configuracoes & Temas", lambda: launch_app("settings")),
+                ("[APP] Central de Ajuda & Guias", lambda: launch_app("help")),
+                ("[WM]  Organizar Janelas em Cascata", lambda: (close_popups(), wm.arrange_cascade())),
+                ("[WM]  Organizar Janelas Lado a Lado (Tile)", lambda: (close_popups(), wm.arrange_tile())),
+            ]
+            for tname, tmeta in sorted(PROMPT_TEMPLATES.items()):
+                catalog.append(("[PLANO] @%s - %s" % (tname, tmeta["description"][:44]), lambda tn=tname: (close_popups(), open_terminal("@" + tn))))
+
+            filtered = []
+
+            def rebuild_list(*_args):
+                q = q_var.get().strip().lower()
+                lb.delete(0, tk.END)
+                filtered.clear()
+                for label, cb in catalog:
+                    if not q or q in label.lower():
+                        lb.insert(tk.END, label)
+                        filtered.append(cb)
+                if q:
+                    lb.insert(tk.END, "[EXEC] Executar no Terminal: %s" % q_var.get().strip())
+                    filtered.append(lambda cmd=q_var.get().strip(): (close_popups(), open_terminal(cmd)))
+                if filtered:
+                    lb.selection_set(0)
+
+            def run_selected(_evt=None):
+                sel = lb.curselection()
+                idx = sel[0] if sel else 0
+                if 0 <= idx < len(filtered):
+                    filtered[idx]()
+
+            q_var.trace_add("write", rebuild_list)
+            q_entry.bind("<Return>", run_selected)
+            lb.bind("<Double-Button-1>", run_selected)
+            lb.bind("<Return>", run_selected)
+            rebuild_list()
+            q_entry.focus_set()
+
+        search_btn.configure(command=toggle_spotlight)
+        for _w_isl in (center_island, clock_lbl, island_ai_lbl, busy_badge):
+            _w_isl.bind("<Button-1>", lambda _e: toggle_spotlight())
+
+        # === ICONES VETORIAIS NA AREA DE TRABALHO ===
+        icon_col = tk.Frame(workspace, bg=PALETTE["desktop"])
+        icon_col.place(x=16, y=14)
+
+        for tag, title, key in DESKTOP_ICONS:
+            accent = wm.palette.get(APP_ACCENT_KEYS.get(tag, "cyan"), wm.palette["cyan"])
+            card = tk.Frame(icon_col, bg=PALETTE["desktop"], width=92, height=84, highlightthickness=1, highlightbackground=PALETTE["desktop"], cursor="hand2")
+            card.pack(pady=3)
+            card.pack_propagate(False)
+
+            ic_cv = tk.Canvas(card, width=44, height=44, bg=PALETTE["desktop"], highlightthickness=0, bd=0)
+            ic_cv.pack(pady=(5, 2))
+            _draw_vector_icon(ic_cv, tag, accent, PALETTE["card"], PALETTE["text"], size=44)
+
+            lbl = tk.Label(card, text=title, bg=PALETTE["desktop"], fg=PALETTE["text"], font=("Segoe UI", 8), justify=tk.CENTER)
+            lbl.pack()
+            ui_state["icon_canvases"].append((ic_cv, tag, card, lbl))
+
+            def _bind_icon(c=card, cv=ic_cv, l=lbl, k=key, tg=tag):
+                def _enter(_e):
+                    pc = wm.palette
+                    acc = pc.get(APP_ACCENT_KEYS.get(tg, "cyan"), pc["cyan"])
+                    c.configure(highlightbackground=acc, bg=pc["surface"])
+                    cv.configure(bg=pc["surface"])
+                    l.configure(bg=pc["surface"])
+
+                def _leave(_e):
+                    pc = wm.palette
+                    c.configure(highlightbackground=pc["desktop"], bg=pc["desktop"])
+                    cv.configure(bg=pc["desktop"])
+                    l.configure(bg=pc["desktop"])
+
+                for w in (c, cv, l):
+                    w.bind("<Double-Button-1>", lambda _e, app=k: launch_app(app))
+                    w.bind("<Enter>", _enter)
+                    w.bind("<Leave>", _leave)
+
+            _bind_icon()
+
+        # === ICONES VETORIAIS NO DOCK FLUTUANTE CENTRALIZADO ===
+        for tag, _title, key in DESKTOP_ICONS:
+            accent = wm.palette.get(APP_ACCENT_KEYS.get(tag, "cyan"), wm.palette["cyan"])
+            wrap = tk.Frame(dock_apps_frame, bg=PALETTE["taskbar"], padx=3, pady=2, cursor="hand2")
+            wrap.pack(side=tk.LEFT)
+            dcv = tk.Canvas(wrap, width=32, height=32, bg=PALETTE["taskbar"], highlightthickness=0, bd=0, cursor="hand2")
+            dcv.pack()
+            _draw_vector_icon(dcv, tag, accent, PALETTE["card"], PALETTE["text"], size=32)
+            ui_state["dock_canvases"].append((dcv, tag, wrap))
+
+            def _bind_dock(cv=dcv, wr=wrap, k=key, tg=tag):
+                for w in (cv, wr):
+                    w.bind("<Button-1>", lambda _e, app=k: launch_app(app))
+                    w.bind("<Enter>", lambda _e, c=cv, t=tg: _draw_vector_icon(c, t, wm.palette.get(APP_ACCENT_KEYS.get(t, "cyan"), wm.palette["cyan"]), wm.palette["hover"], wm.palette["text"], size=32))
+                    w.bind("<Leave>", lambda _e, c=cv, t=tg: _draw_vector_icon(c, t, wm.palette.get(APP_ACCENT_KEYS.get(t, "cyan"), wm.palette["cyan"]), wm.palette["card"], wm.palette["text"], size=32))
+
+            _bind_dock()
+
+        audit_badge.bind("<Button-1>", lambda _e: launch_app("security"))
+
+        # === MENU INICIAR FLUTUANTE (ANCORADO A BARRA SUPERIOR) ===
+        def toggle_start_menu():
+            if popups["start"] is not None:
+                close_popups()
+                return
+            close_popups()
+            p = wm.palette
+            menu = tk.Frame(workspace, bg=p["surface"], width=340, height=495, highlightthickness=2, highlightbackground=p["cyan"])
+            menu.place(x=10, y=10, width=340, height=495)
+            menu.lift()
+            popups["start"] = menu
+
+            hdr = tk.Frame(menu, bg=p["title_active"])
+            hdr.pack(fill=tk.X)
+            tk.Label(hdr, text="<> ONIX OS v%s  |  Aplicativos" % self.config.version, bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 10, "bold"), padx=12, pady=9).pack(anchor="w")
+
+            apps_holder = tk.Frame(menu, bg=p["surface"])
+            apps_holder.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
+
+            for label, akey in (
+                ("TERM  Terminal Onix (Zero-Trust)", "terminal"),
+                ("OFF   Onix Office Suite (Writer / Calc / Slides)", "office"),
+                ("ARQ   Explorador de Arquivos (Copiar/Colar)", "files"),
+                ("MON   Monitor do Sistema & Processos", "monitor"),
+                ("SEC   Centro de Seguranca & Defesa", "security"),
+                ("EDIT  Bloco de Notas Seguro (s/N)", "editor"),
+                ("CFG   Configuracoes & Temas", "settings"),
+                ("HELP  Central de Ajuda & Guias", "help"),
+            ):
+                tk.Button(apps_holder, text=label, command=lambda k=akey: launch_app(k), bg=p["card"], fg=p["text"], activebackground=p["cyan"], activeforeground="#060A14", font=("Segoe UI", 9), anchor="w", relief=tk.FLAT, padx=12, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
+
+            tk.Label(apps_holder, text="JANELAS & AUDITORIA", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), pady=6).pack(anchor="w")
+
+            quick_row = tk.Frame(apps_holder, bg=p["surface"])
+            quick_row.pack(fill=tk.X)
+            for ql, qfn in (
+                ("Cascata", lambda: (close_popups(), wm.arrange_cascade())),
+                ("Lado a Lado", lambda: (close_popups(), wm.arrange_tile())),
+                ("Auditoria SO", lambda: (close_popups(), open_terminal("@auditoria-so"))),
+            ):
+                tk.Button(quick_row, text=ql, command=qfn, bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=3)
+
+            foot = tk.Frame(menu, bg=p["taskbar"])
+            foot.pack(fill=tk.X, side=tk.BOTTOM)
+            tk.Label(foot, text="Area %d/4  |  %s" % (wm.current_workspace, self.core.name), bg=p["taskbar"], fg=p["muted"], font=("Consolas", 8), padx=10, pady=9).pack(side=tk.LEFT)
+            tk.Button(foot, text="Sair", command=root.destroy, bg=p["crimson"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=14, pady=5, cursor="hand2").pack(side=tk.RIGHT, padx=8, pady=6)
+
+        start_btn.configure(command=toggle_start_menu)
+        wallpaper.bind("<Button-1>", lambda _e: close_popups())
+
+        # === MENU DE CONTEXTO DA AREA DE TRABALHO ===
+        ctx_menu = tk.Menu(root, tearoff=0, bg=PALETTE["surface"], fg=PALETTE["text"], activebackground=PALETTE["cyan"], activeforeground="#060A14")
+        ctx_menu.add_command(label="Busca Rapida (Ctrl+Space)", command=toggle_spotlight)
+        ctx_menu.add_separator()
+        ctx_menu.add_command(label="Abrir Terminal Onix", command=lambda: launch_app("terminal"))
+        ctx_menu.add_command(label="Abrir Onix Office Suite", command=lambda: launch_app("office"))
+        ctx_menu.add_command(label="Abrir Explorador de Arquivos", command=lambda: launch_app("files"))
+        ctx_menu.add_command(label="Abrir Monitor do Sistema", command=lambda: launch_app("monitor"))
+        ctx_menu.add_command(label="Abrir Centro de Seguranca", command=lambda: launch_app("security"))
+        ctx_menu.add_command(label="Abrir Bloco de Notas Seguro", command=lambda: launch_app("editor"))
+        ctx_menu.add_command(label="Abrir Configuracoes & Temas", command=lambda: launch_app("settings"))
+        ctx_menu.add_separator()
+        ctx_menu.add_command(label="Organizar em Cascata", command=wm.arrange_cascade)
+        ctx_menu.add_command(label="Organizar Lado a Lado (Tile)", command=wm.arrange_tile)
+        ctx_menu.add_command(label="Minimizar Todas as Janelas", command=wm.minimize_all)
+
+        def show_ctx_menu(event):
+            close_popups()
+            try:
+                ctx_menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                ctx_menu.grab_release()
+
+        wallpaper.bind("<Button-3>", show_ctx_menu)
+
+        # === ATALHOS DE TECLADO ===
+        def snap_active(direction: str):
+            w = wm.focused_window()
+            if w is None:
+                return
+            if direction == "left":
+                w.snap_left()
+            elif direction == "right":
+                w.snap_right()
+            elif direction == "up":
+                w.maximize()
+            elif direction == "down":
+                if w.maximized or w.snapped:
+                    w.restore_normal()
+                else:
+                    w.minimize()
+
+        root.bind("<Escape>", lambda _e: close_popups())
+        root.bind("<Control-space>", lambda _e: (toggle_spotlight(), "break")[1])
+        root.bind("<Control-k>", lambda _e: (toggle_spotlight(), "break")[1])
+        root.bind("<Control-Tab>", lambda _e: (wm.cycle_focus(), "break")[1])
+        root.bind("<Control-w>", lambda _e: (wm.close_focused(), "break")[1])
+        root.bind("<Control-Shift-T>", lambda _e: launch_app("terminal"))
+        root.bind("<Alt-Left>", lambda _e: (snap_active("left"), "break")[1])
+        root.bind("<Alt-Right>", lambda _e: (snap_active("right"), "break")[1])
+        root.bind("<Alt-Up>", lambda _e: (snap_active("up"), "break")[1])
+        root.bind("<Alt-Down>", lambda _e: (snap_active("down"), "break")[1])
+        for n in range(1, 5):
+            root.bind("<Control-Key-%d>" % n, lambda _e, idx=n: (wm.switch_workspace(idx), push_toast("Area de Trabalho", "Alternado para Area %d de 4" % idx, "info"), "break")[2])
 
         def tick_clock():
-            clock_lbl.configure(text=time.strftime("%H:%M:%S"))
-            root.after(1000, tick_clock)
+            try:
+                if not root.winfo_exists():
+                    return
+                clock_lbl.configure(text="%s   |   %s" % (time.strftime("%d/%m/%Y"), time.strftime("%H:%M:%S")))
+                dw_time_lbl.configure(text=time.strftime("%H:%M"))
+                dw_date_lbl.configure(text="%s  |  Area %d/4" % (time.strftime("%d/%m/%Y"), wm.current_workspace))
+                root.after(1000, tick_clock)
+            except tk.TclError:
+                pass
 
-        # Banner inicial no console visual
-        append_console(
-            "============================================================\n"
-            "  ONIX OS v%s - Desktop HUD Moderno\n"
-            "  Nucleo: %s (%s) | Agentes: %d | Seguranca: Zero-Trust\n"
-            "  Use os botoes a esquerda ou digite comandos abaixo.\n"
-            "============================================================\n"
-            % (self.config.version, self.core.name, self.origin, len(self.router.agents)),
-            "cyan",
-        )
-        refresh_hud()
+        def tick_widget_telemetry():
+            try:
+                if not root.winfo_exists():
+                    return
+                refresh_desktop_widget()
+                root.after(10000, tick_widget_telemetry)
+            except tk.TclError:
+                pass
+
+        refresh_tray()
         tick_clock()
-        cmd_entry.focus_set()
+        root.after(80, draw_wallpaper)
+        root.after(120, open_terminal)
+        root.after(200, tick_widget_telemetry)
+        root.after(350, lambda: push_toast("Onix OS Desktop", "Layout moderno pronto. Copiar/Recortar/Colar ativos.", "ok"))
 
         try:
             root.mainloop()

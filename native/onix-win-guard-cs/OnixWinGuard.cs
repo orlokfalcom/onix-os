@@ -156,17 +156,21 @@ namespace OnixOS.WinGuard
             }
 
             bool signed = false;
+            bool chainTrusted = false;
             string subject = "";
             string issuer = "";
             string thumbprint = "";
             try
             {
-                X509Certificate cert = X509Certificate.CreateFromSignedFile(fullPath);
-                X509Certificate2 cert2 = new X509Certificate2(cert);
-                signed = true;
-                subject = cert2.Subject ?? "";
-                issuer = cert2.Issuer ?? "";
-                thumbprint = cert2.Thumbprint ?? "";
+                using (X509Certificate cert = X509Certificate.CreateFromSignedFile(fullPath))
+                using (X509Certificate2 cert2 = new X509Certificate2(cert))
+                {
+                    signed = true;
+                    subject = cert2.Subject ?? "";
+                    issuer = cert2.Issuer ?? "";
+                    thumbprint = cert2.Thumbprint ?? "";
+                    try { chainTrusted = cert2.Verify(); } catch { chainTrusted = false; }
+                }
             }
             catch
             {
@@ -180,6 +184,7 @@ namespace OnixOS.WinGuard
                 "\"path\":\"" + JsonEscape(fullPath) + "\"," +
                 "\"sha256\":\"" + sha256Hex + "\"," +
                 "\"authenticode_signed\":" + (signed ? "true" : "false") + "," +
+                "\"chain_trusted\":" + (chainTrusted ? "true" : "false") + "," +
                 "\"subject\":\"" + JsonEscape(subject) + "\"," +
                 "\"issuer\":\"" + JsonEscape(issuer) + "\"," +
                 "\"thumbprint\":\"" + JsonEscape(thumbprint) + "\"" +

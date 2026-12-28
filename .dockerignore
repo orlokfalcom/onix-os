@@ -1,0 +1,13 @@
+.git
+dist
+__pycache__
+*.pyc
+*.pyo
+*.zip
+*.pyz
+*.exe
+*.dll
+.onix_audit.jsonl
+.onix_fim_baseline.json
+.onix_canaries.json
+native/onix-guard-rs/target

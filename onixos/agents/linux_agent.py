@@ -27,14 +27,38 @@ import time
 from onixos.agents.base_agent import BaseAgent
 
 KERNEL_BASELINE = [
-    ("kernel.randomize_va_space", "/proc/sys/kernel/randomize_va_space", "2"),
-    ("kernel.kptr_restrict", "/proc/sys/kernel/kptr_restrict", "2"),
-    ("kernel.dmesg_restrict", "/proc/sys/kernel/dmesg_restrict", "1"),
-    ("kernel.yama.ptrace_scope", "/proc/sys/kernel/yama/ptrace_scope", "1"),
-    ("net.ipv4.tcp_syncookies", "/proc/sys/net/ipv4/tcp_syncookies", "1"),
-    ("net.ipv4.conf.all.rp_filter", "/proc/sys/net/ipv4/conf/all/rp_filter", "1"),
-    ("net.ipv4.conf.all.accept_redirects", "/proc/sys/net/ipv4/conf/all/accept_redirects", "0"),
+    ("kernel.randomize_va_space", "/proc/sys/kernel/randomize_va_space", "2", "eq"),
+    ("kernel.kptr_restrict", "/proc/sys/kernel/kptr_restrict", "2", "ge"),
+    ("kernel.dmesg_restrict", "/proc/sys/kernel/dmesg_restrict", "1", "ge"),
+    ("kernel.yama.ptrace_scope", "/proc/sys/kernel/yama/ptrace_scope", "1", "ge"),
+    ("kernel.unprivileged_bpf_disabled", "/proc/sys/kernel/unprivileged_bpf_disabled", "1", "ge"),
+    ("kernel.kexec_load_disabled", "/proc/sys/kernel/kexec_load_disabled", "1", "eq"),
+    ("kernel.sysrq", "/proc/sys/kernel/sysrq", "0", "eq"),
+    ("kernel.perf_event_paranoid", "/proc/sys/kernel/perf_event_paranoid", "3", "ge"),
+    ("kernel.io_uring_disabled", "/proc/sys/kernel/io_uring_disabled", "2", "ge"),
+    ("vm.mmap_min_addr", "/proc/sys/vm/mmap_min_addr", "65536", "ge"),
+    ("net.core.bpf_jit_harden", "/proc/sys/net/core/bpf_jit_harden", "2", "ge"),
+    ("fs.protected_hardlinks", "/proc/sys/fs/protected_hardlinks", "1", "eq"),
+    ("fs.protected_symlinks", "/proc/sys/fs/protected_symlinks", "1", "eq"),
+    ("fs.protected_fifos", "/proc/sys/fs/protected_fifos", "2", "ge"),
+    ("fs.protected_regular", "/proc/sys/fs/protected_regular", "2", "ge"),
+    ("fs.suid_dumpable", "/proc/sys/fs/suid_dumpable", "0", "eq"),
+    ("net.ipv4.tcp_syncookies", "/proc/sys/net/ipv4/tcp_syncookies", "1", "eq"),
+    ("net.ipv4.tcp_rfc1337", "/proc/sys/net/ipv4/tcp_rfc1337", "1", "eq"),
+    ("net.ipv4.conf.all.rp_filter", "/proc/sys/net/ipv4/conf/all/rp_filter", "1", "eq"),
+    ("net.ipv4.conf.all.accept_redirects", "/proc/sys/net/ipv4/conf/all/accept_redirects", "0", "eq"),
+    ("net.ipv4.conf.all.accept_source_route", "/proc/sys/net/ipv4/conf/all/accept_source_route", "0", "eq"),
+    ("net.ipv6.conf.all.accept_redirects", "/proc/sys/net/ipv6/conf/all/accept_redirects", "0", "eq"),
 ]
+
+
+def _sysctl_matches(val: str, expected: str, op: str) -> bool:
+    if op == "ge":
+        try:
+            return int(val) >= int(expected)
+        except ValueError:
+            return val == expected
+    return val == expected
 
 
 def _read_os_release() -> dict:
@@ -184,18 +208,20 @@ class LinuxAgent(BaseAgent):
     def do_kernel_hardening(self) -> str:
         if not sys.platform.startswith("linux"):
             lines = [
-                "Hardening de kernel Linux (modo referencia - hospedeiro atual: %s):"
+                "Hardening avancado de kernel Linux (modo referencia - hospedeiro atual: %s):"
                 % platform.system(),
                 "  Aplique em Debian/WSL2 com: sudo bash linux/debian_hardening.sh",
-                "  Baseline alvo (linux/sysctl-onix-hardening.conf):",
+                "  Baseline alvo KSPP/CIS (linux/sysctl-onix-hardening.conf):",
             ]
-            for name, _, expected in KERNEL_BASELINE:
-                lines.append("    %s = %s" % (name, expected))
+            for name, _, expected, op in KERNEL_BASELINE:
+                sym = ">=" if op == "ge" else "="
+                lines.append("    %-38s %s %s" % (name, sym, expected))
+            lines.append("  LSM/Boot alvo: landlock,lockdown,yama,integrity,apparmor,bpf + pti=on + init_on_alloc=1")
             return "\n".join(lines)
 
         ok_count = 0
-        lines = ["Auditoria de hardening do kernel Linux (/proc/sys):"]
-        for name, proc_path, expected in KERNEL_BASELINE:
+        lines = ["Auditoria avancada de hardening do kernel Linux (/proc/sys + LSM):"]
+        for name, proc_path, expected, op in KERNEL_BASELINE:
             if not os.path.isfile(proc_path):
                 lines.append("  [N/A]   %s (nao disponivel)" % name)
                 continue
@@ -205,12 +231,36 @@ class LinuxAgent(BaseAgent):
             except OSError:
                 lines.append("  [N/A]   %s (sem permissao de leitura)" % name)
                 continue
-            if val == expected:
+            if _sysctl_matches(val, expected, op):
                 ok_count += 1
                 lines.append("  [OK]    %s = %s" % (name, val))
             else:
-                lines.append("  [RISCO] %s = %s (recomendado: %s)" % (name, val, expected))
-        lines.append("Conformidade: %d/%d parametros" % (ok_count, len(KERNEL_BASELINE)))
+                sym = ">=" if op == "ge" else "="
+                lines.append("  [RISCO] %s = %s (recomendado: %s %s)" % (name, val, sym, expected))
+
+        # Inspeccao de LSMs ativos, Kernel Lockdown e Seccomp do processo atual
+        if os.path.isfile("/sys/kernel/security/lsm"):
+            try:
+                with open("/sys/kernel/security/lsm", "r", encoding="ascii", errors="replace") as fh:
+                    lines.append("  [LSM]   ativos: %s" % fh.read().strip())
+            except OSError:
+                pass
+        if os.path.isfile("/sys/kernel/security/lockdown"):
+            try:
+                with open("/sys/kernel/security/lockdown", "r", encoding="ascii", errors="replace") as fh:
+                    lines.append("  [LOCK]  kernel lockdown: %s" % fh.read().strip())
+            except OSError:
+                pass
+        if os.path.isfile("/proc/self/status"):
+            try:
+                with open("/proc/self/status", "r", encoding="ascii", errors="replace") as fh:
+                    for raw in fh:
+                        if raw.startswith(("Seccomp:", "NoNewPrivs:")):
+                            lines.append("  [PROC]  %s" % raw.strip())
+            except OSError:
+                pass
+
+        lines.append("Conformidade sysctl: %d/%d parametros" % (ok_count, len(KERNEL_BASELINE)))
         return "\n".join(lines)
 
     def do_privacy_check(self) -> str:

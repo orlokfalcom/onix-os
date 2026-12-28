@@ -21,6 +21,7 @@ import urllib.parse
 
 from onixos.agents.base_agent import BaseAgent
 from onixos.security.native_bridge import get_native_bridge
+from onixos.security.permissions import check_file_jail
 
 BIDI_AND_ZW_CHARS = {
     "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
@@ -97,6 +98,9 @@ class ShieldAgent(BaseAgent):
 
     def do_canary_deploy(self, path=".") -> str:
         target_dir = _resolve(path)
+        jail_err = check_file_jail(self.config, target_dir)
+        if jail_err:
+            return jail_err
         if not os.path.isdir(target_dir):
             return "[ERRO] pasta nao encontrada: %s" % target_dir
 
@@ -128,8 +132,24 @@ class ShieldAgent(BaseAgent):
         created = []
         for fname, content in decoys.items():
             full = os.path.join(target_dir, fname)
-            with open(full, "w", encoding="utf-8") as fh:
-                fh.write(content)
+            if os.path.islink(full):
+                return "[NEGADO] destino de canario e um symlink suspeito: %s" % full
+            fd_c, tmp_c = tempfile.mkstemp(prefix=".onix_decoy_", dir=target_dir)
+            try:
+                with os.fdopen(fd_c, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+                    fh.flush()
+                    try:
+                        os.fsync(fh.fileno())
+                    except OSError:
+                        pass
+                os.replace(tmp_c, full)
+            except Exception:
+                try:
+                    os.unlink(tmp_c)
+                except OSError:
+                    pass
+                raise
             st = os.stat(full)
             records[full] = {
                 "sha256": _sha256_file(full),
@@ -173,8 +193,15 @@ class ShieldAgent(BaseAgent):
         db_path = self._canary_db_path()
         if not os.path.isfile(db_path):
             return "[INFO] nenhum canario implantado ainda (use 'escudo isca [pasta]')."
-        with open(db_path, "r", encoding="utf-8") as fh:
-            records = json.load(fh).get("canaries", {})
+        try:
+            with open(db_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            records = data.get("canaries", {}) if isinstance(data, dict) else {}
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            return "[ALERTA CRITICO] registro de canarios corrompido ou adulterado (%s): %s" % (
+                type(exc).__name__,
+                db_path,
+            )
         if not records:
             return "[INFO] registro de canarios vazio."
 
@@ -237,7 +264,8 @@ class ShieldAgent(BaseAgent):
         # 2. /etc/ld.so.preload no Linux
         if os.path.isfile("/etc/ld.so.preload"):
             try:
-                content = open("/etc/ld.so.preload", "r", encoding="utf-8", errors="replace").read().strip()
+                with open("/etc/ld.so.preload", "r", encoding="utf-8", errors="replace") as fh:
+                    content = fh.read().strip()
                 if content:
                     findings.append("[CRITICO] /etc/ld.so.preload nao vazio: %s" % content[:80])
             except OSError:
@@ -324,7 +352,7 @@ class ShieldAgent(BaseAgent):
                     for ln in fh.readlines()[1:]:
                         cols = ln.split()
                         if len(cols) >= 4 and cols[3] == "01":  # ESTABLISHED
-                            rem_hex = cols[2].split(":")[0]
+                            rem_hex = cols[2].split(":")[0].upper()
                             if not rem_hex.endswith("7F"):
                                 est_ext += 1
             except OSError:

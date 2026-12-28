@@ -83,6 +83,16 @@ class Config:
     default_theme: str = field(
         default_factory=lambda: os.environ.get("ONIX_THEME", "cyber")
     )
+    security_domain: str = field(
+        default_factory=lambda: os.environ.get("ONIX_DOMAIN", "work").strip().lower() or "work"
+    )
+    file_jail_roots: list = field(
+        default_factory=lambda: [
+            os.path.realpath(os.path.expanduser(p.strip()))
+            for p in os.environ.get("ONIX_FILE_JAIL_ROOTS", "").split(os.pathsep)
+            if p.strip()
+        ]
+    )
 
     @classmethod
     def from_file(cls, path: str) -> "Config":
@@ -103,10 +113,16 @@ class Config:
             "canary_db_path",
             "default_mode",
             "default_theme",
+            "security_domain",
         )
         for key in allowed_str:
             if key in data and isinstance(data[key], str) and data[key].strip():
-                setattr(cfg, key, data[key].strip())
+                val = data[key].strip()
+                if key == "security_domain":
+                    val = val.lower()
+                    if val not in ("work", "vault", "untrusted", "soc"):
+                        continue
+                setattr(cfg, key, val)
         for key in ("max_read_chars", "max_scan_files", "max_scan_bytes"):
             if key in data and isinstance(data[key], int) and data[key] > 0:
                 setattr(cfg, key, data[key])
@@ -117,6 +133,13 @@ class Config:
                     cleaned[k.strip().lower()] = v.strip()
             if cleaned:
                 cfg.known_apps = cleaned
+        if "file_jail_roots" in data and isinstance(data["file_jail_roots"], list):
+            roots = [
+                os.path.realpath(os.path.expanduser(str(p).strip()))
+                for p in data["file_jail_roots"]
+                if isinstance(p, str) and p.strip()
+            ]
+            cfg.file_jail_roots = roots
         return cfg
 
     def to_public_dict(self) -> dict:
@@ -136,4 +159,7 @@ class Config:
             "max_scan_bytes": self.max_scan_bytes,
             "default_mode": self.default_mode,
             "default_theme": self.default_theme,
+            "security_domain": self.security_domain,
+            "file_jail_enabled": bool(self.file_jail_roots),
+            "file_jail_roots": list(self.file_jail_roots),
         }

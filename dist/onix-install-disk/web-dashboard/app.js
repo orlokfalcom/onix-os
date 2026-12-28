@@ -50,9 +50,10 @@
       if (ne.csharp_active) activeList.push('C#');
       document.getElementById('badge-native').textContent = `MOTORES: ${activeList.join(' + ')}`;
       const wp = r.windows_native_posture;
+      const fwOk = wp && wp.firewall_private === 1 && wp.firewall_public === 1;
       document.getElementById('kpi-native').textContent = wp ? `${wp.score}/${wp.max_score}` : activeList.join('+');
       document.getElementById('kpi-native-sub').textContent = wp
-        ? `C# WinGuard: UAC=${wp.uac_enabled ? 'ON' : 'OFF'} | FW=ON`
+        ? `C# WinGuard: UAC=${wp.uac_enabled ? 'ON' : 'OFF'} | FW=${fwOk ? 'ON' : 'OFF'}`
         : 'Rust/C11 FFI + fallback stdlib';
     } catch (err) {
       append(`[ERRO] Falha ao atualizar telemetria: ${err.message}\n`);
@@ -90,11 +91,31 @@
     }
   }
 
+  const cmdHistory = [];
+  let histPos = -1;
+
   formEl.addEventListener('submit', (e) => {
     e.preventDefault();
-    const cmd = inputEl.value;
+    const cmd = inputEl.value.trim();
     inputEl.value = '';
+    if (cmd && !/^(senha|password)\b/i.test(cmd)) {
+      cmdHistory.push(cmd);
+      if (cmdHistory.length > 100) cmdHistory.shift();
+    }
+    histPos = cmdHistory.length;
     runCommand(cmd);
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
+      e.preventDefault();
+      histPos = Math.max(0, histPos - 1);
+      inputEl.value = cmdHistory[histPos] || '';
+    } else if (e.key === 'ArrowDown' && cmdHistory.length > 0) {
+      e.preventDefault();
+      histPos = Math.min(cmdHistory.length, histPos + 1);
+      inputEl.value = cmdHistory[histPos] || '';
+    }
   });
 
   document.querySelectorAll('.dock-btn').forEach((btn) => {

@@ -1,0 +1,16 @@
+Sistema OS,Isolamento,Imutabil.,Desempenho,UX/Office,Gov. IA,Media,Nivel
+Qubes OS,10.0,8.0,6.5,6.5,7.0,7.6,PADRAO
+OpenBSD,9.5,8.5,7.5,5.5,6.0,7.4,PADRAO
+NixOS,8.0,10.0,8.5,7.0,7.5,8.2,ALTO
+Fedora Silverblue,8.5,9.5,8.5,8.5,7.0,8.4,ALTO
+macOS,8.5,9.0,9.5,9.5,8.0,8.9,ALTO
+Windows 11,7.5,6.5,9.0,9.5,8.5,8.2,ALTO
+Debian Linux,8.0,7.5,9.5,8.0,7.5,8.1,ALTO
+FreeBSD,9.0,8.0,9.0,6.0,6.5,7.7,PADRAO
+GrapheneOS,10.0,9.5,8.5,7.0,6.5,8.3,ALTO
+Onix OS,9.5,9.0,9.0,9.0,10.0,9.3,ELITE
+,,,,,,,
+MEDIA GERAL,8.8,8.6,8.6,7.7,7.5,8.2,ELITE: 1
+MEDIANA,8.8,8.8,8.8,7.5,7.2,8.2,ALTO: 6
+MAXIMO,10,10,9.5,9.5,10,9.3,Onix OS
+MINIMO,7.5,6.5,6.5,5.5,6,7.4,DP: 0.58

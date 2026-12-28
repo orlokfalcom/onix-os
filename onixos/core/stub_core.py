@@ -4,6 +4,8 @@ Tambem serve de referencia do formato de Intent/Action que a Onix
 deve produzir.
 """
 
+import os
+
 from onixos.core.ai_core import AICore
 from onixos.core.help_system import HelpSystem
 from onixos.core.intent import Action, Intent
@@ -13,9 +15,15 @@ HELP_TEXT = (
     "  abrir <app>\n"
     "  listar [pasta]\n"
     "  ler <arquivo>\n"
+    "  metadados <caminho> | buscar <termo> [pasta]\n"
     "  escrever <arquivo> : <conteudo>\n"
+    "  copiar <origem> -> <destino> | mover <origem> -> <destino>\n"
     "  criar pasta <nome>\n"
-    "  sistema | status | sysinfo\n"
+    "  sistema [snapshot] | status | sysinfo\n"
+    "  processos [filtro] | processo <pid> | cgroups | portas-pid\n"
+    "  hardware [inventario | usb | energia | discos]\n"
+    "  rede [interfaces | rotas | dns | firewall]\n"
+    "  office [status | calc <expr> | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq>]\n"
     "  eco <texto>\n"
     "Defesa e auditoria local:\n"
     "  fim baseline [pasta]\n"
@@ -73,6 +81,19 @@ class StubCore(AICore):
             intent.actions.append(
                 Action("files", "read", {"path": rest}, description="ler %s" % rest)
             )
+        elif cmd in ("metadados", "stat") and rest:
+            intent.reply = "Coletando metadados de %s..." % rest
+            intent.actions.append(
+                Action("files", "stat", {"path": rest}, description="metadados de %s" % rest)
+            )
+        elif cmd in ("buscar", "find") and rest:
+            sparts = rest.split(None, 1)
+            q = sparts[0]
+            target = sparts[1].strip() if len(sparts) > 1 else "."
+            intent.reply = "Buscando '%s' em %s..." % (q, target)
+            intent.actions.append(
+                Action("files", "search", {"query": q, "path": target}, description="buscar %s em %s" % (q, target))
+            )
         elif cmd == "escrever" and ":" in rest:
             path, content = rest.split(":", 1)
             path, content = path.strip(), content.strip()
@@ -88,6 +109,28 @@ class StubCore(AICore):
                     description="escrever %d caracteres em %s" % (len(content), path),
                 )
             )
+        elif cmd in ("copiar", "copy", "cp") and ("->" in rest or ":" in rest):
+            sep = "->" if "->" in rest else ":"
+            src, dst = rest.split(sep, 1)
+            src, dst = src.strip(), dst.strip()
+            if not src or not dst:
+                intent.reply = "Uso: copiar <origem> -> <destino>"
+                return intent
+            intent.reply = "Copiando %s para %s..." % (src, dst)
+            intent.actions.append(
+                Action("files", "copy", {"src": src, "dst": dst}, description="copiar %s para %s" % (src, dst))
+            )
+        elif cmd in ("mover", "recortar", "move", "mv") and ("->" in rest or ":" in rest):
+            sep = "->" if "->" in rest else ":"
+            src, dst = rest.split(sep, 1)
+            src, dst = src.strip(), dst.strip()
+            if not src or not dst:
+                intent.reply = "Uso: mover <origem> -> <destino>"
+                return intent
+            intent.reply = "Movendo %s para %s..." % (src, dst)
+            intent.actions.append(
+                Action("files", "move", {"src": src, "dst": dst}, description="mover %s para %s" % (src, dst))
+            )
         elif cmd == "criar" and rest.lower().startswith("pasta "):
             name = rest[6:].strip()
             if not name:
@@ -98,10 +141,126 @@ class StubCore(AICore):
                 Action("files", "mkdir", {"path": name}, description="criar pasta %s" % name)
             )
         elif cmd in ("sistema", "status", "sysinfo"):
-            intent.reply = "Coletando informacoes do sistema..."
+            if rest.lower() in ("snapshot", "estado", "manifesto"):
+                intent.reply = "Gerando snapshot declarativo de estado (SHA-256)..."
+                intent.actions.append(
+                    Action("system", "state_snapshot", {}, description="snapshot declarativo de estado")
+                )
+            else:
+                intent.reply = "Coletando informacoes do sistema..."
+                intent.actions.append(
+                    Action("system", "info", {}, description="informacoes do sistema")
+                )
+        elif cmd == "snapshot":
+            intent.reply = "Gerando snapshot declarativo de estado (SHA-256)..."
             intent.actions.append(
-                Action("system", "info", {}, description="informacoes do sistema")
+                Action("system", "state_snapshot", {}, description="snapshot declarativo de estado")
             )
+        elif cmd in ("processos", "ps"):
+            intent.reply = "Listando processos ativos..."
+            intent.actions.append(
+                Action("process", "list", {"filter_name": rest}, description="listar processos")
+            )
+        elif cmd in ("processo", "pid"):
+            pid_val = int(rest) if rest.isdigit() else 0
+            intent.reply = "Inspecionando processo PID %s..." % (pid_val or "atual")
+            intent.actions.append(
+                Action("process", "inspect", {"pid": pid_val}, description="inspecionar processo %s" % (pid_val or "atual"))
+            )
+        elif cmd in ("cgroups", "cgroup"):
+            intent.reply = "Auditando cgroups v2 e pressao de recursos..."
+            intent.actions.append(
+                Action("process", "cgroups", {}, description="auditar cgroups v2")
+            )
+        elif cmd in ("portas-pid", "ports-map", "portaspid"):
+            intent.reply = "Mapeando portas TCP em escuta para PIDs..."
+            intent.actions.append(
+                Action("process", "ports_map", {}, description="mapear portas TCP para PIDs")
+            )
+        elif cmd in ("hardware", "hw"):
+            sub = rest.split()[0].lower() if rest else "inventario"
+            hw_map = {
+                "inventario": ("inventory", "Coletando inventario de hardware..."),
+                "inventory": ("inventory", "Coletando inventario de hardware..."),
+                "usb": ("usb_audit", "Auditando dispositivos USB..."),
+                "energia": ("power_status", "Consultando status de energia e termica..."),
+                "power": ("power_status", "Consultando status de energia e termica..."),
+                "bateria": ("power_status", "Consultando status de energia e termica..."),
+                "discos": ("storage_health", "Auditando discos e montagens..."),
+                "storage": ("storage_health", "Auditando discos e montagens..."),
+            }
+            if sub in hw_map:
+                verb, msg = hw_map[sub]
+                intent.reply = msg
+                intent.actions.append(Action("hardware", verb, {}, description="hardware %s" % sub))
+            else:
+                intent.reply = "Uso: hardware [inventario | usb | energia | discos]"
+        elif cmd in ("rede", "net", "network"):
+            sub = rest.split()[0].lower() if rest else "interfaces"
+            net_map = {
+                "interfaces": ("interfaces", "Consultando interfaces de rede..."),
+                "ifaces": ("interfaces", "Consultando interfaces de rede..."),
+                "rotas": ("routes", "Consultando tabela de roteamento IPv4..."),
+                "routes": ("routes", "Consultando tabela de roteamento IPv4..."),
+                "dns": ("dns_check", "Auditando DNS e resolucao local..."),
+                "firewall": ("firewall_status", "Verificando postura de firewall..."),
+                "fw": ("firewall_status", "Verificando postura de firewall..."),
+            }
+            if sub in net_map:
+                verb, msg = net_map[sub]
+                intent.reply = msg
+                intent.actions.append(Action("network", verb, {}, description="rede %s" % sub))
+            else:
+                intent.reply = "Uso: rede [interfaces | rotas | dns | firewall]"
+        elif cmd == "office":
+            oparts = rest.split(None, 1)
+            sub = oparts[0].lower() if oparts else "status"
+            arg = oparts[1].strip() if len(oparts) > 1 else ""
+            if sub == "status":
+                intent.reply = "Consultando Onix Office Suite..."
+                intent.actions.append(Action("office", "status", {}, description="status do Onix Office"))
+            elif sub == "calc" and arg:
+                if os.path.isfile(arg):
+                    intent.reply = "Avaliando planilha %s..." % arg
+                    intent.actions.append(Action("office", "calc_eval", {"path": arg}, description="avaliar planilha %s" % arg))
+                else:
+                    intent.reply = "Calculando formula %s..." % arg
+                    intent.actions.append(Action("office", "calc_eval", {"expr": arg}, description="calcular %s" % arg))
+            elif sub == "stats" and arg:
+                intent.reply = "Calculando estatisticas de %s..." % arg
+                intent.actions.append(Action("office", "doc_stats", {"path": arg}, description="estatisticas de %s" % arg))
+            elif sub == "doc" and arg:
+                dp = arg.split(None, 1)
+                p_out = dp[0]
+                tpl = dp[1].strip() if len(dp) > 1 else "relatorio"
+                intent.reply = "Criando documento %s (modelo %s)..." % (p_out, tpl)
+                intent.actions.append(Action("office", "new_doc", {"path": p_out, "template": tpl}, description="criar documento %s" % p_out))
+            elif sub == "docx" and arg:
+                dp = arg.split(None, 1)
+                src_p = dp[0]
+                dst_p = dp[1].strip() if len(dp) > 1 else ""
+                intent.reply = "Exportando %s para DOCX..." % src_p
+                intent.actions.append(Action("office", "export_docx", {"src": src_p, "dst": dst_p}, description="exportar DOCX de %s" % src_p))
+            elif sub == "xlsx" and arg:
+                dp = arg.split(None, 1)
+                dst_p = dp[0]
+                tpl = dp[1].strip() if len(dp) > 1 else "orcamento"
+                intent.reply = "Exportando planilha XLSX %s..." % dst_p
+                intent.actions.append(Action("office", "export_xlsx", {"dst": dst_p, "template": tpl}, description="exportar XLSX %s" % dst_p))
+            elif sub == "slides" and arg:
+                dp = arg.split(None, 1)
+                p_out = dp[0]
+                tpl = dp[1].strip() if len(dp) > 1 else "pitch"
+                intent.reply = "Criando apresentacao %s (modelo %s)..." % (p_out, tpl)
+                intent.actions.append(Action("office", "new_deck", {"path": p_out, "template": tpl}, description="criar slides %s" % p_out))
+            elif sub == "html" and arg:
+                dp = arg.split(None, 1)
+                src_p = dp[0]
+                dst_p = dp[1].strip() if len(dp) > 1 else ""
+                intent.reply = "Exportando apresentacao %s para HTML..." % src_p
+                intent.actions.append(Action("office", "export_deck_html", {"src": src_p, "dst": dst_p}, description="exportar slides HTML de %s" % src_p))
+            else:
+                intent.reply = "Uso: office [status | calc <expr> | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | html <deck>]"
         elif cmd == "fim":
             subparts = rest.split(None, 1)
             sub = subparts[0].lower() if subparts else ""

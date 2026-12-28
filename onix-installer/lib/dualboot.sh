@@ -131,6 +131,10 @@ dualboot_prepare_and_mount() {
     PART_ONIX="${onix_part}"
     PLAN_TIER="dual-boot"
 
+    if [ "${ENCRYPT_ROOT:-0}" -eq 1 ]; then
+        crypto_format_and_open_root "${PART_ROOT}" "${LUKS_PASSPHRASE:-}"
+    fi
+
     log_info "Formatando apenas a particao ROOT (${PART_ROOT}) como ext4..."
     run_disk_cmd mkfs.ext4 -F -L ONIX_ROOT "${PART_ROOT}"
 

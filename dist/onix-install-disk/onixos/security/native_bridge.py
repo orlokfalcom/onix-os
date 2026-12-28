@@ -92,6 +92,14 @@ class NativeBridge:
                 lib.onix_sandbox_version.restype = ctypes.c_char_p
                 lib.onix_harden_process.restype = ctypes.c_int
                 lib.onix_process_security_flags.restype = ctypes.c_uint32
+                if hasattr(lib, "onix_apply_seccomp_guard"):
+                    lib.onix_apply_seccomp_guard.restype = ctypes.c_int
+                if hasattr(lib, "onix_apply_landlock"):
+                    lib.onix_apply_landlock.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+                    lib.onix_apply_landlock.restype = ctypes.c_int
+                if hasattr(lib, "onix_describe_flags"):
+                    lib.onix_describe_flags.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
+                    lib.onix_describe_flags.restype = ctypes.c_int
                 self._c_sandbox = lib
                 self._c_version = lib.onix_sandbox_version().decode("utf-8", errors="replace")
                 self._c_hardened_flags = int(lib.onix_harden_process())
@@ -106,11 +114,42 @@ class NativeBridge:
         if os.path.isfile(exe):
             self._win_guard_exe = exe
 
+    def describe_sandbox_flags(self, flags=None) -> str:
+        val = self._c_hardened_flags if flags is None else int(flags)
+        if self._c_sandbox is not None and hasattr(self._c_sandbox, "onix_describe_flags"):
+            buf = ctypes.create_string_buffer(256)
+            self._c_sandbox.onix_describe_flags(val, buf, 256)
+            return buf.value.decode("ascii", errors="replace")
+        mapping = [
+            (1 << 0, "NO_NEW_PRIVS"),
+            (1 << 1, "NO_COREDUMP"),
+            (1 << 2, "NON_DUMPABLE"),
+            (1 << 3, "WIN_DEP"),
+            (1 << 4, "WIN_MITIGATIONS"),
+            (1 << 5, "SECCOMP_BPF"),
+            (1 << 6, "LANDLOCK_LSM"),
+            (1 << 7, "MLOCK"),
+        ]
+        names = [label for bit, label in mapping if val & bit]
+        return ",".join(names) if names else "NONE"
+
+    def apply_landlock(self, ro_paths=None, rw_paths=None) -> int:
+        """Aplica confinamento Landlock LSM (Linux 5.13+) se modulo C11 estiver ativo."""
+        if self._c_sandbox is None or not hasattr(self._c_sandbox, "onix_apply_landlock"):
+            return 0
+        ro = ":".join(ro_paths or []).encode("utf-8")
+        rw = ":".join(rw_paths or []).encode("utf-8")
+        rc = int(self._c_sandbox.onix_apply_landlock(ro, rw))
+        if rc == 1:
+            self._c_hardened_flags = int(self._c_sandbox.onix_process_security_flags())
+        return rc
+
     def status(self) -> dict:
         return {
             "rust_guard": self._rust_version or "fallback:python-stdlib (fonte em native/onix-guard-rs)",
             "c_sandbox": self._c_version or "fallback:python-stdlib (fonte em native/onix-sandbox-c)",
             "c_sandbox_flags": self._c_hardened_flags,
+            "c_sandbox_flags_text": self.describe_sandbox_flags(self._c_hardened_flags),
             "csharp_win_guard": (
                 "ativo (%s)" % os.path.basename(self._win_guard_exe)
                 if self._win_guard_exe

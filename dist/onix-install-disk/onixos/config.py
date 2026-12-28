@@ -83,6 +83,13 @@ class Config:
     default_theme: str = field(
         default_factory=lambda: os.environ.get("ONIX_THEME", "cyber")
     )
+    file_jail_roots: list = field(
+        default_factory=lambda: [
+            os.path.realpath(os.path.expanduser(p.strip()))
+            for p in os.environ.get("ONIX_FILE_JAIL_ROOTS", "").split(os.pathsep)
+            if p.strip()
+        ]
+    )
 
     @classmethod
     def from_file(cls, path: str) -> "Config":
@@ -117,6 +124,13 @@ class Config:
                     cleaned[k.strip().lower()] = v.strip()
             if cleaned:
                 cfg.known_apps = cleaned
+        if "file_jail_roots" in data and isinstance(data["file_jail_roots"], list):
+            roots = [
+                os.path.realpath(os.path.expanduser(str(p).strip()))
+                for p in data["file_jail_roots"]
+                if isinstance(p, str) and p.strip()
+            ]
+            cfg.file_jail_roots = roots
         return cfg
 
     def to_public_dict(self) -> dict:
@@ -136,4 +150,6 @@ class Config:
             "max_scan_bytes": self.max_scan_bytes,
             "default_mode": self.default_mode,
             "default_theme": self.default_theme,
+            "file_jail_enabled": bool(self.file_jail_roots),
+            "file_jail_roots": list(self.file_jail_roots),
         }

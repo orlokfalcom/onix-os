@@ -6,11 +6,40 @@
   const formEl = document.getElementById('cmd-form');
   const inputEl = document.getElementById('cmd-input');
   const modeEl = document.getElementById('sel-mode');
+  const domainEl = document.getElementById('sel-domain');
   const dryEl = document.getElementById('chk-dryrun');
+  const pulseEl = document.getElementById('core-pulse');
+  const clockEl = document.getElementById('island-clock');
+
+  const CIRC = 2 * Math.PI * 26;
+
+  function setRing(id, pct) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    el.style.strokeDashoffset = String(CIRC * (1 - clamped / 100));
+  }
 
   function append(text) {
     outEl.textContent += text;
     outEl.scrollTop = outEl.scrollHeight;
+  }
+
+  function tickClock() {
+    if (clockEl) {
+      const d = new Date();
+      clockEl.textContent = d.toLocaleTimeString('pt-BR', { hour12: false });
+    }
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  if (domainEl) {
+    domainEl.dataset.dom = domainEl.value;
+    domainEl.addEventListener('change', () => {
+      domainEl.dataset.dom = domainEl.value;
+      append(`\n[DOMINIO] Alternado para '${domainEl.value.toUpperCase()}' (politica Qubes/OpenBSD aplicada aos proximos comandos).\n`);
+    });
   }
 
   async function refreshReport() {
@@ -29,19 +58,23 @@
       auditBadge.textContent = auditOk
         ? `SHA-256: OK (${r.audit.total_events})`
         : 'SHA-256: ALERTA';
-      auditBadge.className = `badge ${auditOk ? 'badge-ok' : 'badge-warn'}`;
+      auditBadge.className = `pill ${auditOk ? 'pill-ok' : 'pill-warn'}`;
 
-      document.getElementById('kpi-score').textContent = `${r.posture_score_pct ?? 0}%`;
+      const score = r.posture_score_pct ?? 0;
+      document.getElementById('kpi-score').textContent = `${score}%`;
       document.getElementById('kpi-score-sub').textContent =
-        `${r.hardening_passed}/${r.hardening_total} controles defensivos OK`;
+        `${r.hardening_passed}/${r.hardening_total} controles defensivos ativos`;
+      setRing('ring-score', score);
 
-      document.getElementById('kpi-audit').textContent = auditOk ? 'ÍNTEGRA' : 'ALERTA';
+      document.getElementById('kpi-audit').textContent = auditOk ? 'OK' : 'ALRT';
       document.getElementById('kpi-audit-sub').textContent =
         `${r.audit?.total_events ?? 0} evento(s) encadeados`;
+      setRing('ring-audit', auditOk ? 100 : 25);
 
-      document.getElementById('kpi-agents').textContent = `${r.agents_count} agentes`;
+      document.getElementById('kpi-agents').textContent = `${r.agents_count}`;
       document.getElementById('kpi-agents-sub').textContent =
         `${r.closed_verbs_count} verbos fechados | ${r.denied_verbs?.length ?? 0} bloqueados`;
+      setRing('ring-agents', Math.min(100, (r.agents_count || 0) * 10));
 
       const ne = r.native_engines || {};
       const activeList = ['Python'];
@@ -50,10 +83,12 @@
       if (ne.csharp_active) activeList.push('C#');
       document.getElementById('badge-native').textContent = `MOTORES: ${activeList.join(' + ')}`;
       const wp = r.windows_native_posture;
-      document.getElementById('kpi-native').textContent = wp ? `${wp.score}/${wp.max_score}` : activeList.join('+');
+      const fwOk = wp && wp.firewall_private === 1 && wp.firewall_public === 1;
+      document.getElementById('kpi-native').textContent = wp ? `${wp.score}/${wp.max_score}` : `${activeList.length}x`;
       document.getElementById('kpi-native-sub').textContent = wp
-        ? `C# WinGuard: UAC=${wp.uac_enabled ? 'ON' : 'OFF'} | FW=ON`
+        ? `C# WinGuard: UAC=${wp.uac_enabled ? 'ON' : 'OFF'} | FW=${fwOk ? 'ON' : 'OFF'}`
         : 'Rust/C11 FFI + fallback stdlib';
+      setRing('ring-native', wp && wp.max_score ? (wp.score / wp.max_score) * 100 : activeList.length * 25);
     } catch (err) {
       append(`[ERRO] Falha ao atualizar telemetria: ${err.message}\n`);
     }
@@ -62,7 +97,9 @@
   async function runCommand(command) {
     const cmd = String(command || '').trim();
     if (!cmd) return;
-    append(`\nonix> ${cmd}${dryEl.checked ? '  [DRY-RUN]' : ''}\n`);
+    const dom = domainEl ? domainEl.value : 'work';
+    if (pulseEl) pulseEl.classList.add('busy');
+    append(`\nonix[${dom}]> ${cmd}${dryEl.checked ? '  [DRY-RUN]' : ''}\n`);
     try {
       const res = await fetch('/api/exec', {
         method: 'POST',
@@ -73,6 +110,7 @@
         body: JSON.stringify({
           command: cmd,
           mode: modeEl.value,
+          domain: dom,
           dryRun: dryEl.checked,
         }),
       });
@@ -82,22 +120,45 @@
       }
       append(`${data.output || data.error || '(sem saida)'}\n`);
       if (typeof data.elapsed_ms === 'number') {
-        append(`--- concluido em ${data.elapsed_ms} ms | auditoria SHA-256: ${data.audit_chain_ok ? 'OK' : 'ALERTA'} ---\n`);
+        append(`--- concluido em ${data.elapsed_ms} ms | dom=${data.security_domain || dom} | SHA-256: ${data.audit_chain_ok ? 'OK' : 'ALERTA'} ---\n`);
       }
       refreshReport();
     } catch (err) {
       append(`[ERRO] ${err.message}\n`);
+    } finally {
+      if (pulseEl) pulseEl.classList.remove('busy');
     }
   }
 
+  // Command History
+  const cmdHistory = [];
+  let histPos = -1;
+
   formEl.addEventListener('submit', (e) => {
     e.preventDefault();
-    const cmd = inputEl.value;
+    const cmd = inputEl.value.trim();
     inputEl.value = '';
+    if (cmd && !/^(senha|password)\b/i.test(cmd)) {
+      cmdHistory.push(cmd);
+      if (cmdHistory.length > 100) cmdHistory.shift();
+    }
+    histPos = cmdHistory.length;
     runCommand(cmd);
   });
 
-  document.querySelectorAll('.dock-btn').forEach((btn) => {
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
+      e.preventDefault();
+      histPos = Math.max(0, histPos - 1);
+      inputEl.value = cmdHistory[histPos] || '';
+    } else if (e.key === 'ArrowDown' && cmdHistory.length > 0) {
+      e.preventDefault();
+      histPos = Math.min(cmdHistory.length, histPos + 1);
+      inputEl.value = cmdHistory[histPos] || '';
+    }
+  });
+
+  document.querySelectorAll('.rail-btn, .dock-pill-btn[data-cmd]').forEach((btn) => {
     btn.addEventListener('click', () => runCommand(btn.dataset.cmd));
   });
 
@@ -106,11 +167,138 @@
     outEl.textContent = '';
   });
 
+  const copyBtn = document.getElementById('btn-copy-out');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(outEl.textContent || '');
+        copyBtn.textContent = 'Copiado!';
+        setTimeout(() => { copyBtn.textContent = 'Copiar Saída'; }, 1500);
+      } catch {
+        append('[AVISO] Permissao de area de transferencia indisponivel neste navegador.\n');
+      }
+    });
+  }
+
+  const pasteBtn = document.getElementById('btn-paste-cmd');
+  if (pasteBtn) {
+    pasteBtn.addEventListener('click', async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          inputEl.value += txt;
+          inputEl.focus();
+        }
+      } catch {
+        append('[AVISO] Use Ctrl+V para colar no campo de comando.\n');
+      }
+    });
+  }
+
+  // Spotlight Command Palette (Ctrl+K)
+  const PALETTE_ITEMS = [
+    { label: 'Snapshot Declarativo de Estado (NixOS SHA-256)', cmd: 'sistema snapshot' },
+    { label: 'Planilha Benchmark dos Melhores SOs do Mundo', cmd: 'office calc docs/benchmark_sistemas_operacionais.onixsheet' },
+    { label: 'Relatório Executivo de Segurança', cmd: 'relatorio' },
+    { label: 'Plano: Auditoria Completa Multi-Agente', cmd: '@auditoria-completa' },
+    { label: 'Plano: Auditoria de SO (Processos/HW/Rede)', cmd: '@auditoria-so' },
+    { label: 'Plano: Contra-Espionagem & Canários', cmd: '@contra-espionagem' },
+    { label: 'Status do Onix Office Suite', cmd: 'office status' },
+    { label: 'Motores Poliglotas (Rust / C11 / C#)', cmd: 'nativos' },
+    { label: 'Auditoria de Processos Ativos', cmd: 'processos' },
+    { label: 'Inventário de Hardware & Discos', cmd: 'hardware inventario' },
+    { label: 'Firewall & Interfaces de Rede', cmd: 'rede firewall' },
+    { label: 'Verificar Integridade da Cadeia SHA-256', cmd: 'auditoria' },
+  ];
+
+  const palBackdrop = document.getElementById('palette-backdrop');
+  const palInput = document.getElementById('palette-input');
+  const palList = document.getElementById('palette-list');
+  let palMatches = [];
+  let palIdx = 0;
+
+  function renderPalette() {
+    const q = (palInput.value || '').trim().toLowerCase();
+    palMatches = PALETTE_ITEMS.filter(
+      (it) => !q || it.label.toLowerCase().includes(q) || it.cmd.toLowerCase().includes(q)
+    );
+    if (q) {
+      palMatches.push({ label: `Executar comando: "${palInput.value.trim()}"`, cmd: palInput.value.trim() });
+    }
+    palIdx = Math.max(0, Math.min(palIdx, palMatches.length - 1));
+    palList.innerHTML = '';
+    palMatches.forEach((item, i) => {
+      const div = document.createElement('div');
+      div.className = `palette-item${i === palIdx ? ' active' : ''}`;
+      const span = document.createElement('span');
+      span.textContent = item.label;
+      const code = document.createElement('code');
+      code.textContent = item.cmd.slice(0, 34);
+      div.appendChild(span);
+      div.appendChild(code);
+      div.addEventListener('click', () => {
+        closePalette();
+        runCommand(item.cmd);
+      });
+      palList.appendChild(div);
+    });
+  }
+
+  function openPalette() {
+    palBackdrop.classList.remove('hidden');
+    palInput.value = '';
+    palIdx = 0;
+    renderPalette();
+    palInput.focus();
+  }
+
+  function closePalette() {
+    palBackdrop.classList.add('hidden');
+  }
+
+  document.getElementById('btn-palette')?.addEventListener('click', openPalette);
+  document.getElementById('btn-dock-ai')?.addEventListener('click', openPalette);
+  palBackdrop?.addEventListener('click', (e) => {
+    if (e.target === palBackdrop) closePalette();
+  });
+  palInput?.addEventListener('input', () => {
+    palIdx = 0;
+    renderPalette();
+  });
+  palInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closePalette();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      palIdx = (palIdx + 1) % Math.max(1, palMatches.length);
+      renderPalette();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      palIdx = (palIdx - 1 + Math.max(1, palMatches.length)) % Math.max(1, palMatches.length);
+      renderPalette();
+    } else if (e.key === 'Enter' && palMatches[palIdx]) {
+      e.preventDefault();
+      const targetCmd = palMatches[palIdx].cmd;
+      closePalette();
+      runCommand(targetCmd);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (palBackdrop.classList.contains('hidden')) openPalette();
+      else closePalette();
+    } else if (e.key === 'Escape' && !palBackdrop.classList.contains('hidden')) {
+      closePalette();
+    }
+  });
+
   append(
-    '============================================================\n' +
-    '  ONIX OS v1.0.0 — Executive Web Security HUD (Zero-Trust)\n' +
-    '  Gateway local em 127.0.0.1 com token efemero e CSP estrita.\n' +
-    '============================================================\n'
+    '====================================================================\n' +
+    '  ONIX OS v1.0.0 // CONCEPT SPATIAL SHELL (Zero-Trust Loopback)\n' +
+    '  Dica: pressione Ctrl+K para abrir a Command Palette ou use o Dock.\n' +
+    '====================================================================\n'
   );
   refreshReport();
 })();

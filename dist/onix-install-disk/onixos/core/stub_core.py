@@ -13,9 +13,13 @@ HELP_TEXT = (
     "  abrir <app>\n"
     "  listar [pasta]\n"
     "  ler <arquivo>\n"
+    "  metadados <caminho> | buscar <termo> [pasta]\n"
     "  escrever <arquivo> : <conteudo>\n"
     "  criar pasta <nome>\n"
     "  sistema | status | sysinfo\n"
+    "  processos [filtro] | processo <pid> | cgroups | portas-pid\n"
+    "  hardware [inventario | usb | energia | discos]\n"
+    "  rede [interfaces | rotas | dns | firewall]\n"
     "  eco <texto>\n"
     "Defesa e auditoria local:\n"
     "  fim baseline [pasta]\n"
@@ -73,6 +77,19 @@ class StubCore(AICore):
             intent.actions.append(
                 Action("files", "read", {"path": rest}, description="ler %s" % rest)
             )
+        elif cmd in ("metadados", "stat") and rest:
+            intent.reply = "Coletando metadados de %s..." % rest
+            intent.actions.append(
+                Action("files", "stat", {"path": rest}, description="metadados de %s" % rest)
+            )
+        elif cmd in ("buscar", "find") and rest:
+            sparts = rest.split(None, 1)
+            q = sparts[0]
+            target = sparts[1].strip() if len(sparts) > 1 else "."
+            intent.reply = "Buscando '%s' em %s..." % (q, target)
+            intent.actions.append(
+                Action("files", "search", {"query": q, "path": target}, description="buscar %s em %s" % (q, target))
+            )
         elif cmd == "escrever" and ":" in rest:
             path, content = rest.split(":", 1)
             path, content = path.strip(), content.strip()
@@ -102,6 +119,62 @@ class StubCore(AICore):
             intent.actions.append(
                 Action("system", "info", {}, description="informacoes do sistema")
             )
+        elif cmd in ("processos", "ps"):
+            intent.reply = "Listando processos ativos..."
+            intent.actions.append(
+                Action("process", "list", {"filter_name": rest}, description="listar processos")
+            )
+        elif cmd in ("processo", "pid"):
+            pid_val = int(rest) if rest.isdigit() else 0
+            intent.reply = "Inspecionando processo PID %s..." % (pid_val or "atual")
+            intent.actions.append(
+                Action("process", "inspect", {"pid": pid_val}, description="inspecionar processo %s" % (pid_val or "atual"))
+            )
+        elif cmd in ("cgroups", "cgroup"):
+            intent.reply = "Auditando cgroups v2 e pressao de recursos..."
+            intent.actions.append(
+                Action("process", "cgroups", {}, description="auditar cgroups v2")
+            )
+        elif cmd in ("portas-pid", "ports-map", "portaspid"):
+            intent.reply = "Mapeando portas TCP em escuta para PIDs..."
+            intent.actions.append(
+                Action("process", "ports_map", {}, description="mapear portas TCP para PIDs")
+            )
+        elif cmd in ("hardware", "hw"):
+            sub = rest.split()[0].lower() if rest else "inventario"
+            hw_map = {
+                "inventario": ("inventory", "Coletando inventario de hardware..."),
+                "inventory": ("inventory", "Coletando inventario de hardware..."),
+                "usb": ("usb_audit", "Auditando dispositivos USB..."),
+                "energia": ("power_status", "Consultando status de energia e termica..."),
+                "power": ("power_status", "Consultando status de energia e termica..."),
+                "bateria": ("power_status", "Consultando status de energia e termica..."),
+                "discos": ("storage_health", "Auditando discos e montagens..."),
+                "storage": ("storage_health", "Auditando discos e montagens..."),
+            }
+            if sub in hw_map:
+                verb, msg = hw_map[sub]
+                intent.reply = msg
+                intent.actions.append(Action("hardware", verb, {}, description="hardware %s" % sub))
+            else:
+                intent.reply = "Uso: hardware [inventario | usb | energia | discos]"
+        elif cmd in ("rede", "net", "network"):
+            sub = rest.split()[0].lower() if rest else "interfaces"
+            net_map = {
+                "interfaces": ("interfaces", "Consultando interfaces de rede..."),
+                "ifaces": ("interfaces", "Consultando interfaces de rede..."),
+                "rotas": ("routes", "Consultando tabela de roteamento IPv4..."),
+                "routes": ("routes", "Consultando tabela de roteamento IPv4..."),
+                "dns": ("dns_check", "Auditando DNS e resolucao local..."),
+                "firewall": ("firewall_status", "Verificando postura de firewall..."),
+                "fw": ("firewall_status", "Verificando postura de firewall..."),
+            }
+            if sub in net_map:
+                verb, msg = net_map[sub]
+                intent.reply = msg
+                intent.actions.append(Action("network", verb, {}, description="rede %s" % sub))
+            else:
+                intent.reply = "Uso: rede [interfaces | rotas | dns | firewall]"
         elif cmd == "fim":
             subparts = rest.split(None, 1)
             sub = subparts[0].lower() if subparts else ""

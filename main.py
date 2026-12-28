@@ -35,10 +35,11 @@ from onixos.core.supervisor import AgentSupervisor  # noqa: E402
 from onixos.core_loader import load_core  # noqa: E402
 from onixos.security.audit import AuditLog  # noqa: E402
 from onixos.security.native_bridge import get_native_bridge  # noqa: E402
-from onixos.security.permissions import PermissionPolicy  # noqa: E402
+from onixos.security.permissions import SECURITY_DOMAINS, PermissionPolicy  # noqa: E402
 from onixos.shell.console import Console, confirm_prompt  # noqa: E402
 from onixos.shell.gui import OnixDesktop  # noqa: E402
 from onixos.shell.theme import THEMES, ThemeEngine  # noqa: E402
+from onixos.shell.window_manager import WindowLayoutEngine  # noqa: E402
 
 
 def run_selftest() -> int:
@@ -387,12 +388,361 @@ def run_selftest() -> int:
                 and win_ok
             )
 
+        def t_os_agents_and_file_jail():
+            # 1. File Jail: bloqueia path traversal fora da raiz confinada e permite dentro
+            jail_dir = os.path.join(tmpdir_root, "jail_box")
+            outside_file = os.path.join(tmpdir_root, "segredo_fora.txt")
+            os.makedirs(jail_dir, exist_ok=True)
+            with open(outside_file, "w", encoding="utf-8") as fh:
+                fh.write("fora-do-jail\n")
+            inside_file = os.path.join(jail_dir, "dentro.txt")
+            with open(inside_file, "w", encoding="utf-8") as fh:
+                fh.write("dentro-do-jail\n")
+
+            jail_cfg = Config(
+                audit_log_path=os.path.join(tmpdir_root, "jail_audit.jsonl"),
+                file_jail_roots=[jail_dir],
+            )
+            jail_router = Router(build_agents(jail_cfg, audit_log=audit_log, policy=policy), policy, dry_run=False)
+            r_escape = jail_router.execute(
+                Intent("x", "", [Action("files", "read", {"path": os.path.join(jail_dir, "..", "segredo_fora.txt")})])
+            )
+            r_ok = jail_router.execute(Intent("x", "", [Action("files", "read", {"path": inside_file})]))
+            r_stat = jail_router.execute(Intent("x", "", [Action("files", "stat", {"path": inside_file})]))
+            r_search = jail_router.execute(
+                Intent("x", "", [Action("files", "search", {"query": "dentro", "path": jail_dir})])
+            )
+
+            # 2. ProcessAgent
+            p_list = real.execute(Intent("x", "", [Action("process", "list", {"limit": 5})]))
+            p_insp = real.execute(Intent("x", "", [Action("process", "inspect", {"pid": os.getpid()})]))
+            p_cg = real.execute(Intent("x", "", [Action("process", "cgroups", {})]))
+            p_pm = real.execute(Intent("x", "", [Action("process", "ports_map", {})]))
+
+            # 3. HardwareAgent
+            h_inv = real.execute(Intent("x", "", [Action("hardware", "inventory", {})]))
+            h_usb = real.execute(Intent("x", "", [Action("hardware", "usb_audit", {})]))
+            h_pwr = real.execute(Intent("x", "", [Action("hardware", "power_status", {})]))
+            h_sto = real.execute(Intent("x", "", [Action("hardware", "storage_health", {})]))
+
+            # 4. NetworkAgent
+            n_if = real.execute(Intent("x", "", [Action("network", "interfaces", {})]))
+            n_rt = real.execute(Intent("x", "", [Action("network", "routes", {})]))
+            n_dns = real.execute(Intent("x", "", [Action("network", "dns_check", {})]))
+            n_fw = real.execute(Intent("x", "", [Action("network", "firewall_status", {})]))
+
+            return (
+                "[NEGADO]" in r_escape
+                and "dentro-do-jail" in r_ok
+                and "SHA-256" in r_stat
+                and "dentro.txt" in r_search
+                and ("Processos ativos" in p_list or "[INFO]" in p_list)
+                and "PID" in p_insp
+                and ("cgroups" in p_cg.lower())
+                and ("TCP" in p_pm or "porta" in p_pm.lower() or "indisponivel" in p_pm.lower())
+                and "Inventario de Hardware" in h_inv
+                and "USB" in h_usb
+                and ("Energia" in h_pwr or "indisponivel" in h_pwr.lower())
+                and "Armazenamento" in h_sto
+                and "Interfaces de Rede" in n_if
+                and ("Rotas" in n_rt or "rotas" in n_rt.lower())
+                and "Auditoria de DNS" in n_dns
+                and ("Firewall" in n_fw or "firewall" in n_fw.lower())
+            )
+
+        def t_security_bugfix_regressions():
+            # 1. Jail deve bloquear tambem DefenseAgent (hexdump/bin_header/secret_scan) e ShieldAgent (canary_deploy)
+            jail_dir = os.path.join(tmpdir_root, "jail_reg")
+            out_dir = os.path.join(tmpdir_root, "outside_reg")
+            os.makedirs(jail_dir, exist_ok=True)
+            os.makedirs(out_dir, exist_ok=True)
+            out_file = os.path.join(out_dir, "alvo.bin")
+            with open(out_file, "wb") as fh:
+                fh.write(b"segredo-fora-do-jail")
+            j_cfg = Config(
+                audit_log_path=os.path.join(tmpdir_root, "reg_audit.jsonl"),
+                fim_baseline_path=os.path.join(tmpdir_root, "reg_fim.json"),
+                canary_db_path=os.path.join(tmpdir_root, "reg_canaries.json"),
+                file_jail_roots=[jail_dir],
+            )
+            j_router = Router(build_agents(j_cfg, audit_log=audit_log, policy=policy), policy, dry_run=False)
+            b_hex = j_router.execute(Intent("x", "", [Action("defense", "hexdump", {"path": out_file})]))
+            b_hdr = j_router.execute(Intent("x", "", [Action("defense", "bin_header", {"path": out_file})]))
+            b_sec = j_router.execute(Intent("x", "", [Action("defense", "secret_scan", {"path": out_dir})]))
+            b_can = j_router.execute(
+                Intent("x", "", [Action("shield", "canary_deploy", {"path": out_dir})]),
+                confirm_fn=lambda a: True,
+            )
+
+            # 2. Redacao de senha mesmo em comando encadeado com ';' + nao expansao de $USER em senha
+            pe = PromptEngine()
+            pe.record("sistema ; senha UltraSecretChained!99")
+            chained_redacted = not any("UltraSecretChained" in h for h in pe.history)
+            pw_intent = pe.interpret(StubCore(), "senha Test$USER!99")
+            pw_unmutated = bool(pw_intent.actions) and pw_intent.actions[0].args.get("password") == "Test$USER!99"
+
+            # 3. Resiliencia a JSON corrompido em FIM e canarios (sem crash)
+            with open(j_cfg.fim_baseline_path, "w", encoding="utf-8") as fh:
+                fh.write("{json-corrompido")
+            with open(j_cfg.canary_db_path, "w", encoding="utf-8") as fh:
+                fh.write("{json-corrompido")
+            bad_fim = j_router.execute(Intent("x", "", [Action("defense", "fim_verify", {"path": jail_dir})]))
+            bad_can = j_router.execute(Intent("x", "", [Action("shield", "canary_check", {})]))
+
+            return (
+                "[NEGADO]" in b_hex
+                and "[NEGADO]" in b_hdr
+                and "[NEGADO]" in b_sec
+                and "[NEGADO]" in b_can
+                and chained_redacted
+                and pw_unmutated
+                and "[ALERTA]" in bad_fim
+                and "[ALERTA CRITICO]" in bad_can
+            )
+
         check("sistema de ajuda busca fuzzy guias e tour", t_help_system)
         check("contra-espionagem shield canarios e travas", t_shield_and_security_fixes)
         check("sistema visual temas ANSI e colorizacao semantica", t_visual_theme)
         check("hardening v1 redacao historico trojan-source e travas dinamicas", t_security_hardening_v1)
         check("config JSON e relatorio executivo consolidado", t_config_and_executive_report)
         check("ponte nativa poliglota Rust C11 C# e fallback stdlib", t_polyglot_native_bridge)
+        def t_window_manager_layout():
+            eng = WindowLayoutEngine(min_w=380, min_h=240)
+            cx, cy, cw, ch = eng.clamp_geometry(-50, -20, 200, 100, 1280, 720)
+            sl = eng.snap_left(1280, 720)
+            sr = eng.snap_right(1280, 720)
+            casc = eng.cascade(3, 1280, 720)
+            tiled = eng.tile(4, 1280, 720)
+            return (
+                cx == 0
+                and cy == 0
+                and cw == 380
+                and ch == 240
+                and sl == (0, 0, 640, 720)
+                and sr == (640, 0, 640, 720)
+                and len(casc) == 3
+                and casc[1][0] > casc[0][0]
+                and len(tiled) == 4
+                and tiled[1][0] > tiled[0][0]
+                and tiled[2][1] > tiled[0][1]
+            )
+
+        def t_files_copy_move_zero_trust():
+            box = os.path.join(tmpdir_root, "clip_box")
+            sub = os.path.join(box, "dest")
+            os.makedirs(sub, exist_ok=True)
+            src_f = os.path.join(box, "orig.txt")
+            with open(src_f, "w", encoding="utf-8") as fh:
+                fh.write("conteudo-clip\n")
+            # 1. Confirmacao negada cancela copia
+            c_cancel = real.execute(
+                Intent("x", "", [Action("files", "copy", {"src": src_f, "dst": sub})]),
+                confirm_fn=lambda a: False,
+            )
+            # 2. Copia confirmada cria destino preservando origem
+            c_ok = real.execute(
+                Intent("x", "", [Action("files", "copy", {"src": src_f, "dst": sub})]),
+                confirm_fn=lambda a: True,
+            )
+            copied_f = os.path.join(sub, "orig.txt")
+            # 3. Recortar/mover (files.move) transfere arquivo e remove origem
+            moved_f = os.path.join(box, "movido.txt")
+            m_ok = real.execute(
+                Intent("x", "", [Action("files", "move", {"src": copied_f, "dst": moved_f})]),
+                confirm_fn=lambda a: True,
+            )
+            # 4. Nao permite mover arquivo protegido (.onix_audit.jsonl)
+            m_prot = real.execute(
+                Intent("x", "", [Action("files", "move", {"src": config.audit_log_path, "dst": sub})]),
+                confirm_fn=lambda a: True,
+            )
+            return (
+                "[CANCELADO]" in c_cancel
+                and "Arquivo copiado" in c_ok
+                and "Item movido" in m_ok
+                and os.path.isfile(src_f)
+                and (not os.path.isfile(copied_f))
+                and os.path.isfile(moved_f)
+                and "[NEGADO]" in m_prot
+            )
+
+        check("agentes de SO (process/hardware/network) e jail de diretorios", t_os_agents_and_file_jail)
+        check("regressoes de seguranca jail multi-agente redacao e resiliencia JSON", t_security_bugfix_regressions)
+        check("gerenciador de janelas desktop (clamp cascata e tile)", t_window_manager_layout)
+        def t_onix_office_suite():
+            import zipfile
+
+            off_dir = os.path.join(tmpdir_root, "office_box")
+            os.makedirs(off_dir, exist_ok=True)
+            doc_p = os.path.join(off_dir, "relatorio.onixdoc")
+            docx_p = os.path.join(off_dir, "relatorio.docx")
+            xlsx_p = os.path.join(off_dir, "orcamento.xlsx")
+            deck_p = os.path.join(off_dir, "pitch.onixdeck")
+            html_p = os.path.join(off_dir, "pitch.html")
+
+            st_out = real.execute(Intent("x", "", [Action("office", "status", {})]))
+            d_out = real.execute(
+                Intent("x", "", [Action("office", "new_doc", {"path": doc_p, "template": "relatorio"})]),
+                confirm_fn=lambda a: True,
+            )
+            stats_out = real.execute(Intent("x", "", [Action("office", "doc_stats", {"path": doc_p})]))
+            docx_out = real.execute(
+                Intent("x", "", [Action("office", "export_docx", {"src": doc_p, "dst": docx_p})]),
+                confirm_fn=lambda a: True,
+            )
+            calc_out = real.execute(
+                Intent("x", "", [Action("office", "calc_eval", {"expr": '=SE(SOMA(10,20,30)>50,"ALTO","BAIXO")'})])
+            )
+            xlsx_out = real.execute(
+                Intent("x", "", [Action("office", "export_xlsx", {"dst": xlsx_p, "template": "orcamento"})]),
+                confirm_fn=lambda a: True,
+            )
+            deck_out = real.execute(
+                Intent("x", "", [Action("office", "new_deck", {"path": deck_p, "template": "pitch"})]),
+                confirm_fn=lambda a: True,
+            )
+            html_out = real.execute(
+                Intent("x", "", [Action("office", "export_deck_html", {"src": deck_p, "dst": html_p})]),
+                confirm_fn=lambda a: True,
+            )
+
+            with zipfile.ZipFile(docx_p) as zf_doc:
+                docx_valid = "word/document.xml" in zf_doc.namelist()
+            with zipfile.ZipFile(xlsx_p) as zf_xls:
+                xlsx_valid = "xl/worksheets/sheet1.xml" in zf_xls.namelist()
+            with open(html_p, "r", encoding="utf-8") as fh:
+                html_txt = fh.read()
+
+            return (
+                "Onix Office Suite" in st_out
+                and "Documento criado" in d_out
+                and "Palavras" in stats_out
+                and "DOCX exportado" in docx_out
+                and docx_valid
+                and "ALTO" in calc_out
+                and "XLSX exportado" in xlsx_out
+                and xlsx_valid
+                and "Apresentacao criada" in deck_out
+                and "Slideshow HTML exportado" in html_out
+                and "<section class='slide" in html_txt
+            )
+
+        def t_security_domains_and_snapshot():
+            # 1. Dominio untrusted (estilo Qubes/OpenBSD): bloqueia mutacoes e apps externos
+            p_un = PermissionPolicy(domain="untrusted")
+            ag_un = build_agents(config, audit_log=audit_log, policy=p_un)
+            r_un = Router(ag_un, p_un, dry_run=False)
+            deny_write = r_un.execute(
+                Intent("x", "", [Action("files", "write", {"path": os.path.join(tmpdir_root, "no.txt"), "content": "x"})]),
+                confirm_fn=lambda a: True,
+            )
+            deny_app = r_un.execute(Intent("x", "", [Action("apps", "open", {"app": "notepad"})]))
+            allow_info = r_un.execute(Intent("x", "", [Action("system", "info", {})]))
+            snap_un1 = json.loads(r_un.execute(Intent("x", "", [Action("system", "state_snapshot", {})])))
+            snap_un2 = json.loads(r_un.execute(Intent("x", "", [Action("system", "state_snapshot", {})])))
+
+            # 2. Dominio vault bloqueia apps externos; work gera state_sha256 diferente do untrusted
+            p_vault = PermissionPolicy(domain="vault")
+            ag_vault = build_agents(config, audit_log=audit_log, policy=p_vault)
+            r_vault = Router(ag_vault, p_vault, dry_run=False)
+            vault_deny_app = r_vault.execute(Intent("x", "", [Action("apps", "open", {"app": "notepad"})]))
+            snap_work = json.loads(real.execute(Intent("x", "", [Action("system", "state_snapshot", {})])))
+
+            return (
+                "[NEGADO]" in deny_write
+                and "untrusted" in deny_write
+                and "[NEGADO]" in deny_app
+                and "UNTRUSTED" in allow_info
+                and "[NEGADO]" in vault_deny_app
+                and len(snap_un1.get("state_sha256", "")) == 64
+                and snap_un1["state_sha256"] == snap_un2["state_sha256"]
+                and snap_un1["state_sha256"] != snap_work["state_sha256"]
+                and snap_un1["domain_readonly"] is True
+                and snap_work["domain_readonly"] is False
+            )
+
+        def t_calc_advanced_formulas_and_benchmark():
+            import zipfile
+            from onixos.office.engine import FormulaEngine, OnixCalcSheet, export_xlsx
+
+            # 1. Formulas avancadas (SOMASE, CONTSE, PROCV, PROCX, SEERRO, MEDIANA, DESVPAD, E/OU/NAO, texto)
+            cells = {
+                "A1": "Item", "B1": "Cat", "C1": "Valor",
+                "A2": "Kernel", "B2": "SEC", "C2": "10",
+                "A3": "Sandbox", "B3": "SEC", "C3": "20",
+                "A4": "Office", "B4": "APP", "C4": "30",
+                "D1": '=SOMASE(B2:B4,"SEC",C2:C4)',
+                "D2": '=CONTSE(C2:C4,">=20")',
+                "D3": '=PROCV("Sandbox",A2:C4,3)',
+                "D4": '=PROCX("Office",A2:A4,C2:C4,"N/D")',
+                "D5": '=SEERRO(10/0,"TRATADO")',
+                "D6": "=MEDIANA(C2:C4)",
+                "D7": "=ARRED(DESVPAD(C2:C4),2)",
+                "D8": '=SE(E(10>5,OU(1=2,3=3),NAO(FALSO)),"LOGICA_OK","FALHA")',
+                "D9": '=CONCAT(ESQUERDA(ARRUMAR("  Onix   OS  "),4),"-",DIREITA("2026",2))',
+                "D10": "=MULT(2,3,4)",
+                # Regressoes: literais com '=', 'A1:B2', '^' nao podem ser corrompidos
+                "D11": '=CONTSE(C2:C4,"=20")',
+                "D12": '=CONCAT("A1:B2"," = 2^3")',
+            }
+            ev = FormulaEngine(cells)
+            ok_funcs = (
+                ev.evaluate_cell("D1") == 30
+                and ev.evaluate_cell("D2") == 2
+                and ev.evaluate_cell("D3") == 20
+                and ev.evaluate_cell("D4") == 30
+                and ev.evaluate_cell("D5") == "TRATADO"
+                and ev.evaluate_cell("D6") == 20
+                and ev.evaluate_cell("D7") == 10
+                and ev.evaluate_cell("D8") == "LOGICA_OK"
+                and ev.evaluate_cell("D9") == "Onix-26"
+                and ev.evaluate_cell("D10") == 24
+                and ev.evaluate_cell("D11") == 1
+                and ev.evaluate_cell("D12") == "A1:B2 = 2^3"
+            )
+
+            # 2. Template benchmark_so (10 SOs mundiais) + ordenacao + exportacao XLSX OpenXML
+            bench = OnixCalcSheet.from_template("benchmark_so")
+            bvals = bench.evaluate_all()
+            no_errors = not any(isinstance(v, str) and v.startswith("#") for v in bvals.values())
+            onix_ok = bvals.get("G11") == 9.3 and bvals.get("H11") == "ELITE" and bvals.get("H15") == "Onix OS"
+
+            xlsx_bench = os.path.join(tmpdir_root, "bench_so.xlsx")
+            export_xlsx(bench, xlsx_bench)
+            with zipfile.ZipFile(xlsx_bench) as zf:
+                xml_txt = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            excel_funcs_ok = (
+                "ROUND(AVERAGE(B2:F2),1)" in xml_txt
+                and "_xlfn.XLOOKUP(" in xml_txt
+                and "CONCATENATE(" in xml_txt
+            )
+
+            # 3. Ordenacao Z->A pela coluna G (Media) coloca Onix OS no topo e mantem celulas vazias no final
+            moved = bench.sort_by_column("G", start_row=2, descending=True)
+            sorted_vals = bench.evaluate_all()
+            sparse = OnixCalcSheet("Sparse", {"A1": "Nome", "B1": "Val", "A2": "Vazio", "A3": "Alto", "B3": "90", "A4": "Medio", "B4": "50"})
+            sparse.sort_by_column("B", start_row=2, descending=True)
+            sparse_ok = sparse.cells.get("A2") == "Alto" and sparse.cells.get("A4") == "Vazio"
+            sort_ok = moved == 10 and sorted_vals.get("A2") == "Onix OS" and sorted_vals.get("G2") == 9.3 and sparse_ok
+
+            # 4. Office GUI respeita dominio untrusted (somente leitura)
+            from onixos.office.gui_app import _confirm_and_check_jail
+
+            ok_un, msg_un = _confirm_and_check_jail(
+                Config(security_domain="untrusted"),
+                os.path.join(tmpdir_root, "bloqueado.docx"),
+                "gravar",
+                lambda _d: True,
+                None,
+            )
+            gui_dom_ok = (not ok_un) and "[NEGADO]" in msg_un and "untrusted" in msg_un
+
+            return ok_funcs and no_errors and onix_ok and excel_funcs_ok and sort_ok and gui_dom_ok
+
+        check("copiar e recortar/mover arquivos Zero-Trust (s/N e protecoes)", t_files_copy_move_zero_trust)
+        check("Onix Office Suite (Writer DOCX, Calc XLSX/Formulas e Slides HTML)", t_onix_office_suite)
+        check("dominios de seguranca (Qubes/OpenBSD) e snapshot declarativo (NixOS)", t_security_domains_and_snapshot)
+        check("Onix Calc avancado (SOMASE/CONTSE/PROCV/PROCX/SEERRO/ordenacao/benchmark_so)", t_calc_advanced_formulas_and_benchmark)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -415,6 +765,13 @@ def main(argv=None) -> int:
         dest="config_path",
         metavar="ARQUIVO",
         help="carrega configuracao JSON customizada",
+    )
+    parser.add_argument(
+        "--jail",
+        dest="jail_dirs",
+        action="append",
+        metavar="PASTA",
+        help="confina FilesAgent (e Landlock no Linux) as pastas informadas (pode repetir)",
     )
     parser.add_argument(
         "--exec",
@@ -446,9 +803,20 @@ def main(argv=None) -> int:
         help="tema visual do console (cyber, obsidian, emerald, amber, mono)",
     )
     parser.add_argument(
+        "--domain",
+        choices=sorted(SECURITY_DOMAINS),
+        default=None,
+        help="dominio de seguranca estilo Qubes/OpenBSD (work, vault, untrusted, soc)",
+    )
+    parser.add_argument(
         "--gui",
         action="store_true",
-        help="abre o ambiente visual Desktop HUD (tkinter)",
+        help="abre o ambiente visual Desktop Environment (tkinter)",
+    )
+    parser.add_argument(
+        "--office",
+        action="store_true",
+        help="abre o Onix Office Suite (Writer, Calc e Slides) diretamente",
     )
     parser.add_argument(
         "--dry-run",
@@ -470,14 +838,25 @@ def main(argv=None) -> int:
         return run_selftest()
 
     config = Config.from_file(args.config_path) if args.config_path else Config()
+    if args.jail_dirs:
+        config.file_jail_roots = [
+            os.path.realpath(os.path.expanduser(d)) for d in args.jail_dirs if d.strip()
+        ]
+    if args.domain:
+        config.security_domain = args.domain
     active_mode = args.mode or config.default_mode
     active_theme = args.theme or config.default_theme
 
     # Inicializa ponte nativa poliglota (aplica sandbox C11 se compilado)
-    get_native_bridge()
+    bridge = get_native_bridge()
+    if config.file_jail_roots and sys.platform.startswith("linux"):
+        bridge.apply_landlock(
+            ro_paths=["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", ROOT],
+            rw_paths=config.file_jail_roots,
+        )
 
     core, origin = load_core(config)
-    policy = PermissionPolicy()
+    policy = PermissionPolicy(domain=config.security_domain)
     audit_log = AuditLog(config.audit_log_path)
     agents = build_agents(config, audit_log=audit_log, policy=policy)
     router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
@@ -502,6 +881,7 @@ def main(argv=None) -> int:
                     "core": core.name,
                     "origin": origin,
                     "mode": prompt_engine.mode,
+                    "security_domain": config.security_domain,
                     "dry_run": bool(args.dry_run),
                     "command": cmd_text,
                     "reply": intent.reply,
@@ -521,6 +901,14 @@ def main(argv=None) -> int:
                     print(intent.reply)
                 print(output)
             return 2 if (args.strict and has_failure) else 0
+        finally:
+            core.shutdown()
+
+    if args.office:
+        from onixos.office.gui_app import run_standalone_office
+
+        try:
+            return run_standalone_office(config)
         finally:
             core.shutdown()
 

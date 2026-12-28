@@ -77,8 +77,12 @@ onix_layer_install() {
         log_warn "Usuario '${ONIX_USER}' criado SEM senha (login local apenas). Defina uma senha com 'passwd' ou --password-onix."
     fi
 
-    # Servico principal do Onix OS no tty1 (contrato secao 7.3 + resiliencia/hardening systemd)
-    log_info "Instalando servico systemd onix-os.service..."
+    if [ -n "${SSH_PUBKEY_FILE:-}" ]; then
+        ssh_install_hardened_key "${MOUNT_ROOT}" "${SSH_PUBKEY_FILE}" "${ONIX_USER}" "${BLUE_TEAM:-0}"
+    fi
+
+    # Servico principal do Onix OS no tty1 (contrato secao 7.3 + isolamento maximo systemd)
+    log_info "Instalando servico systemd onix-os.service com sandboxing avancado..."
     cat > "${MOUNT_ROOT}/etc/systemd/system/onix-os.service" <<'EOF'
 [Unit]
 Description=Onix OS - console principal
@@ -95,16 +99,63 @@ StandardError=journal
 ExecStart=/usr/bin/python3 /opt/onixos/main.py
 Restart=always
 RestartSec=2
+UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 ReadWritePaths=/var/onix /home/onix
 
 [Install]
 WantedBy=multi-user.target
 EOF
+
+    # Instala perfil AppArmor de referencia para confinamento MAC do Onix OS
+    mkdir -p "${MOUNT_ROOT}/etc/onix"
+    cat > "${MOUNT_ROOT}/etc/onix/apparmor-onixos.profile" <<'EOF'
+#include <tunables/global>
+
+profile onix-os /opt/onixos/main.py flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/python>
+
+  /usr/bin/python3* ix,
+  /opt/onixos/** r,
+  /var/onix/** rw,
+  /home/onix/** rw,
+  /proc/meminfo r,
+  /proc/uptime r,
+  /proc/loadavg r,
+  /proc/net/tcp r,
+  /proc/net/tcp6 r,
+  /proc/sys/** r,
+  /sys/kernel/security/** r,
+  /etc/os-release r,
+  /etc/hosts r,
+  /etc/resolv.conf r,
+  deny /etc/shadow rwx,
+  deny /etc/sudoers rwx,
+  deny /boot/** w,
+}
+EOF
+    chmod 644 "${MOUNT_ROOT}/etc/onix/apparmor-onixos.profile"
 
     # Script e servico de primeiro boot (secao 7.4)
     log_info "Instalando script e servico de primeiro boot (onix-firstboot.service)..."
@@ -142,7 +193,13 @@ EOF
   "debian_arch": "${DEBIAN_ARCH}",
   "partition_tier": "${PLAN_TIER:-unknown}",
   "onix_target_dir": "${ONIX_TARGET_DIR}",
-  "onix_data_dir": "${ONIX_DATA_DIR}"
+  "onix_data_dir": "${ONIX_DATA_DIR}",
+  "luks2_enabled": $([ "${ENCRYPT_ROOT:-0}" -eq 1 ] && echo "true" || echo "false"),
+  "secure_boot_enabled": $([ "${SECURE_BOOT:-0}" -eq 1 ] && echo "true" || echo "false"),
+  "kernel_hardening": $([ "${HARDEN_KERNEL:-1}" -eq 1 ] && echo "true" || echo "false"),
+  "blue_team_enabled": $([ "${BLUE_TEAM:-0}" -eq 1 ] && echo "true" || echo "false"),
+  "zram_enabled": $([ "${ENABLE_ZRAM:-0}" -eq 1 ] && echo "true" || echo "false"),
+  "ssh_key_hardened": $([ -n "${SSH_PUBKEY_FILE:-}" ] && echo "true" || echo "false")
 }
 EOF
     chroot "${MOUNT_ROOT}" chown "${ONIX_USER}:${ONIX_USER}" "${ONIX_DATA_DIR}/state/install-manifest.json"

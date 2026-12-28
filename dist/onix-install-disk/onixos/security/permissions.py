@@ -1,7 +1,30 @@
-"""Politica central de permissoes.
+"""Politica central de permissoes e confinamento de diretorios (File Jail).
 
 Aplicada a TODA action, venha do stub ou da Onix.
 """
+
+import os
+
+
+def check_file_jail(config, target: str) -> str:
+    """Valida confinamento contra traversal (..) e escape por symlink.
+
+    Retorna string de erro '[NEGADO] ...' se bloqueado, ou '' se permitido.
+    """
+    roots = getattr(config, "file_jail_roots", None) if config is not None else None
+    if not roots:
+        return ""
+    resolved_roots = [os.path.realpath(os.path.expanduser(str(r))) for r in roots if str(r).strip()]
+    if not resolved_roots:
+        return ""
+    real_target = os.path.realpath(target)
+    for root in resolved_roots:
+        try:
+            if os.path.commonpath([root, real_target]) == root:
+                return ""
+        except ValueError:
+            continue
+    return "[NEGADO] acesso bloqueado fora do jail de diretorios: %s" % target
 
 
 class PermissionPolicy:

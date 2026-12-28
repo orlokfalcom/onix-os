@@ -63,9 +63,9 @@ partition_apply() {
         fi
     fi
 
-    # Hook futuro (secao 12): LUKS antes do mkfs quando --encrypt for implementado
+    # Criptografia LUKS2 da particao ROOT antes do mkfs.ext4 (--encrypt)
     if [ "${ENCRYPT_ROOT:-0}" -eq 1 ]; then
-        die "Hook --encrypt (LUKS) reservado para extensao futura (secao 12)."
+        crypto_format_and_open_root "${PART_ROOT}" "${LUKS_PASSPHRASE:-}"
     fi
 
     log_info "Formatando EFI (${PART_EFI}) como FAT32..."

@@ -21,6 +21,12 @@ source "${INSTALLER_DIR}/lib/sizing.sh"
 source "${INSTALLER_DIR}/lib/dualboot.sh"
 # shellcheck source=../lib/onix_layer.sh
 source "${INSTALLER_DIR}/lib/onix_layer.sh"
+# shellcheck source=../lib/crypto_boot.sh
+source "${INSTALLER_DIR}/lib/crypto_boot.sh"
+# shellcheck source=../lib/network_setup.sh
+source "${INSTALLER_DIR}/lib/network_setup.sh"
+# shellcheck source=../lib/wizard.sh
+source "${INSTALLER_DIR}/lib/wizard.sh"
 
 FAILS=0
 
@@ -213,6 +219,102 @@ run_unit_tests() {
     fi
     rm -rf "${MOUNT_ROOT}"
     MOUNT_ROOT="${orig_mnt}"
+
+    echo "=== 4. Testes unitarios LUKS2, Secure Boot e Kernel Hardening ==="
+    if (crypto_validate_flags 0 1 1 1) 2>/dev/null; then
+        fail "trava --secure-boot + --bios" "aceitou combinacao incompativel"
+    else
+        pass "trava --secure-boot incompativel com --bios"
+    fi
+
+    if (crypto_resolve_passphrase "curta" 1 0) 2>/dev/null; then
+        fail "trava passphrase LUKS2 curta" "aceitou senha < 8 chars"
+    else
+        pass "trava passphrase LUKS2 minimo 8 caracteres"
+    fi
+
+    local cmdline_h cmdline_p
+    cmdline_h="$(bootloader_build_cmdline 1)"
+    cmdline_p="$(bootloader_build_cmdline 0)"
+    if printf '%s' "${cmdline_h}" | grep -q 'init_on_alloc=1' \
+        && printf '%s' "${cmdline_h}" | grep -q 'lsm=landlock' \
+        && printf '%s' "${cmdline_h}" | grep -q 'lockdown=integrity' \
+        && ! printf '%s' "${cmdline_p}" | grep -q 'init_on_alloc=1'; then
+        pass "GRUB cmdline hardening KSPP/LSM"
+    else
+        fail "GRUB cmdline hardening" "parametros ausentes: ${cmdline_h}"
+    fi
+
+    local tmp_crypto="/tmp/onix-crypto-test-$$"
+    rm -rf "${tmp_crypto}"
+    mkdir -p "${tmp_crypto}"
+    crypto_write_crypttab "${tmp_crypto}" "/dev/fake3" "onix_crypt" "11111111-2222-3333-4444-555555555555" >/dev/null
+    secureboot_install_tpm_helper "${tmp_crypto}" >/dev/null
+    if grep -q '^onix_crypt UUID=11111111-2222-3333-4444-555555555555 none luks,discard$' "${tmp_crypto}/etc/crypttab" \
+        && [ -x "${tmp_crypto}/usr/local/sbin/onix-tpm2-enroll.sh" ] \
+        && grep -q 'systemd-cryptenroll --tpm2-device=auto' "${tmp_crypto}/usr/local/sbin/onix-tpm2-enroll.sh"; then
+        pass "LUKS2 /etc/crypttab e helper TPM 2.0"
+    else
+        fail "LUKS2 /etc/crypttab ou TPM 2.0" "arquivos gerados invalidos"
+    fi
+    rm -rf "${tmp_crypto}"
+
+    echo "=== 5. Testes unitarios Answer-File, Rede Estatica/DoT, SSH endurecido e ZRAM ==="
+    local tmp_inst="/tmp/onix-inst-enh-$$"
+    rm -rf "${tmp_inst}"
+    mkdir -p "${tmp_inst}"
+
+    # Answer-file seguro (aceita chaves validas, recusa chave desconhecida)
+    cat > "${tmp_inst}/valid.conf" <<'EOF'
+# Config declarativa de teste
+HOSTNAME=onix-fleet-01
+TIMEZONE="UTC"
+ENCRYPT_ROOT=1
+SECURE_BOOT=1
+ENABLE_ZRAM=1
+BLUE_TEAM=1
+EOF
+    (
+        DISK=""; DUAL_BOOT=0; ROOT_PART=""; EFI_PART=""; SWAP_PART=""; ONIX_PART=""
+        WINDOWS_RTC=0; FORCE_FORMAT_ROOT=0; NO_SWAP=0; PRESERVE_ONIX=0; INCLUDE_FIRMWARE=0
+        BLUE_TEAM=0; ENCRYPT_ROOT=0; LUKS_PASSPHRASE=""; SECURE_BOOT=0; HARDEN_KERNEL=1
+        BIOS_MODE=0; ENABLE_ZRAM=0; TIMEZONE=""; HOSTNAME_VAL=""; PASSWORD_ONIX=""
+        ONIX_SRC=""; SSH_PUBKEY_FILE=""; STATIC_IP=""; STATIC_GATEWAY=""; STATIC_DNS=""; HTTP_PROXY_URL=""
+        answerfile_load "${tmp_inst}/valid.conf" >/dev/null
+        [ "${HOSTNAME_VAL}" = "onix-fleet-01" ] && [ "${TIMEZONE}" = "UTC" ] && [ "${ENCRYPT_ROOT}" -eq 1 ] && [ "${ENABLE_ZRAM}" -eq 1 ]
+    ) && pass "answerfile_load valido (CHAVE=VALOR sem eval)" || fail "answerfile_load valido" "parsing incorreto"
+
+    printf 'EVIL_CMD=$(id)\n' > "${tmp_inst}/invalid.conf"
+    if (answerfile_load "${tmp_inst}/invalid.conf") >/dev/null 2>&1; then
+        fail "answerfile_load trava chave desconhecida" "aceitou chave nao permitida"
+    else
+        pass "answerfile_load recusa chaves nao permitidas"
+    fi
+
+    # Rede estatica + DNS-over-TLS + ZRAM
+    network_write_config "${tmp_inst}/root" "10.0.0.50/24" "10.0.0.1" "1.1.1.1,9.9.9.9" 1 >/dev/null
+    zram_configure "${tmp_inst}/root" >/dev/null
+    if grep -q '^Address=10.0.0.50/24$' "${tmp_inst}/root/etc/systemd/network/20-wired.network" \
+        && grep -q '^DNS=9.9.9.9$' "${tmp_inst}/root/etc/systemd/network/20-wired.network" \
+        && grep -q '^DNSOverTLS=opportunistic$' "${tmp_inst}/root/etc/systemd/resolved.conf.d/99-onix-dot.conf" \
+        && grep -q '^ALGO=zstd$' "${tmp_inst}/root/etc/default/zramswap"; then
+        pass "rede estatica + DNS-over-TLS + ZRAM"
+    else
+        fail "rede estatica/DoT/ZRAM" "arquivos gerados invalidos"
+    fi
+
+    # SSH endurecido por chave publica
+    printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyForOnixUnitTests onix@test\n' > "${tmp_inst}/id_test.pub"
+    DRY_RUN=1 ssh_install_hardened_key "${tmp_inst}/root" "${tmp_inst}/id_test.pub" "onix" 1 >/dev/null
+    if grep -q '^PermitRootLogin no$' "${tmp_inst}/root/etc/ssh/sshd_config.d/99-onix-hardening.conf" \
+        && grep -q '^PasswordAuthentication no$' "${tmp_inst}/root/etc/ssh/sshd_config.d/99-onix-hardening.conf" \
+        && grep -q '^ssh-ed25519 ' "${tmp_inst}/root/home/onix/.ssh/authorized_keys"; then
+        pass "SSH endurecido por chave publica"
+    else
+        fail "SSH endurecido" "configuracao SSH incompleta"
+    fi
+
+    rm -rf "${tmp_inst}"
 
     if [ "${FAILS}" -gt 0 ]; then
         echo "UNIT TESTS FALHARAM (${FAILS} falha(s))" >&2

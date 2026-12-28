@@ -387,12 +387,126 @@ def run_selftest() -> int:
                 and win_ok
             )
 
+        def t_os_agents_and_file_jail():
+            # 1. File Jail: bloqueia path traversal fora da raiz confinada e permite dentro
+            jail_dir = os.path.join(tmpdir_root, "jail_box")
+            outside_file = os.path.join(tmpdir_root, "segredo_fora.txt")
+            os.makedirs(jail_dir, exist_ok=True)
+            with open(outside_file, "w", encoding="utf-8") as fh:
+                fh.write("fora-do-jail\n")
+            inside_file = os.path.join(jail_dir, "dentro.txt")
+            with open(inside_file, "w", encoding="utf-8") as fh:
+                fh.write("dentro-do-jail\n")
+
+            jail_cfg = Config(
+                audit_log_path=os.path.join(tmpdir_root, "jail_audit.jsonl"),
+                file_jail_roots=[jail_dir],
+            )
+            jail_router = Router(build_agents(jail_cfg, audit_log=audit_log, policy=policy), policy, dry_run=False)
+            r_escape = jail_router.execute(
+                Intent("x", "", [Action("files", "read", {"path": os.path.join(jail_dir, "..", "segredo_fora.txt")})])
+            )
+            r_ok = jail_router.execute(Intent("x", "", [Action("files", "read", {"path": inside_file})]))
+            r_stat = jail_router.execute(Intent("x", "", [Action("files", "stat", {"path": inside_file})]))
+            r_search = jail_router.execute(
+                Intent("x", "", [Action("files", "search", {"query": "dentro", "path": jail_dir})])
+            )
+
+            # 2. ProcessAgent
+            p_list = real.execute(Intent("x", "", [Action("process", "list", {"limit": 5})]))
+            p_insp = real.execute(Intent("x", "", [Action("process", "inspect", {"pid": os.getpid()})]))
+            p_cg = real.execute(Intent("x", "", [Action("process", "cgroups", {})]))
+            p_pm = real.execute(Intent("x", "", [Action("process", "ports_map", {})]))
+
+            # 3. HardwareAgent
+            h_inv = real.execute(Intent("x", "", [Action("hardware", "inventory", {})]))
+            h_usb = real.execute(Intent("x", "", [Action("hardware", "usb_audit", {})]))
+            h_pwr = real.execute(Intent("x", "", [Action("hardware", "power_status", {})]))
+            h_sto = real.execute(Intent("x", "", [Action("hardware", "storage_health", {})]))
+
+            # 4. NetworkAgent
+            n_if = real.execute(Intent("x", "", [Action("network", "interfaces", {})]))
+            n_rt = real.execute(Intent("x", "", [Action("network", "routes", {})]))
+            n_dns = real.execute(Intent("x", "", [Action("network", "dns_check", {})]))
+            n_fw = real.execute(Intent("x", "", [Action("network", "firewall_status", {})]))
+
+            return (
+                "[NEGADO]" in r_escape
+                and "dentro-do-jail" in r_ok
+                and "SHA-256" in r_stat
+                and "dentro.txt" in r_search
+                and ("Processos ativos" in p_list or "[INFO]" in p_list)
+                and "PID" in p_insp
+                and ("cgroups" in p_cg.lower())
+                and ("TCP" in p_pm or "porta" in p_pm.lower() or "indisponivel" in p_pm.lower())
+                and "Inventario de Hardware" in h_inv
+                and "USB" in h_usb
+                and ("Energia" in h_pwr or "indisponivel" in h_pwr.lower())
+                and "Armazenamento" in h_sto
+                and "Interfaces de Rede" in n_if
+                and ("Rotas" in n_rt or "rotas" in n_rt.lower())
+                and "Auditoria de DNS" in n_dns
+                and ("Firewall" in n_fw or "firewall" in n_fw.lower())
+            )
+
+        def t_security_bugfix_regressions():
+            # 1. Jail deve bloquear tambem DefenseAgent (hexdump/bin_header/secret_scan) e ShieldAgent (canary_deploy)
+            jail_dir = os.path.join(tmpdir_root, "jail_reg")
+            out_dir = os.path.join(tmpdir_root, "outside_reg")
+            os.makedirs(jail_dir, exist_ok=True)
+            os.makedirs(out_dir, exist_ok=True)
+            out_file = os.path.join(out_dir, "alvo.bin")
+            with open(out_file, "wb") as fh:
+                fh.write(b"segredo-fora-do-jail")
+            j_cfg = Config(
+                audit_log_path=os.path.join(tmpdir_root, "reg_audit.jsonl"),
+                fim_baseline_path=os.path.join(tmpdir_root, "reg_fim.json"),
+                canary_db_path=os.path.join(tmpdir_root, "reg_canaries.json"),
+                file_jail_roots=[jail_dir],
+            )
+            j_router = Router(build_agents(j_cfg, audit_log=audit_log, policy=policy), policy, dry_run=False)
+            b_hex = j_router.execute(Intent("x", "", [Action("defense", "hexdump", {"path": out_file})]))
+            b_hdr = j_router.execute(Intent("x", "", [Action("defense", "bin_header", {"path": out_file})]))
+            b_sec = j_router.execute(Intent("x", "", [Action("defense", "secret_scan", {"path": out_dir})]))
+            b_can = j_router.execute(
+                Intent("x", "", [Action("shield", "canary_deploy", {"path": out_dir})]),
+                confirm_fn=lambda a: True,
+            )
+
+            # 2. Redacao de senha mesmo em comando encadeado com ';' + nao expansao de $USER em senha
+            pe = PromptEngine()
+            pe.record("sistema ; senha UltraSecretChained!99")
+            chained_redacted = not any("UltraSecretChained" in h for h in pe.history)
+            pw_intent = pe.interpret(StubCore(), "senha Test$USER!99")
+            pw_unmutated = bool(pw_intent.actions) and pw_intent.actions[0].args.get("password") == "Test$USER!99"
+
+            # 3. Resiliencia a JSON corrompido em FIM e canarios (sem crash)
+            with open(j_cfg.fim_baseline_path, "w", encoding="utf-8") as fh:
+                fh.write("{json-corrompido")
+            with open(j_cfg.canary_db_path, "w", encoding="utf-8") as fh:
+                fh.write("{json-corrompido")
+            bad_fim = j_router.execute(Intent("x", "", [Action("defense", "fim_verify", {"path": jail_dir})]))
+            bad_can = j_router.execute(Intent("x", "", [Action("shield", "canary_check", {})]))
+
+            return (
+                "[NEGADO]" in b_hex
+                and "[NEGADO]" in b_hdr
+                and "[NEGADO]" in b_sec
+                and "[NEGADO]" in b_can
+                and chained_redacted
+                and pw_unmutated
+                and "[ALERTA]" in bad_fim
+                and "[ALERTA CRITICO]" in bad_can
+            )
+
         check("sistema de ajuda busca fuzzy guias e tour", t_help_system)
         check("contra-espionagem shield canarios e travas", t_shield_and_security_fixes)
         check("sistema visual temas ANSI e colorizacao semantica", t_visual_theme)
         check("hardening v1 redacao historico trojan-source e travas dinamicas", t_security_hardening_v1)
         check("config JSON e relatorio executivo consolidado", t_config_and_executive_report)
         check("ponte nativa poliglota Rust C11 C# e fallback stdlib", t_polyglot_native_bridge)
+        check("agentes de SO (process/hardware/network) e jail de diretorios", t_os_agents_and_file_jail)
+        check("regressoes de seguranca jail multi-agente redacao e resiliencia JSON", t_security_bugfix_regressions)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -415,6 +529,13 @@ def main(argv=None) -> int:
         dest="config_path",
         metavar="ARQUIVO",
         help="carrega configuracao JSON customizada",
+    )
+    parser.add_argument(
+        "--jail",
+        dest="jail_dirs",
+        action="append",
+        metavar="PASTA",
+        help="confina FilesAgent (e Landlock no Linux) as pastas informadas (pode repetir)",
     )
     parser.add_argument(
         "--exec",
@@ -470,11 +591,20 @@ def main(argv=None) -> int:
         return run_selftest()
 
     config = Config.from_file(args.config_path) if args.config_path else Config()
+    if args.jail_dirs:
+        config.file_jail_roots = [
+            os.path.realpath(os.path.expanduser(d)) for d in args.jail_dirs if d.strip()
+        ]
     active_mode = args.mode or config.default_mode
     active_theme = args.theme or config.default_theme
 
     # Inicializa ponte nativa poliglota (aplica sandbox C11 se compilado)
-    get_native_bridge()
+    bridge = get_native_bridge()
+    if config.file_jail_roots and sys.platform.startswith("linux"):
+        bridge.apply_landlock(
+            ro_paths=["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", ROOT],
+            rw_paths=config.file_jail_roots,
+        )
 
     core, origin = load_core(config)
     policy = PermissionPolicy()

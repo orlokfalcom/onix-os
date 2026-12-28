@@ -29,6 +29,12 @@ source "${SCRIPT_DIR}/lib/onix_layer.sh"
 source "${SCRIPT_DIR}/lib/bootloader.sh"
 # shellcheck source=lib/dualboot.sh
 source "${SCRIPT_DIR}/lib/dualboot.sh"
+# shellcheck source=lib/crypto_boot.sh
+source "${SCRIPT_DIR}/lib/crypto_boot.sh"
+# shellcheck source=lib/network_setup.sh
+source "${SCRIPT_DIR}/lib/network_setup.sh"
+# shellcheck source=lib/wizard.sh
+source "${SCRIPT_DIR}/lib/wizard.sh"
 
 # Variaveis de CLI
 DISK=""
@@ -41,16 +47,28 @@ WINDOWS_RTC=0
 FORCE_FORMAT_ROOT=0
 DRY_RUN=0
 CHECK_ENV=0
+INTERACTIVE_MODE=0
+ANSWER_FILE=""
+EXPORT_ANSWER_FILE=""
 AUTO_YES=0
 NO_SWAP=0
+ENABLE_ZRAM=0
 PRESERVE_ONIX=0
 INCLUDE_FIRMWARE=0
 BLUE_TEAM=0
 ENCRYPT_ROOT=0
+LUKS_PASSPHRASE=""
+SECURE_BOOT=0
+HARDEN_KERNEL=1
 BIOS_MODE=0
 TIMEZONE="${TIMEZONE_DEFAULT}"
 HOSTNAME_VAL="${HOSTNAME_DEFAULT}"
 PASSWORD_ONIX=""
+SSH_PUBKEY_FILE=""
+STATIC_IP=""
+STATIC_GATEWAY=""
+STATIC_DNS=""
+HTTP_PROXY_URL=""
 ONIX_SRC=""
 INSTALL_START_TS=0
 
@@ -73,20 +91,32 @@ Modo segundo sistema operacional (Dual-Boot Windows / Linux):
   --force-format-root     Permite formatar --root-part mesmo se contiver NTFS
 
 Opcoes gerais:
+  --interactive           Abre assistente guiado passo a passo (ideal para instalacao manual)
+  --answer-file <arq>     Instalacao declarativa/unattended via arquivo CHAVE=VALOR seguro
+  --export-answer <arq>   Exporta a configuracao atual (sem senhas) para reutilizacao
   --check-env             Diagnostico somente leitura do ambiente live (ferramentas/UEFI/rede)
   --dry-run               Executa fases 0 e 1 (plano) sem tocar no disco
   --yes                   Modo automatizado/VM (dispensa confirmacao digitada)
   --no-swap               Nao cria particao SWAP (modo disco dedicado)
+  --zram                  Ativa swap comprimido em RAM (zram-tools/zstd, ideal para SSD/NVMe)
   --preserve-onix         Reinstala EFI/ROOT preservando a particao /var/onix
   --tz <timezone>         Timezone (padrao: ${TIMEZONE_DEFAULT})
   --hostname <nome>       Hostname (padrao: ${HOSTNAME_DEFAULT})
   --password-onix <senha> Define senha do usuario '${ONIX_USER}'
+  --ssh-key <arquivo.pub> Habilita OpenSSH endurecido (apenas chave publica, sem senha/root)
+  --static-ip <CIDR>      IPv4 estatico (ex.: 192.168.1.50/24; padrao: DHCP)
+  --gateway <IPv4>        Gateway padrao para --static-ip
+  --dns <IP1,IP2>         Servidores DNS para --static-ip (DNS-over-TLS ativo por padrao)
+  --proxy <url>           Proxy HTTP/HTTPS para debootstrap e apt no chroot
   --onix-src <dir>        Diretorio do projeto Onix OS (main.py + onixos/)
   --firmware              Instala pacotes firmware-linux (hardware real)
-  --blue-team             Pre-instala defesa ativa (ufw, fail2ban, lynis)
+  --blue-team             Pre-instala defesa ativa (ufw, fail2ban, lynis, apparmor)
+  --encrypt               Criptografa particao ROOT com LUKS2 (AES-XTS-512 + Argon2id)
+  --luks-passphrase <p>   Passphrase LUKS2 para modo nao-interativo (min. 8 chars)
+  --secure-boot           Habilita cadeia UEFI Secure Boot assinada (shim-signed + GRUB)
+  --no-kernel-hardening   Desativa parametros avancados KSPP/LSM na linha de boot do GRUB
   --bios                  Usa bootloader BIOS/Legacy (GRUB i386-pc)
   --log <arquivo>         Caminho do log (padrao: ${INSTALL_LOG})
-  --encrypt               [Extensao futura] Criptografia LUKS
   -h, --help              Mostra esta ajuda
 EOF
 }
@@ -135,6 +165,21 @@ parse_args() {
                 CHECK_ENV=1
                 shift
                 ;;
+            --interactive)
+                INTERACTIVE_MODE=1
+                shift
+                ;;
+            --answer-file)
+                [ $# -ge 2 ] || die "--answer-file exige um argumento."
+                ANSWER_FILE="$2"
+                answerfile_load "${ANSWER_FILE}"
+                shift 2
+                ;;
+            --export-answer)
+                [ $# -ge 2 ] || die "--export-answer exige um argumento."
+                EXPORT_ANSWER_FILE="$2"
+                shift 2
+                ;;
             --dry-run)
                 DRY_RUN=1
                 shift
@@ -145,6 +190,10 @@ parse_args() {
                 ;;
             --no-swap)
                 NO_SWAP=1
+                shift
+                ;;
+            --zram)
+                ENABLE_ZRAM=1
                 shift
                 ;;
             --preserve-onix)
@@ -164,6 +213,32 @@ parse_args() {
             --password-onix)
                 [ $# -ge 2 ] || die "--password-onix exige um argumento."
                 PASSWORD_ONIX="$2"
+                shift 2
+                ;;
+            --ssh-key)
+                [ $# -ge 2 ] || die "--ssh-key exige um argumento."
+                SSH_PUBKEY_FILE="$2"
+                shift 2
+                ;;
+            --static-ip)
+                [ $# -ge 2 ] || die "--static-ip exige um argumento."
+                STATIC_IP="$2"
+                shift 2
+                ;;
+            --gateway)
+                [ $# -ge 2 ] || die "--gateway exige um argumento."
+                STATIC_GATEWAY="$2"
+                shift 2
+                ;;
+            --dns)
+                [ $# -ge 2 ] || die "--dns exige um argumento."
+                STATIC_DNS="$2"
+                shift 2
+                ;;
+            --proxy)
+                [ $# -ge 2 ] || die "--proxy exige um argumento."
+                HTTP_PROXY_URL="$2"
+                export http_proxy="${HTTP_PROXY_URL}" https_proxy="${HTTP_PROXY_URL}"
                 shift 2
                 ;;
             --onix-src)
@@ -186,6 +261,19 @@ parse_args() {
                 ;;
             --encrypt)
                 ENCRYPT_ROOT=1
+                shift
+                ;;
+            --luks-passphrase)
+                [ $# -ge 2 ] || die "--luks-passphrase exige um argumento."
+                LUKS_PASSPHRASE="$2"
+                shift 2
+                ;;
+            --secure-boot)
+                SECURE_BOOT=1
+                shift
+                ;;
+            --no-kernel-hardening)
+                HARDEN_KERNEL=0
                 shift
                 ;;
             --bios)
@@ -219,6 +307,7 @@ detect_onix_src() {
 check_live_env() {
     echo "=== Diagnostico do ambiente live (Onix Installer v${INSTALLER_VERSION}) ==="
     echo "  Firmware  : $([ -d /sys/firmware/efi ] && echo 'UEFI' || echo 'BIOS/nao-UEFI')"
+    echo "  TPM 2.0   : $([ -e /dev/tpmrm0 ] && echo 'detectado (/dev/tpmrm0)' || echo 'nao detectado')"
     echo "  RAM       : $(sizing_detect_ram_mib) MiB"
     local missing=0 cmd
     for cmd in sfdisk partprobe mkfs.vfat mkfs.ext4 mkswap blkid debootstrap rsync mount umount chroot lsblk findmnt; do
@@ -227,6 +316,13 @@ check_live_env() {
         else
             printf '  [FALTA]  %s\n' "${cmd}"
             missing=$((missing + 1))
+        fi
+    done
+    for cmd in cryptsetup mokutil; do
+        if command -v "${cmd}" >/dev/null 2>&1; then
+            printf '  [OPT OK] %s\n' "${cmd}"
+        else
+            printf '  [OPT]    %s (necessario apenas para --encrypt / --secure-boot)\n' "${cmd}"
         fi
     done
     if [ "${missing}" -eq 0 ]; then
@@ -243,6 +339,15 @@ phase_validate() {
     onix_layer_validate_src "${ONIX_SRC}"
     safety_validate_hostname "${HOSTNAME_VAL}"
     safety_validate_timezone "${TIMEZONE}"
+    [ -n "${STATIC_IP}" ] && network_validate_cidr "${STATIC_IP}"
+    [ -n "${STATIC_GATEWAY}" ] && network_validate_ipv4 "${STATIC_GATEWAY}"
+    if [ -n "${SSH_PUBKEY_FILE}" ] && [ ! -r "${SSH_PUBKEY_FILE}" ]; then
+        die "Chave publica SSH nao encontrada: ${SSH_PUBKEY_FILE}"
+    fi
+    crypto_validate_flags "${ENCRYPT_ROOT}" "${SECURE_BOOT}" "${BIOS_MODE}" "${DRY_RUN}"
+    if [ "${ENCRYPT_ROOT}" -eq 1 ]; then
+        crypto_resolve_passphrase "${LUKS_PASSPHRASE}" "${AUTO_YES}" "${DRY_RUN}"
+    fi
 
     if [ "${DUAL_BOOT}" -eq 1 ]; then
         if [ "${DRY_RUN}" -eq 0 ]; then
@@ -278,6 +383,7 @@ phase_validate() {
 # Fase 1: exibicao do plano e confirmacao
 phase_plan() {
     log_info "=== Fase 1: Plano de instalacao ==="
+    log_info "Seguranca de boot: LUKS2=$([ "${ENCRYPT_ROOT}" -eq 1 ] && echo 'ATIVO' || echo 'nao') | SecureBoot=$([ "${SECURE_BOOT}" -eq 1 ] && echo 'ATIVO' || echo 'nao') | KernelHardening=$([ "${HARDEN_KERNEL}" -eq 1 ] && echo 'ATIVO' || echo 'padrao')"
     if [ "${DUAL_BOOT}" -eq 1 ]; then
         dualboot_print_plan "${ROOT_PART}" "${EFI_PART}" "${SWAP_PART}" "${ONIX_PART}" "${BIOS_MODE}"
         safety_confirm_or_abort "${ROOT_PART}" "${AUTO_YES}" "${DRY_RUN}"
@@ -315,7 +421,7 @@ phase_mount() {
 # Fase 4: sistema base Debian
 phase_base() {
     log_info "=== Fase 4: Sistema base Debian (${DEBIAN_SUITE}) ==="
-    base_install "${HOSTNAME_VAL}" "${TIMEZONE}" "${INCLUDE_FIRMWARE}" "${DUAL_BOOT}" "${BIOS_MODE}" "${BLUE_TEAM}"
+    base_install "${HOSTNAME_VAL}" "${TIMEZONE}" "${INCLUDE_FIRMWARE}" "${DUAL_BOOT}" "${BIOS_MODE}" "${BLUE_TEAM}" "${ENCRYPT_ROOT}" "${SECURE_BOOT}"
     if [ "${WINDOWS_RTC}" -eq 1 ]; then
         dualboot_configure_windows_rtc
     fi
@@ -330,7 +436,7 @@ phase_onix() {
 # Fase 6: bootloader GRUB
 phase_boot() {
     log_info "=== Fase 6: Bootloader GRUB ==="
-    bootloader_install "${DISK}" "${BIOS_MODE}" "${DUAL_BOOT}"
+    bootloader_install "${DISK}" "${BIOS_MODE}" "${DUAL_BOOT}" "${SECURE_BOOT}" "${ENCRYPT_ROOT}" "${HARDEN_KERNEL}"
 }
 
 # Fase 7: desmontagem e resumo final
@@ -352,6 +458,8 @@ phase_finish() {
     echo "  Hostname : ${HOSTNAME_VAL}"
     echo "  Timezone : ${TIMEZONE}"
     echo "  Perfil   : ${PLAN_TIER}"
+    echo "  LUKS2    : $([ "${ENCRYPT_ROOT}" -eq 1 ] && echo "ativo (/dev/mapper/${LUKS_MAPPER_NAME})" || echo 'desativado')"
+    echo "  SecBoot  : $([ "${SECURE_BOOT}" -eq 1 ] && echo 'ativo (shim-signed + GRUB)' || echo 'desativado')"
     echo "  UUID EFI : ${uuid_efi}"
     echo "  UUID ROOT: ${uuid_root}"
     [ -n "${uuid_onix}" ] && echo "  UUID ONIX: ${uuid_onix} (/var/onix)"
@@ -371,6 +479,15 @@ main() {
     if [ "${CHECK_ENV}" -eq 1 ]; then
         check_live_env
         exit 0
+    fi
+    if [ "${INTERACTIVE_MODE}" -eq 1 ]; then
+        wizard_run
+    fi
+    if [ -n "${EXPORT_ANSWER_FILE}" ]; then
+        answerfile_export "${EXPORT_ANSWER_FILE}"
+        if [ -z "${DISK}" ] && [ -z "${ROOT_PART}" ]; then
+            exit 0
+        fi
     fi
 
     INSTALL_START_TS="$(date +%s)"

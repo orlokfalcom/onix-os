@@ -70,15 +70,27 @@ PROMPT_TEMPLATES = {
             Action("defense", "security_report", {"fmt": arg or "text"}, description="gerar relatorio executivo"),
         ],
     },
+    "auditoria-so": {
+        "description": "Auditoria completa de SO: processos, cgroups, hardware/USB, discos, rede e firewall",
+        "actions": lambda arg: [
+            Action("process", "list", {"limit": 10}, description="listar top 10 processos"),
+            Action("process", "cgroups", {}, description="auditar cgroups v2"),
+            Action("hardware", "inventory", {}, description="inventario de hardware"),
+            Action("hardware", "storage_health", {}, description="auditar discos e montagens"),
+            Action("network", "firewall_status", {}, description="verificar postura de firewall"),
+            Action("network", "dns_check", {}, description="auditar DNS local"),
+        ],
+    },
 }
 
 
 def is_sensitive_command(line: str) -> bool:
-    """Identifica comandos com credenciais que nao podem ficar em historico."""
-    tokens = (line or "").strip().lower().split()
-    if not tokens:
-        return False
-    return tokens[0] in ("senha", "password")
+    """Identifica comandos com credenciais (inclusive encadeados com ';') que nao podem ir para historico."""
+    for seg in (line or "").split(";"):
+        tokens = seg.strip().lower().split()
+        if tokens and tokens[0] in ("senha", "password"):
+            return True
+    return False
 
 
 def _is_prompt_shield_inspection(line: str) -> bool:
@@ -221,8 +233,18 @@ class PromptEngine:
             intent.reply = self._apply_mode_reply(intent.reply)
             return intent
 
-        cleaned = self.sanitize_input(raw)
-        expanded = self.expand_vars(cleaned.strip())
+        cleaned = self.sanitize_input(raw).strip()
+        if not cleaned:
+            return Intent(raw_input=raw, reply="")
+
+        # Nao expande variaveis ($USER/$PWD) dentro de comandos 'senha'/'password'
+        lower_clean = cleaned.lower()
+        if lower_clean.startswith(("senha ", "password ")):
+            intent = core.interpret(cleaned)
+            intent.reply = self._apply_mode_reply(intent.reply)
+            return intent
+
+        expanded = self.expand_vars(cleaned)
         if not expanded:
             return Intent(raw_input=raw, reply="")
 

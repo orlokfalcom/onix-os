@@ -18,7 +18,7 @@ else
     C_ERR=''
 fi
 
-INSTALLER_VERSION="1.1.0"
+INSTALLER_VERSION="1.2.0"
 INSTALL_LOG="${INSTALL_LOG:-/var/log/onix-install.log}"
 MOUNT_ROOT="${MOUNT_ROOT:-/mnt/onix-root}"
 LOCK_DIR="${LOCK_DIR:-/run/onix-install.lock}"
@@ -189,6 +189,11 @@ cleanup_mounts() {
                 umount "${target}" 2>/dev/null || umount -l "${target}" 2>/dev/null || true
             fi
         done
+    fi
+
+    if [ -n "${ACTIVE_LUKS_MAPPER:-}" ] && [ -e "/dev/mapper/${ACTIVE_LUKS_MAPPER}" ]; then
+        cryptsetup close "${ACTIVE_LUKS_MAPPER}" 2>/dev/null || true
+        ACTIVE_LUKS_MAPPER=""
     fi
 
     release_lock
