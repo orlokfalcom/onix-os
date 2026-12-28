@@ -85,7 +85,8 @@ def dns_doh_dot_posture() -> str:
         conf = "/etc/systemd/resolved.conf"
         if os.path.isfile(conf):
             try:
-                txt = open(conf, "r", encoding="utf-8", errors="replace").read()
+                with open(conf, "r", encoding="utf-8", errors="replace") as fh:
+                    txt = fh.read()
                 dot = "DNSOverTLS=yes" in txt or "DNSOverTLS=opportunistic" in txt
                 lines.append("  systemd-resolved : %s" % ("DNSOverTLS ATIVO" if dot else "DNSOverTLS nao configurado"))
             except OSError:
