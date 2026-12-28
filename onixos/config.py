@@ -71,6 +71,11 @@ class Config:
             "ONIX_CANARY_DB", ".onix_canaries.json"
         )
     )
+    vault_path: str = field(
+        default_factory=lambda: os.environ.get(
+            "ONIX_VAULT_PATH", ".onix_vault.json"
+        )
+    )
     max_scan_files: int = field(
         default_factory=lambda: _env_int("ONIX_MAX_SCAN_FILES", 500)
     )
@@ -85,6 +90,9 @@ class Config:
     )
     security_domain: str = field(
         default_factory=lambda: os.environ.get("ONIX_DOMAIN", "work").strip().lower() or "work"
+    )
+    role: str = field(
+        default_factory=lambda: os.environ.get("ONIX_ROLE", "operator").strip().lower() or "operator"
     )
     file_jail_roots: list = field(
         default_factory=lambda: [
@@ -111,9 +119,11 @@ class Config:
             "audit_log_path",
             "fim_baseline_path",
             "canary_db_path",
+            "vault_path",
             "default_mode",
             "default_theme",
             "security_domain",
+            "role",
         )
         for key in allowed_str:
             if key in data and isinstance(data[key], str) and data[key].strip():
@@ -121,6 +131,10 @@ class Config:
                 if key == "security_domain":
                     val = val.lower()
                     if val not in ("work", "vault", "untrusted", "soc"):
+                        continue
+                if key == "role":
+                    val = val.lower()
+                    if val not in ("viewer", "auditor", "operator", "admin"):
                         continue
                 setattr(cfg, key, val)
         for key in ("max_read_chars", "max_scan_files", "max_scan_bytes"):
@@ -155,11 +169,13 @@ class Config:
             "audit_log_path": self.audit_log_path,
             "fim_baseline_path": self.fim_baseline_path,
             "canary_db_path": self.canary_db_path,
+            "vault_path": self.vault_path,
             "max_scan_files": self.max_scan_files,
             "max_scan_bytes": self.max_scan_bytes,
             "default_mode": self.default_mode,
             "default_theme": self.default_theme,
             "security_domain": self.security_domain,
+            "role": self.role,
             "file_jail_enabled": bool(self.file_jail_roots),
             "file_jail_roots": list(self.file_jail_roots),
         }

@@ -18,7 +18,7 @@ def build_agents(config, audit_log=None, policy=None):
     registry = {}
     files = FilesAgent(config)
     apps = AppsAgent(config)
-    system = SystemAgent(config, agents_ref=registry, policy=policy)
+    system = SystemAgent(config, agents_ref=registry, policy=policy, audit_log=audit_log)
     linux = LinuxAgent(config, audit_log=audit_log)
     shield = ShieldAgent(config)
     process = ProcessAgent(config)

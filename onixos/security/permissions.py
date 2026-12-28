@@ -72,13 +72,73 @@ SECURITY_DOMAINS = {
 }
 
 
+RBAC_ROLES = {
+    "viewer": {
+        "label": "VIEWER",
+        "desc": "Observabilidade somente leitura (sem auditoria forense nem mutacoes)",
+        "allowed_agents": {"system", "files", "process", "hardware", "network", "office"},
+        "extra_denied": {
+            "open",
+            "write",
+            "mkdir",
+            "copy",
+            "move",
+            "fim_baseline",
+            "canary_deploy",
+            "new_doc",
+            "export_docx",
+            "export_xlsx",
+            "new_deck",
+            "export_deck_html",
+        },
+    },
+    "auditor": {
+        "label": "AUDITOR",
+        "desc": "Auditoria, compliance e forense somente leitura (sem escrita nem apps)",
+        "allowed_agents": None,
+        "extra_denied": {
+            "open",
+            "write",
+            "mkdir",
+            "copy",
+            "move",
+            "fim_baseline",
+            "canary_deploy",
+            "new_doc",
+            "export_docx",
+            "export_xlsx",
+            "new_deck",
+            "export_deck_html",
+        },
+    },
+    "operator": {
+        "label": "OPERATOR",
+        "desc": "Operacao padrao Zero-Trust com confirmacao humana s/N",
+        "allowed_agents": None,
+        "extra_denied": set(),
+    },
+    "admin": {
+        "label": "ADMIN",
+        "desc": "Administracao completa sob politica imutavel Zero-Trust",
+        "allowed_agents": None,
+        "extra_denied": set(),
+    },
+}
+
+
 class PermissionPolicy:
-    def __init__(self, denied_verbs=None, confirm_verbs=None, domain="work"):
+    def __init__(self, denied_verbs=None, confirm_verbs=None, domain="work", role="operator"):
         dom = str(domain or "work").strip().lower()
         if dom not in SECURITY_DOMAINS:
             dom = "work"
+        r = str(role or "operator").strip().lower()
+        if r not in RBAC_ROLES:
+            r = "operator"
         self.domain = dom
+        self.role = r
         self.domain_denied_verbs = set(SECURITY_DOMAINS[dom]["extra_denied"])
+        self.role_denied_verbs = set(RBAC_ROLES[r]["extra_denied"])
+        self.role_allowed_agents = RBAC_ROLES[r]["allowed_agents"]
         # NUNCA executados, mesmo com confirmacao humana.
         self.denied_verbs = set(
             denied_verbs
@@ -107,10 +167,23 @@ class PermissionPolicy:
     def check(self, agent, action):
         """Retorna (permitido, motivo)."""
         verb = str(action.verb or "").strip().lower()
+        agent_name = getattr(agent, "name", "?")
         if not verb:
             return False, "verbo vazio nao permitido"
         if verb in self.denied_verbs:
             return False, "verbo '%s' proibido pela politica" % verb
+        if self.role_allowed_agents is not None and agent_name not in self.role_allowed_agents:
+            return False, "agente '%s' bloqueado para papel RBAC '%s' (%s)" % (
+                agent_name,
+                self.role,
+                RBAC_ROLES[self.role]["desc"],
+            )
+        if verb in self.role_denied_verbs:
+            return False, "verbo '%s' bloqueado para papel RBAC '%s' (%s)" % (
+                verb,
+                self.role,
+                RBAC_ROLES[self.role]["desc"],
+            )
         if verb in self.domain_denied_verbs:
             return False, "verbo '%s' bloqueado no dominio de seguranca '%s' (%s)" % (
                 verb,
@@ -120,7 +193,7 @@ class PermissionPolicy:
         if verb not in getattr(agent, "capabilities", set()):
             return False, "verbo '%s' nao declarado pelo agente '%s' (negar por padrao)" % (
                 verb,
-                getattr(agent, "name", "?"),
+                agent_name,
             )
         if verb in self.confirm_verbs:
             action.requires_confirm = True

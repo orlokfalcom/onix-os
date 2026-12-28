@@ -112,6 +112,7 @@ class DefenseAgent(BaseAgent):
         "bin_header",
         "security_report",
         "native_status",
+        "siem_export",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -723,3 +724,11 @@ class DefenseAgent(BaseAgent):
             )
         lines.append("============================================================")
         return "\n".join(lines)
+
+    def do_siem_export(self, limit: int = 50) -> str:
+        """Exporta eventos recentes da trilha SHA-256 em formato SIEM CEF."""
+        if self.audit_log is None:
+            return "[AVISO] Trilha de auditoria desativada neste contexto."
+        ver = getattr(self.config, "version", "1.1.0")
+        cef = self.audit_log.export_siem_cef(limit=int(limit or 50), version=ver)
+        return cef if cef else "(nenhum evento de auditoria registrado ainda)"

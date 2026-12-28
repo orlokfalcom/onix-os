@@ -9,7 +9,8 @@ import sys
 
 from onixos.agents.base_agent import BaseAgent
 from onixos.security.native_bridge import get_native_bridge
-from onixos.security.permissions import SECURITY_DOMAINS
+from onixos.security.permissions import RBAC_ROLES, SECURITY_DOMAINS
+from onixos.security.vault import SecretVault
 
 
 def _gb(n_bytes) -> str:
@@ -60,22 +61,26 @@ def _memory_info() -> str:
 
 class SystemAgent(BaseAgent):
     name = "system"
-    description = "informacoes do sistema e snapshot declarativo de estado"
-    capabilities = {"info", "state_snapshot"}
+    description = "informacoes do sistema, diagnostico doctor e snapshot declarativo"
+    capabilities = {"info", "state_snapshot", "doctor"}
 
-    def __init__(self, config=None, agents_ref=None, policy=None):
+    def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
         super().__init__(config)
         self.agents_ref = agents_ref if agents_ref is not None else {}
         self.policy = policy
+        self.audit_log = audit_log
 
     def do_info(self) -> str:
         sys_name = getattr(self.config, "system_name", "Onix OS")
         version = getattr(self.config, "version", "?")
         dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
+        role = getattr(self.policy, "role", getattr(self.config, "role", "operator"))
         dom_meta = SECURITY_DOMAINS.get(dom, SECURITY_DOMAINS["work"])
+        role_meta = RBAC_ROLES.get(role, RBAC_ROLES["operator"])
         lines = [
             "Sistema : %s %s" % (sys_name, version),
             "Dominio : %s (%s)" % (dom_meta["label"], dom_meta["desc"]),
+            "Papel   : %s (%s)" % (role_meta["label"], role_meta["desc"]),
             "Host    : %s" % socket.gethostname(),
             "SO      : %s %s (%s)" % (platform.system(), platform.release(), platform.version()),
             "Arquit. : %s" % platform.machine(),
@@ -85,25 +90,85 @@ class SystemAgent(BaseAgent):
         ]
         return "\n".join(lines)
 
+    def do_doctor(self) -> str:
+        """Diagnostico profissional completo de prontidao e seguranca (onix doctor)."""
+        checks = []
+        py_ok = sys.version_info >= (3, 10)
+        checks.append(("PASS" if py_ok else "FAIL", "Python Runtime", "Python %s (>=3.10 exigido)" % platform.python_version()))
+
+        ag_cnt = len(self.agents_ref)
+        checks.append(("PASS" if ag_cnt >= 10 else "WARN", "Agentes Zero-Trust", "%d agente(s) registrados" % ag_cnt))
+
+        dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
+        role = getattr(self.policy, "role", getattr(self.config, "role", "operator"))
+        checks.append(("PASS", "RBAC & Dominio", "role=%s | domain=%s" % (role, dom)))
+
+        if self.audit_log is not None:
+            ok_a, tot_a, msg_a = self.audit_log.verify_chain()
+            checks.append(("PASS" if ok_a else "FAIL", "Auditoria SHA-256", "%s (%d eventos)" % (msg_a, tot_a)))
+        else:
+            checks.append(("WARN", "Auditoria SHA-256", "desativada neste contexto"))
+
+        st_nat = get_native_bridge().status()
+        nat_parts = []
+        if st_nat.get("c_sandbox_active"):
+            nat_parts.append("C11=ATIVO")
+        if st_nat.get("rust_active"):
+            nat_parts.append("Rust=ATIVO")
+        if st_nat.get("csharp_active"):
+            nat_parts.append("C#=ATIVO")
+        checks.append(("PASS" if nat_parts else "WARN", "Motores Nativos FFI", ", ".join(nat_parts) if nat_parts else "modo fallback Python stdlib"))
+
+        jail_roots = getattr(self.config, "file_jail_roots", []) if self.config else []
+        checks.append(("PASS" if jail_roots else "WARN", "File Jail (--jail)", ", ".join(jail_roots) if jail_roots else "nao confinado (opcional via --jail)"))
+
+        v_path = getattr(self.config, "vault_path", ".onix_vault.json") if self.config else ".onix_vault.json"
+        v_ok, _, v_msg = SecretVault(v_path).verify_structure()
+        checks.append(("PASS" if v_ok else "FAIL", "Cofre Criptografico", v_msg))
+
+        try:
+            from onixos.office.engine import FormulaEngine
+            ok_off = FormulaEngine({}).evaluate_formula("=ARRED(MEDIA(10,20,30),0)") == 20
+            checks.append(("PASS" if ok_off else "FAIL", "Onix Office Engine", "Writer/Calc/Slides operacional"))
+        except Exception as exc:
+            checks.append(("FAIL", "Onix Office Engine", str(exc)))
+
+        passed = sum(1 for st, _, _ in checks if st == "PASS")
+        failed = sum(1 for st, _, _ in checks if st == "FAIL")
+        lines = [
+            "============================================================",
+            "  ONIX OS v%s - SYSTEM DOCTOR (DIAGNOSTICO PROFISSIONAL)" % getattr(self.config, "version", "?"),
+            "============================================================",
+        ]
+        for st, name, detail in checks:
+            lines.append("  [%-4s] %-22s : %s" % (st, name, detail))
+        lines.append("------------------------------------------------------------")
+        lines.append("  Resumo: %d PASS | %d WARN | %d FAIL (total=%d)" % (passed, len(checks) - passed - failed, failed, len(checks)))
+        lines.append("============================================================")
+        return "\n".join(lines)
+
     def do_state_snapshot(self) -> str:
         """Gera manifesto declarativo deterministico com hash SHA-256 (inspirado no NixOS)."""
         dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
+        role = getattr(self.policy, "role", getattr(self.config, "role", "operator"))
         dom_meta = SECURITY_DOMAINS.get(dom, SECURITY_DOMAINS["work"])
         st_nat = get_native_bridge().status()
         agents_map = {}
         for name in sorted(self.agents_ref):
             agents_map[name] = sorted(getattr(self.agents_ref[name], "capabilities", set()))
         core_state = {
-            "schema": "onix-state/1.0",
+            "schema": "onix-state/1.1",
             "system": getattr(self.config, "system_name", "Onix OS"),
             "version": getattr(self.config, "version", "?"),
             "security_domain": dom,
+            "role": role,
             "domain_readonly": bool(dom_meta["readonly"]),
             "file_jail_enabled": bool(getattr(self.config, "file_jail_roots", [])),
             "file_jail_roots": sorted(getattr(self.config, "file_jail_roots", [])),
             "policy": {
                 "denied_verbs": sorted(getattr(self.policy, "denied_verbs", set())),
                 "domain_denied_verbs": sorted(getattr(self.policy, "domain_denied_verbs", set())),
+                "role_denied_verbs": sorted(getattr(self.policy, "role_denied_verbs", set())),
                 "confirm_verbs": sorted(getattr(self.policy, "confirm_verbs", set())),
             },
             "agents": agents_map,

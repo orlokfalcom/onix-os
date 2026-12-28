@@ -19,7 +19,7 @@ HELP_TEXT = (
     "  escrever <arquivo> : <conteudo>\n"
     "  copiar <origem> -> <destino> | mover <origem> -> <destino>\n"
     "  criar pasta <nome>\n"
-    "  sistema [snapshot] | status | sysinfo\n"
+    "  sistema [snapshot | doctor] | status | sysinfo\n"
     "  processos [filtro] | processo <pid> | cgroups | portas-pid\n"
     "  hardware [inventario | usb | energia | discos]\n"
     "  rede [interfaces | rotas | dns | firewall]\n"
@@ -30,7 +30,7 @@ HELP_TEXT = (
     "  fim verificar [pasta]\n"
     "  segredos [pasta]\n"
     "  entropia [pasta]\n"
-    "  auditoria [verificar | log [n]]\n"
+    "  auditoria [verificar | log [n] | siem [n]]\n"
     "  hardening | postura\n"
     "  relatorio [json] | nativos\n"
     "  simular <agente> <verbo>\n"
@@ -146,11 +146,21 @@ class StubCore(AICore):
                 intent.actions.append(
                     Action("system", "state_snapshot", {}, description="snapshot declarativo de estado")
                 )
+            elif rest.lower() in ("doctor", "diagnostico", "saude"):
+                intent.reply = "Executando System Doctor (diagnostico profissional)..."
+                intent.actions.append(
+                    Action("system", "doctor", {}, description="diagnostico profissional do sistema")
+                )
             else:
                 intent.reply = "Coletando informacoes do sistema..."
                 intent.actions.append(
                     Action("system", "info", {}, description="informacoes do sistema")
                 )
+        elif cmd == "doctor":
+            intent.reply = "Executando System Doctor (diagnostico profissional)..."
+            intent.actions.append(
+                Action("system", "doctor", {}, description="diagnostico profissional do sistema")
+            )
         elif cmd == "snapshot":
             intent.reply = "Gerando snapshot declarativo de estado (SHA-256)..."
             intent.actions.append(
@@ -326,8 +336,16 @@ class StubCore(AICore):
                         description="ler %d eventos de auditoria" % limit,
                     )
                 )
+            elif sub in ("siem", "cef"):
+                limit = 50
+                if len(subparts) > 1 and subparts[1].isdigit():
+                    limit = int(subparts[1])
+                intent.reply = "Exportando trilha de auditoria em formato SIEM CEF..."
+                intent.actions.append(
+                    Action("defense", "siem_export", {"limit": limit}, description="exportar %d eventos SIEM CEF" % limit)
+                )
             else:
-                intent.reply = "Uso: auditoria [verificar | log [n]]"
+                intent.reply = "Uso: auditoria [verificar | log [n] | siem [n]]"
         elif cmd in ("hardening", "postura"):
             intent.reply = "Avaliando postura defensiva local..."
             intent.actions.append(

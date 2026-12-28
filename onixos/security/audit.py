@@ -166,3 +166,36 @@ class AuditLog:
                         entries.append({"seq": "?", "ts": "?", "status": "CORROMPIDO",
                                         "agent": "?", "verb": "?", "detail": line[:80]})
             return entries[-max(1, int(limit)):]
+
+    def export_siem_cef(self, limit: int = 100, version: str = "1.1.0") -> str:
+        """Exporta eventos da trilha em formato CEF (Common Event Format) para SIEM."""
+        sev_map = {
+            "ALLOW": 2,
+            "DRY_RUN": 1,
+            "CANCEL": 3,
+            "DENY": 7,
+            "ISOLATED": 8,
+            "ERROR": 6,
+            "CORROMPIDO": 10,
+        }
+
+        def _cef_esc(val: str) -> str:
+            return str(val or "").replace("\\", "\\\\").replace("|", "\\|").replace("=", "\\=").replace("\n", " ")
+
+        lines = []
+        for ev in self.tail(limit=limit):
+            st = str(ev.get("status", "UNKNOWN")).upper()
+            sev = sev_map.get(st, 5)
+            sig = "%s.%s" % (ev.get("agent", "?"), ev.get("verb", "?"))
+            ext = "seq=%s rt=%s outcome=%s msg=%s cs1=%s cs1Label=sha256" % (
+                _cef_esc(ev.get("seq", "")),
+                _cef_esc(ev.get("ts", "")),
+                _cef_esc(st),
+                _cef_esc(ev.get("detail", "")),
+                _cef_esc(str(ev.get("hash", ""))[:16]),
+            )
+            lines.append(
+                "CEF:0|OnixOS|ZeroTrust|%s|%s|%s|%d|%s"
+                % (_cef_esc(version), _cef_esc(sig), _cef_esc(st), sev, ext)
+            )
+        return "\n".join(lines)

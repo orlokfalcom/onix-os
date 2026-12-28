@@ -1,0 +1,165 @@
+"""Cofre Criptografico Local do Onix OS (100% Python stdlib, Encrypt-then-MAC).
+
+Especificacao criptografica (sem dependencias externas):
+- Derivacao de chave : PBKDF2-HMAC-SHA256 (310.000 iteracoes, salt aleatorio 128 bits)
+- Separacao de chaves: subchave de cifragem (enc_key) e autenticacao (mac_key) via HMAC
+- Cifragem           : Stream CTR-SHA256 com nonce aleatorio de 128 bits
+- Autenticacao       : Encrypt-then-MAC (HMAC-SHA256 sobre versao + salt + nonce + ciphertext)
+- Verificacao        : tempo constante (hmac.compare_digest) contra ataques de timing/adulteracao
+- Persistencia       : escrita atomica (mkstemp + fsync + os.replace) com chmod 0600 em POSIX
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import struct
+import tempfile
+import time
+
+VAULT_FORMAT = "onix-vault/1.0"
+DEFAULT_ITERATIONS = 310000
+
+
+def _derive_subkeys(passphrase: str, salt: bytes, iterations: int = DEFAULT_ITERATIONS) -> tuple:
+    master = hashlib.pbkdf2_hmac(
+        "sha256",
+        passphrase.encode("utf-8"),
+        salt,
+        int(iterations),
+        dklen=64,
+    )
+    enc_key = hmac.new(master[:32], b"onix-vault-enc-v1", hashlib.sha256).digest()
+    mac_key = hmac.new(master[32:], b"onix-vault-mac-v1", hashlib.sha256).digest()
+    return enc_key, mac_key
+
+
+def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        block = hmac.new(enc_key, nonce + struct.pack(">Q", counter), hashlib.sha256).digest()
+        out.extend(block)
+        counter += 1
+    return bytes(out[:length])
+
+
+def encrypt_secret(plaintext: str, passphrase: str, iterations: int = DEFAULT_ITERATIONS) -> dict:
+    """Cifra segredo com PBKDF2 + CTR-SHA256 + Encrypt-then-MAC (HMAC-SHA256)."""
+    if not passphrase:
+        raise ValueError("passphrase obrigatoria para selar segredo")
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(16)
+    enc_key, mac_key = _derive_subkeys(passphrase, salt, iterations)
+    raw = plaintext.encode("utf-8")
+    stream = _keystream(enc_key, nonce, len(raw))
+    ct = bytes(a ^ b for a, b in zip(raw, stream))
+    aad = ("%s:%d:" % (VAULT_FORMAT, int(iterations))).encode("ascii")
+    tag = hmac.new(mac_key, aad + salt + nonce + ct, hashlib.sha256).digest()
+    return {
+        "alg": "PBKDF2-SHA256+CTR-HMAC-SHA256",
+        "iter": int(iterations),
+        "salt": base64.b64encode(salt).decode("ascii"),
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ct": base64.b64encode(ct).decode("ascii"),
+        "mac": base64.b64encode(tag).decode("ascii"),
+        "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+
+def decrypt_secret(blob: dict, passphrase: str) -> str:
+    """Autentica MAC em tempo constante e decifra segredo."""
+    if not isinstance(blob, dict):
+        raise ValueError("registro do cofre invalido")
+    iterations = int(blob.get("iter", DEFAULT_ITERATIONS))
+    salt = base64.b64decode(blob["salt"])
+    nonce = base64.b64decode(blob["nonce"])
+    ct = base64.b64decode(blob["ct"])
+    expected_mac = base64.b64decode(blob["mac"])
+    enc_key, mac_key = _derive_subkeys(passphrase, salt, iterations)
+    aad = ("%s:%d:" % (VAULT_FORMAT, iterations)).encode("ascii")
+    calc_mac = hmac.new(mac_key, aad + salt + nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(calc_mac, expected_mac):
+        raise ValueError("falha de autenticacao HMAC (senha incorreta ou cofre adulterado)")
+    stream = _keystream(enc_key, nonce, len(ct))
+    raw = bytes(a ^ b for a, b in zip(ct, stream))
+    return raw.decode("utf-8")
+
+
+class SecretVault:
+    """Gerenciador persistente de segredos criptografados com escrita atomica."""
+
+    def __init__(self, path: str = ".onix_vault.json", iterations: int = DEFAULT_ITERATIONS):
+        self.path = os.path.abspath(os.path.expanduser(path))
+        self.iterations = int(iterations)
+
+    def _load(self) -> dict:
+        if not os.path.isfile(self.path):
+            return {"format": VAULT_FORMAT, "entries": {}}
+        with open(self.path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
+            raise ValueError("arquivo do cofre corrompido")
+        return data
+
+    def _save(self, payload: dict) -> None:
+        parent = os.path.dirname(self.path) or "."
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".onix_vault_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_path, self.path)
+            if os.name == "posix":
+                try:
+                    os.chmod(self.path, 0o600)
+                except OSError:
+                    pass
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+
+    def seal(self, name: str, secret_value: str, passphrase: str) -> dict:
+        key = str(name or "").strip()
+        if not key:
+            raise ValueError("nome do segredo obrigatorio")
+        data = self._load()
+        data["format"] = VAULT_FORMAT
+        data["entries"][key] = encrypt_secret(secret_value, passphrase, self.iterations)
+        self._save(data)
+        return {"key": key, "path": self.path, "count": len(data["entries"])}
+
+    def unseal(self, name: str, passphrase: str) -> str:
+        key = str(name or "").strip()
+        data = self._load()
+        if key not in data["entries"]:
+            raise KeyError("segredo nao encontrado: %s" % key)
+        return decrypt_secret(data["entries"][key], passphrase)
+
+    def list_keys(self) -> list:
+        data = self._load()
+        return sorted(data["entries"].keys())
+
+    def verify_structure(self) -> tuple:
+        if not os.path.isfile(self.path):
+            return True, 0, "cofre ainda nao inicializado"
+        try:
+            data = self._load()
+            for k, blob in data["entries"].items():
+                for req in ("salt", "nonce", "ct", "mac"):
+                    if req not in blob:
+                        return False, len(data["entries"]), "registro '%s' incompleto" % k
+            return True, len(data["entries"]), "estrutura valida (%d segredo(s))" % len(data["entries"])
+        except Exception as exc:
+            return False, 0, "erro no cofre: %s" % exc
