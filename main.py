@@ -35,7 +35,7 @@ from onixos.core.supervisor import AgentSupervisor  # noqa: E402
 from onixos.core_loader import load_core  # noqa: E402
 from onixos.security.audit import AuditLog  # noqa: E402
 from onixos.security.native_bridge import get_native_bridge  # noqa: E402
-from onixos.security.permissions import SECURITY_DOMAINS, PermissionPolicy  # noqa: E402
+from onixos.security.permissions import RBAC_ROLES, SECURITY_DOMAINS, PermissionPolicy  # noqa: E402
 from onixos.shell.console import Console, confirm_prompt  # noqa: E402
 from onixos.shell.gui import OnixDesktop  # noqa: E402
 from onixos.shell.theme import THEMES, ThemeEngine  # noqa: E402
@@ -739,10 +739,67 @@ def run_selftest() -> int:
 
             return ok_funcs and no_errors and onix_ok and excel_funcs_ok and sort_ok and gui_dom_ok
 
+        def t_enterprise_rbac_vault_siem_doctor():
+            from onixos.security.vault import SecretVault
+
+            # 1. RBAC: viewer bloqueia defense/escrita mas permite system.info; auditor permite defense mas bloqueia escrita
+            p_view = PermissionPolicy(domain="work", role="viewer")
+            r_view = Router(build_agents(config, audit_log=audit_log, policy=p_view), p_view, dry_run=False)
+            v_deny_def = r_view.execute(Intent("x", "", [Action("defense", "hardening_check", {})]))
+            v_allow_sys = r_view.execute(Intent("x", "", [Action("system", "info", {})]))
+
+            p_aud = PermissionPolicy(domain="work", role="auditor")
+            r_aud = Router(build_agents(config, audit_log=audit_log, policy=p_aud), p_aud, dry_run=False)
+            a_allow_def = r_aud.execute(Intent("x", "", [Action("defense", "hardening_check", {})]))
+            a_deny_wr = r_aud.execute(
+                Intent("x", "", [Action("files", "write", {"path": os.path.join(tmpdir_root, "aud.txt"), "content": "x"})]),
+                confirm_fn=lambda a: True,
+            )
+
+            # 2. Cofre criptografico (PBKDF2 + CTR-SHA256 + Encrypt-then-MAC) + deteccao de senha errada e adulteracao
+            vpath = os.path.join(tmpdir_root, "enterprise.vault.json")
+            vault = SecretVault(vpath, iterations=10000)
+            vault.seal("db_token", "onix-prod-secret-99", "MasterPass!2026")
+            unsealed = vault.unseal("db_token", "MasterPass!2026")
+            wrong_pw_blocked = False
+            try:
+                vault.unseal("db_token", "SenhaErrada")
+            except ValueError:
+                wrong_pw_blocked = True
+            with open(vpath, "r", encoding="utf-8") as fh:
+                vdata = json.load(fh)
+            vdata["entries"]["db_token"]["ct"] = "AAAA" + vdata["entries"]["db_token"]["ct"][4:]
+            with open(vpath, "w", encoding="utf-8") as fh:
+                json.dump(vdata, fh)
+            tamper_blocked = False
+            try:
+                vault.unseal("db_token", "MasterPass!2026")
+            except ValueError:
+                tamper_blocked = True
+
+            # 3. SIEM CEF export + System Doctor
+            cef_out = real.execute(Intent("x", "", [Action("defense", "siem_export", {"limit": 5})]))
+            doc_out = real.execute(Intent("x", "", [Action("system", "doctor", {})]))
+
+            return (
+                "[NEGADO]" in v_deny_def
+                and "viewer" in v_deny_def
+                and "VIEWER" in v_allow_sys
+                and "Postura defensiva local" in a_allow_def
+                and "[NEGADO]" in a_deny_wr
+                and unsealed == "onix-prod-secret-99"
+                and wrong_pw_blocked
+                and tamper_blocked
+                and "CEF:0|OnixOS|ZeroTrust|" in cef_out
+                and "SYSTEM DOCTOR" in doc_out
+                and "0 FAIL" in doc_out
+            )
+
         check("copiar e recortar/mover arquivos Zero-Trust (s/N e protecoes)", t_files_copy_move_zero_trust)
         check("Onix Office Suite (Writer DOCX, Calc XLSX/Formulas e Slides HTML)", t_onix_office_suite)
         check("dominios de seguranca (Qubes/OpenBSD) e snapshot declarativo (NixOS)", t_security_domains_and_snapshot)
         check("Onix Calc avancado (SOMASE/CONTSE/PROCV/PROCX/SEERRO/ordenacao/benchmark_so)", t_calc_advanced_formulas_and_benchmark)
+        check("enterprise RBAC cofre criptografico HMAC SIEM-CEF e System Doctor", t_enterprise_rbac_vault_siem_doctor)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -809,6 +866,17 @@ def main(argv=None) -> int:
         help="dominio de seguranca estilo Qubes/OpenBSD (work, vault, untrusted, soc)",
     )
     parser.add_argument(
+        "--role",
+        choices=sorted(RBAC_ROLES),
+        default=None,
+        help="papel RBAC Zero-Trust (viewer, auditor, operator, admin)",
+    )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="executa diagnostico profissional completo (System Doctor) e sai",
+    )
+    parser.add_argument(
         "--gui",
         action="store_true",
         help="abre o ambiente visual Desktop Environment (tkinter)",
@@ -844,6 +912,8 @@ def main(argv=None) -> int:
         ]
     if args.domain:
         config.security_domain = args.domain
+    if args.role:
+        config.role = args.role
     active_mode = args.mode or config.default_mode
     active_theme = args.theme or config.default_theme
 
@@ -856,11 +926,19 @@ def main(argv=None) -> int:
         )
 
     core, origin = load_core(config)
-    policy = PermissionPolicy(domain=config.security_domain)
+    policy = PermissionPolicy(domain=config.security_domain, role=config.role)
     audit_log = AuditLog(config.audit_log_path)
     agents = build_agents(config, audit_log=audit_log, policy=policy)
     router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
     prompt_engine = PromptEngine(mode=active_mode)
+
+    if args.doctor:
+        try:
+            out = router.execute(Intent("doctor", "", [Action("system", "doctor", {}, description="system doctor")]))
+            print(out)
+            return 1 if "[FAIL]" in out else 0
+        finally:
+            core.shutdown()
 
     if args.exec_cmd is not None:
         cmd_text = sys.stdin.read().strip() if args.exec_cmd == "-" else args.exec_cmd
@@ -882,6 +960,7 @@ def main(argv=None) -> int:
                     "origin": origin,
                     "mode": prompt_engine.mode,
                     "security_domain": config.security_domain,
+                    "role": config.role,
                     "dry_run": bool(args.dry_run),
                     "command": cmd_text,
                     "reply": intent.reply,

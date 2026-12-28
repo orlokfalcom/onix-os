@@ -1,0 +1,87 @@
+name: Onix OS CI (Zero-Trust Verification)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-full:
+    name: Linux (Python + C11 FFI + Node HUD + Installer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build C11 Sandbox FFI (Seccomp-BPF + Landlock)
+        run: make -C native/onix-sandbox-c
+
+      - name: Static Syntax & ASCII Policy Check
+        run: |
+          python3 -m compileall -q onixos main.py tests
+          node --check web-dashboard/server.mjs
+          node --check web-dashboard/app.js
+          bash -n scripts/install_onix_wsl.sh
+          python3 -c "import pathlib; bad = [str(p) for ext in ('*.py','*.c','*.h','*.sh') for p in pathlib.Path('.').rglob(ext) if '.git' not in p.parts and 'dist' not in p.parts if any(ord(c)>127 for c in p.read_text(encoding='utf-8', errors='replace'))]; assert not bad, bad; print('ASCII OK')"
+
+      - name: Run Python Selftest (28 tests)
+        run: python3 -W default main.py --selftest
+
+      - name: Run Enterprise Unit Tests
+        run: python3 -W default -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Run System Doctor
+        run: python3 main.py --doctor
+
+      - name: Run Web Spatial Shell Selftest
+        run: node web-dashboard/server.mjs --selftest
+
+      - name: Run Bare-Metal & WSL Installer Unit Tests
+        run: |
+          bash onix-installer/tests/verify-install.sh --unit
+          bash scripts/install_onix_wsl.sh --dry-run --domain vault
+
+  windows-core:
+    name: Windows (Python + PowerShell AST + Node HUD)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Selftest & Unit Tests
+        run: |
+          python -W default main.py --selftest
+          python -W default -m unittest discover -s tests -p "test_*.py" -v
+          python main.py --doctor
+
+      - name: Validate PowerShell Scripts & Approved Verbs
+        shell: pwsh
+        run: |
+          $t = $null; $e = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/setup_onix_wsl.ps1').Path, [ref]$t, [ref]$e)
+          if ($e.Count -gt 0) { throw ($e | Out-String) }
+
+      - name: Run Web Spatial Shell Selftest
+        run: node web-dashboard/server.mjs --selftest
