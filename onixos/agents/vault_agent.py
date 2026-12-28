@@ -17,7 +17,7 @@ from onixos.security.vault import DEFAULT_ITERATIONS, SecretVault
 class VaultAgent(BaseAgent):
     name = "vault"
     description = "cofre criptografico local (PBKDF2-SHA256 + Encrypt-then-MAC)"
-    capabilities = {"status", "list", "seal", "unseal"}
+    capabilities = {"status", "list", "seal", "unseal", "sync_export", "sync_import"}
 
     def _vault(self) -> SecretVault:
         vpath = getattr(self.config, "vault_path", ".onix_vault.json") if self.config else ".onix_vault.json"
@@ -76,4 +76,44 @@ class VaultAgent(BaseAgent):
         except KeyError as exc:
             return "[ERRO] %s" % exc
         except ValueError as exc:
+            return "[NEGADO] %s" % exc
+
+    def do_sync_export(self, path: str, passphrase: str) -> str:
+        from onixos.core.packages import AppPermissionsRegistry
+        from onixos.security.immutability import GenerationStore
+        from onixos.security.sync_bundle import export_sync_bundle
+
+        target = os.path.abspath(os.path.expanduser(str(path or "onix_state.onixsync.enc")))
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        tcc_p = getattr(self.config, "tcc_policy_path", ".onix_app_perms.json") if self.config else ".onix_app_perms.json"
+        gen_d = getattr(self.config, "generations_dir", ".onix_generations") if self.config else ".onix_generations"
+        dom = getattr(self.config, "security_domain", "work") if self.config else "work"
+        try:
+            tcc_data = AppPermissionsRegistry(tcc_p).list_policies(domain=dom)
+            gens = GenerationStore(gen_d).list_generations()
+            res = export_sync_bundle(target, passphrase, config=self.config, tcc_data=tcc_data, generations=gens)
+            return "[OK] Pacote Sync E2EE exportado: %s (sha256=%s)" % (res["path"], res["payload_sha256"][:16])
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_sync_import(self, path: str, passphrase: str) -> str:
+        from onixos.security.sync_bundle import import_sync_bundle
+
+        target = os.path.abspath(os.path.expanduser(str(path or "")))
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        try:
+            data = import_sync_bundle(target, passphrase)
+            prefs = data.get("preferences", {})
+            return "[OK] Pacote Sync E2EE autenticado (v%s, lang=%s, dom=%s, apps_tcc=%d, geracoes=%d)" % (
+                data.get("version", "?"),
+                prefs.get("language", "pt-BR"),
+                prefs.get("security_domain", "work"),
+                len(data.get("tcc_policies", {})),
+                len(data.get("generations_summary", [])),
+            )
+        except Exception as exc:
             return "[NEGADO] %s" % exc

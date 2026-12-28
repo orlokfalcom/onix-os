@@ -161,9 +161,40 @@ DESKTOP_THEMES = {
         "text": "#ECEFF4",
         "muted": "#9AA7BA",
     },
+    "contrast": {
+        "name": "WCAG Alto Contraste",
+        "desktop": "#000000",
+        "desktop_top": "#000000",
+        "desktop_bottom": "#000000",
+        "desktop_grid": "#333333",
+        "shadow": "#000000",
+        "surface": "#0A0A0A",
+        "taskbar": "#000000",
+        "win_bg": "#000000",
+        "title_active": "#141414",
+        "title_inactive": "#080808",
+        "border_active": "#00FFFF",
+        "border_inactive": "#808080",
+        "card": "#121212",
+        "hover": "#262626",
+        "cyan": "#00FFFF",
+        "violet": "#FF80FF",
+        "emerald": "#00FF66",
+        "amber": "#FFFF00",
+        "crimson": "#FF4D4D",
+        "text": "#FFFFFF",
+        "muted": "#E0E0E0",
+    },
 }
 
 PALETTE = dict(DESKTOP_THEMES["aether"])
+
+DOMAIN_BORDER_KEYS = {
+    "work": "cyan",
+    "vault": "emerald",
+    "untrusted": "crimson",
+    "soc": "violet",
+}
 
 APP_ACCENT_KEYS = {
     "TERM": "cyan",
@@ -171,6 +202,7 @@ APP_ACCENT_KEYS = {
     "OFF": "cyan",
     "MON": "emerald",
     "SEC": "violet",
+    "PKG": "emerald",
     "EDIT": "amber",
     "CFG": "violet",
     "HELP": "emerald",
@@ -449,6 +481,10 @@ class DesktopWindow:
         self.apply_geometry(x, y, w, h)
 
     def _accent_color(self) -> str:
+        dom = str(getattr(self.wm, "security_domain", "work") or "work").strip().lower()
+        if dom in ("untrusted", "vault", "soc"):
+            dkey = DOMAIN_BORDER_KEYS.get(dom, "cyan")
+            return self.wm.palette.get(dkey, self.wm.palette["cyan"])
         key = APP_ACCENT_KEYS.get(self.icon_tag, "cyan")
         return self.wm.palette.get(key, self.wm.palette["cyan"])
 

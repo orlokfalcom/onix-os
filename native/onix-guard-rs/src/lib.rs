@@ -205,6 +205,72 @@ pub unsafe extern "C" fn onix_sha256_hex(
     0
 }
 
+/// Securely wipes sensitive memory using volatile writes + compiler fence.
+#[no_mangle]
+pub unsafe extern "C" fn onix_secure_zero(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    for i in 0..len {
+        std::ptr::write_volatile(ptr.add(i), 0u8);
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Computes RFC 2104 HMAC-SHA256 hex digest (64 hex chars + NUL) without external crates.
+#[no_mangle]
+pub unsafe extern "C" fn onix_hmac_sha256_hex(
+    key_ptr: *const u8,
+    key_len: usize,
+    msg_ptr: *const u8,
+    msg_len: usize,
+    out_hex: *mut u8,
+    out_len: usize,
+) -> i32 {
+    if out_hex.is_null() || out_len < 65 {
+        return -1;
+    }
+    let key_raw = if key_ptr.is_null() || key_len == 0 {
+        &[][..]
+    } else {
+        slice::from_raw_parts(key_ptr, key_len)
+    };
+    let msg = if msg_ptr.is_null() || msg_len == 0 {
+        &[][..]
+    } else {
+        slice::from_raw_parts(msg_ptr, msg_len)
+    };
+    let mut k_block = [0u8; 64];
+    if key_raw.len() > 64 {
+        let kh = sha256_digest(key_raw);
+        k_block[..32].copy_from_slice(&kh);
+    } else {
+        k_block[..key_raw.len()].copy_from_slice(key_raw);
+    }
+    let mut ipad = Vec::with_capacity(64 + msg.len());
+    let mut opad = Vec::with_capacity(64 + 32);
+    for &b in &k_block {
+        ipad.push(b ^ 0x36);
+        opad.push(b ^ 0x5c);
+    }
+    ipad.extend_from_slice(msg);
+    let inner = sha256_digest(&ipad);
+    opad.extend_from_slice(&inner);
+    let mac = sha256_digest(&opad);
+
+    // Zeroize temporary key material
+    onix_secure_zero(k_block.as_mut_ptr(), k_block.len());
+
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let out = slice::from_raw_parts_mut(out_hex, 65);
+    for (i, &b) in mac.iter().enumerate() {
+        out[i * 2] = HEX[(b >> 4) as usize];
+        out[i * 2 + 1] = HEX[(b & 0x0f) as usize];
+    }
+    out[64] = 0;
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
