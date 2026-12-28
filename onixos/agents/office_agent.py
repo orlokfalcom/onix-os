@@ -13,6 +13,7 @@ Verbos fechados:
 
 import os
 
+from onixos import __version__
 from onixos.agents.base_agent import BaseAgent
 from onixos.office.engine import (
     DECK_TEMPLATES,
@@ -33,8 +34,23 @@ from onixos.office.engine import (
 from onixos.security.permissions import check_file_jail
 
 
+_INSTALL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 def _resolve(path) -> str:
     return os.path.abspath(os.path.expanduser(str(path or ".")))
+
+
+def _resolve_existing(path) -> str:
+    raw = str(path or "").strip()
+    cand = _resolve(raw)
+    if os.path.isfile(cand):
+        return cand
+    if raw and not os.path.isabs(raw):
+        alt = os.path.abspath(os.path.join(_INSTALL_ROOT, raw))
+        if os.path.isfile(alt):
+            return alt
+    return cand
 
 
 class OfficeAgent(BaseAgent):
@@ -55,8 +71,9 @@ class OfficeAgent(BaseAgent):
     }
 
     def do_status(self) -> str:
+        ver = getattr(self.config, "version", __version__) if self.config else __version__
         return "\n".join([
-            "=== Onix Office Suite v1.3.0 (100% Python stdlib, Zero-Trust) ===",
+            "=== Onix Office Suite v%s (100%% Python stdlib, Zero-Trust) ===" % ver,
             "  Onix Writer : .onixdoc, .onixdoc.enc, .docx (leitura+escrita), .pdf, .md, .html",
             "                Modelos: %s" % ", ".join(sorted(DOC_TEMPLATES)),
             "  Onix Calc   : .onixsheet, .onixsheet.enc, .xlsx (leitura+escrita), .pdf, .csv + Multi-Abas + Pivot + Graficos",
@@ -79,7 +96,7 @@ class OfficeAgent(BaseAgent):
         return "Documento criado (%s): %s (%d bytes, SHA-256: %s)" % (template, target, n, doc.sha256()[:12])
 
     def do_export_docx(self, src, dst="") -> str:
-        src_t = _resolve(src)
+        src_t = _resolve_existing(src)
         dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".docx")
         for p in (src_t, dst_t):
             jerr = check_file_jail(self.config, p)
@@ -92,7 +109,7 @@ class OfficeAgent(BaseAgent):
         return "DOCX exportado com sucesso: %s (%d bytes)" % (dst_t, n)
 
     def do_doc_stats(self, path) -> str:
-        target = _resolve(path)
+        target = _resolve_existing(path)
         jerr = check_file_jail(self.config, target)
         if jerr:
             return jerr
@@ -109,7 +126,7 @@ class OfficeAgent(BaseAgent):
 
     def do_calc_eval(self, expr="", path="") -> str:
         if path:
-            target = _resolve(path)
+            target = _resolve_existing(path)
             jerr = check_file_jail(self.config, target)
             if jerr:
                 return jerr
@@ -142,7 +159,7 @@ class OfficeAgent(BaseAgent):
         if jerr:
             return jerr
         if src:
-            src_t = _resolve(src)
+            src_t = _resolve_existing(src)
             jerr2 = check_file_jail(self.config, src_t)
             if jerr2:
                 return jerr2
@@ -164,7 +181,7 @@ class OfficeAgent(BaseAgent):
         return "Apresentacao criada (%s, %d slides): %s (%d bytes)" % (template, len(deck.slides), target, n)
 
     def do_export_deck_html(self, src, dst="") -> str:
-        src_t = _resolve(src)
+        src_t = _resolve_existing(src)
         dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".html")
         for p in (src_t, dst_t):
             jerr = check_file_jail(self.config, p)
@@ -177,7 +194,7 @@ class OfficeAgent(BaseAgent):
         return "Slideshow HTML exportado: %s (%d bytes, %d slides)" % (dst_t, n, len(deck.slides))
 
     def do_export_pptx(self, src, dst="") -> str:
-        src_t = _resolve(src)
+        src_t = _resolve_existing(src)
         dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".pptx")
         for p in (src_t, dst_t):
             jerr = check_file_jail(self.config, p)
@@ -190,7 +207,7 @@ class OfficeAgent(BaseAgent):
         return "PPTX exportado com sucesso: %s (%d bytes, %d slides)" % (dst_t, n, len(deck.slides))
 
     def do_export_pdf(self, src, dst="") -> str:
-        src_t = _resolve(src)
+        src_t = _resolve_existing(src)
         dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".pdf")
         for p in (src_t, dst_t):
             jerr = check_file_jail(self.config, p)
@@ -208,7 +225,7 @@ class OfficeAgent(BaseAgent):
         return "PDF exportado com sucesso: %s (%d bytes)" % (dst_t, n)
 
     def do_calc_pivot(self, path, group_col="H", value_col="G") -> str:
-        target = _resolve(path)
+        target = _resolve_existing(path)
         jerr = check_file_jail(self.config, target)
         if jerr:
             return jerr

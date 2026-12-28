@@ -1300,7 +1300,9 @@ class OnixDesktop:
             win._initialized = True
             p = wm.palette
 
-            base_root = os.path.abspath(start_path or self.config.workdir or os.getcwd())
+            install_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            raw_base = os.path.abspath(start_path or self.config.workdir or os.getcwd())
+            base_root = raw_base if os.path.isdir(raw_base) else (install_root if os.path.isdir(install_root) else os.path.expanduser("~"))
             cur_dir = {"path": base_root}
 
             nav = tk.Frame(win.content, bg=p["surface"], height=38)
@@ -1556,15 +1558,23 @@ class OnixDesktop:
             tree.bind("<Control-v>", lambda _e: (do_paste_item(), "break")[1])
             tree.bind("<Control-V>", lambda _e: (do_paste_item(), "break")[1])
 
-            for pl_lbl, pl_path in (
-                ("Workspace", base_root),
-                ("onixos/", os.path.join(base_root, "onixos")),
-                ("onix-installer/", os.path.join(base_root, "onix-installer")),
-                ("native/", os.path.join(base_root, "native")),
-                ("web-dashboard/", os.path.join(base_root, "web-dashboard")),
+            raw_places = [
+                ("Documentos" if base_root != install_root else "Workspace", base_root),
                 ("Home (~)", os.path.expanduser("~")),
-            ):
-                tk.Button(places, text=pl_lbl, command=lambda tgt=pl_path: load_dir(tgt), bg=p["card"], fg=p["text"], activebackground=p["amber"], activeforeground="#060A14", font=("Segoe UI", 8), anchor="w", relief=tk.FLAT, padx=10, pady=5, cursor="hand2").pack(fill=tk.X, padx=6, pady=2)
+                ("Onix OS (Raiz)", install_root),
+                ("onixos/", os.path.join(install_root, "onixos")),
+                ("docs/", os.path.join(install_root, "docs")),
+                ("onix-installer/", os.path.join(install_root, "onix-installer")),
+                ("native/", os.path.join(install_root, "native")),
+                ("web-dashboard/", os.path.join(install_root, "web-dashboard")),
+            ]
+            seen_places = set()
+            for pl_lbl, pl_path in raw_places:
+                norm_p = os.path.abspath(pl_path)
+                if norm_p in seen_places or not os.path.isdir(norm_p):
+                    continue
+                seen_places.add(norm_p)
+                tk.Button(places, text=pl_lbl, command=lambda tgt=norm_p: load_dir(tgt), bg=p["card"], fg=p["text"], activebackground=p["amber"], activeforeground="#060A14", font=("Segoe UI", 8), anchor="w", relief=tk.FLAT, padx=10, pady=5, cursor="hand2").pack(fill=tk.X, padx=6, pady=2)
 
             def go_up():
                 parent = os.path.dirname(cur_dir["path"])

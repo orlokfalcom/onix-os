@@ -238,7 +238,13 @@ class StubCore(AICore):
                 intent.reply = "Consultando Onix Office Suite..."
                 intent.actions.append(Action("office", "status", {}, description="status do Onix Office"))
             elif sub == "calc" and arg:
-                if os.path.isfile(arg):
+                install_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+                is_sheet_file = (
+                    os.path.isfile(arg)
+                    or os.path.isfile(os.path.join(install_root, arg))
+                    or arg.lower().endswith((".onixsheet", ".xlsx", ".csv", ".enc"))
+                )
+                if is_sheet_file:
                     intent.reply = "Avaliando planilha %s..." % arg
                     intent.actions.append(Action("office", "calc_eval", {"path": arg}, description="avaliar planilha %s" % arg))
                 else:
