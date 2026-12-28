@@ -1,28 +1,27 @@
 #!/usr/bin/env bash
-# Onix OS - Instalador WSL2 / WSLg v2.2.0 (Clean-Upgrade + Multi-Distro)
+# Onix OS - Instalador WSL2 / WSLg v2.3.0 (Clean-Upgrade + Rollback + WSLg Start Menu)
 #
 # Recursos:
-#   - Detecta e remove automaticamente a versao anterior (/opt/onixos, launchers, units,
-#     caches e processos antigos) com backup seguro de /etc/onix antes de instalar a nova
+#   - Clean-Upgrade com snapshot comprimido da versao anterior e rollback em 1 comando (onix-rollback)
+#   - Integracao nativa no Menu Iniciar do Windows via WSLg (.desktop + icone SVG onixos.svg)
+#   - RBAC (--role) + Dominio (--domain) + Cofre Criptografico (/var/onix/state/vault.json)
 #   - Detecta gerenciador de pacotes (apt, dnf, pacman, zypper, apk)
-#   - Compila modulo nativo C11 (Seccomp-BPF + Landlock + PR_SET_NO_NEW_PRIVS)
-#   - Compila modulo Rust FFI opcional (--with-rust ou cargo detectado)
-#   - Configura WSLg GUI (python3-tk + fontes) e Web Spatial Shell (Node.js)
-#   - Gera /etc/onix/onix.json, dominio Zero-Trust (--domain) e snapshot NixOS SHA-256
-#   - Cria comandos globais: onix, onix-desktop, onix-office, onix-web, onix-autostart, onix-uninstall
-#   - Suporte opcional a systemd no WSL2 (--enable-systemd) com backup de /etc/wsl.conf
+#   - Compila modulo nativo C11 (Seccomp-BPF + Landlock + PR_SET_NO_NEW_PRIVS) e Rust FFI opcional
+#   - Comandos globais: onix, onix-desktop, onix-office, onix-web, onix-autostart, onix-update, onix-rollback, onix-uninstall
+#   - Quality gate automatico (selftest + Web HUD + System Doctor + manifesto SHA-256)
 #
 # Uso dentro do WSL:
 #   sudo bash scripts/install_onix_wsl.sh [opcoes] [diretorio_fonte]
 
 set -euo pipefail
 
-VERSION="2.2.0"
+VERSION="2.3.0"
 TARGET_DIR="/opt/onixos"
 DATA_DIR="/var/onix"
 CONF_DIR="/etc/onix"
 ONIX_USER="${SUDO_USER:-onix}"
 DOMAIN="work"
+ROLE="operator"
 AUTOSTART="desktop"
 WITH_GUI=1
 WITH_WEB=1
@@ -30,6 +29,7 @@ WITH_RUST=0
 ENABLE_SYSTEMD=0
 DRY_RUN=0
 DO_UNINSTALL=0
+DO_ROLLBACK=0
 PURGE_DATA=0
 CLEAN_STATE=0
 CHECK_ONLY=0
@@ -48,6 +48,7 @@ Opcoes:
   --src <dir>            Diretorio fonte do repositorio Onix OS
   --user <usuario>       Usuario Linux dono de /var/onix (padrao: SUDO_USER ou onix)
   --domain <dom>         Dominio Zero-Trust padrao: work | vault | untrusted | soc (padrao: work)
+  --role <papel>         Papel RBAC padrao: viewer | auditor | operator | admin (padrao: operator)
   --autostart <modo>     Inicio direto ao abrir WSL: desktop | console | off (padrao: desktop)
   --jail <pastas>        Raizes de confinamento File Jail separadas por ':'
   --no-gui               Nao instala pacotes WSLg/tkinter (modo servidor headless)
@@ -55,6 +56,7 @@ Opcoes:
   --with-rust            Compila tambem o motor nativo Rust FFI (se cargo disponivel)
   --enable-systemd       Ativa [boot] systemd=true em /etc/wsl.conf (com backup)
   --clean-state          Faz backup e reinicia tambem /var/onix/state (padrao: preserva auditoria)
+  --rollback             Restaura a versao anterior arquivada em /var/onix/backups
   --check                Apenas diagnostica ambiente WSL (nao requer root)
   --dry-run              Mostra plano de instalacao sem modificar o sistema
   --uninstall            Remove /opt/onixos e launchers (preserva /var/onix)
@@ -75,6 +77,10 @@ while [ $# -gt 0 ]; do
             ;;
         --domain)
             DOMAIN="$(printf '%s' "${2:-work}" | tr '[:upper:]' '[:lower:]')"
+            shift 2
+            ;;
+        --role)
+            ROLE="$(printf '%s' "${2:-operator}" | tr '[:upper:]' '[:lower:]')"
             shift 2
             ;;
         --autostart)
@@ -103,6 +109,10 @@ while [ $# -gt 0 ]; do
             ;;
         --clean-state)
             CLEAN_STATE=1
+            shift
+            ;;
+        --rollback)
+            DO_ROLLBACK=1
             shift
             ;;
         --check)
@@ -146,6 +156,14 @@ case "${DOMAIN}" in
     work|vault|untrusted|soc) ;;
     *)
         echo "[ERRO] Dominio invalido '${DOMAIN}'. Use: work, vault, untrusted ou soc." >&2
+        exit 2
+        ;;
+esac
+
+case "${ROLE}" in
+    viewer|auditor|operator|admin) ;;
+    *)
+        echo "[ERRO] Papel RBAC invalido '${ROLE}'. Use: viewer, auditor, operator ou admin." >&2
         exit 2
         ;;
 esac
@@ -247,7 +265,7 @@ run_diagnostics() {
     echo "  Node.js (HUD)   : ${node_st}"
     echo "  Cargo (Rust)    : ${cargo_st}"
     echo "  Origem          : ${SRC_DIR}"
-    echo "  Dominio alvo    : ${DOMAIN}"
+    echo "  Dominio / Papel : domain=${DOMAIN} | role=${ROLE}"
     echo "  Inicio direto   : ${AUTOSTART} (desktop=WSLg com fallback console)"
     echo "  GUI / Web / Rust: GUI=${WITH_GUI} WEB=${WITH_WEB} RUST=${WITH_RUST} SYSTEMD=${ENABLE_SYSTEMD} CLEAN_STATE=${CLEAN_STATE}"
     echo "============================================================"
@@ -285,14 +303,42 @@ if [ "${DO_UNINSTALL}" -eq 1 ]; then
     fi
     rm -rf "${TARGET_DIR}"
     rm -f /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
-          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-uninstall \
-          /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh
+          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
+          /usr/local/bin/onix-rollback /usr/local/bin/onix-uninstall \
+          /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh \
+          /usr/share/applications/onix-desktop.desktop /usr/share/applications/onix-office.desktop \
+          /usr/share/icons/hicolor/scalable/apps/onixos.svg
     if [ "${PURGE_DATA}" -eq 1 ]; then
         rm -rf "${DATA_DIR}" "${CONF_DIR}"
         echo "[OK] Onix OS e todos os dados/auditorias removidos (--purge)."
     else
         echo "[OK] Binarios do Onix OS removidos. Auditoria preservada em ${DATA_DIR}."
     fi
+    exit 0
+fi
+
+if [ "${DO_ROLLBACK}" -eq 1 ]; then
+    echo "=== Onix OS - Rollback Atomico no WSL ==="
+    LATEST_ARC="$(find "${DATA_DIR}/backups" -maxdepth 1 -type f -name 'release-*.tar.gz' 2>/dev/null | sort | tail -n 1 || true)"
+    if [ -z "${LATEST_ARC}" ] || [ ! -f "${LATEST_ARC}" ]; then
+        echo "[ERRO] Nenhum arquivo de release anterior encontrado em ${DATA_DIR}/backups." >&2
+        exit 1
+    fi
+    echo "[1/3] Restaurando snapshot: $(basename "${LATEST_ARC}")..."
+    if command -v pkill >/dev/null 2>&1; then
+        pkill -f "/opt/onixos/main.py" >/dev/null 2>&1 || true
+        pkill -f "/opt/onixos/web-dashboard/server.mjs" >/dev/null 2>&1 || true
+    fi
+    rm -rf "${TARGET_DIR}"
+    tar -xzf "${LATEST_ARC}" -C /
+    echo "[2/3] Registrando rollback em install_history.jsonl..."
+    mkdir -p "${DATA_DIR}/state"
+    printf '{"ts_utc":"%s","action":"rollback","archive":"%s"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "${LATEST_ARC}")" \
+        >> "${DATA_DIR}/state/install_history.jsonl"
+    echo "[3/3] Validando saude pos-rollback (onix --doctor)..."
+    /usr/local/bin/onix --doctor || true
+    echo "[OK] Rollback concluido a partir de $(basename "${LATEST_ARC}")."
     exit 0
 fi
 
@@ -384,14 +430,21 @@ cleanup_previous_version() {
         pkill -f "/opt/onixos/web-dashboard/server.mjs" >/dev/null 2>&1 || true
     fi
 
-    # 2. Backup automatico das configuracoes antigas (mantem ultimos 5 backups)
-    local ts bk_dir
+    # 2. Snapshot de rollback comprimido (/opt/onixos + /etc/onix) e backup (mantem ultimos 3)
+    local ts bk_dir rel_arc
     ts="$(date -u +%Y%m%dT%H%M%SZ)"
     bk_dir="${DATA_DIR}/backups/prev-${PREV_VERSION}-${ts}"
+    mkdir -p "${DATA_DIR}/backups"
+    if [ -d "${TARGET_DIR}" ] && [ -d "${CONF_DIR}" ]; then
+        rel_arc="${DATA_DIR}/backups/release-${PREV_VERSION}-${ts}.tar.gz"
+        tar -czf "${rel_arc}" --exclude='__pycache__' --exclude='*.pyc' -C / opt/onixos etc/onix 2>/dev/null || true
+        if [ -f "${rel_arc}" ]; then
+            echo "      Snapshot de rollback salvo em ${rel_arc}"
+        fi
+    fi
     if [ -d "${CONF_DIR}" ]; then
         mkdir -p "${bk_dir}"
         cp -a "${CONF_DIR}/." "${bk_dir}/" 2>/dev/null || true
-        echo "      Backup de ${CONF_DIR} salvo em ${bk_dir}"
     fi
     if [ "${CLEAN_STATE}" -eq 1 ] && [ -d "${DATA_DIR}/state" ]; then
         mkdir -p "${bk_dir}"
@@ -399,14 +452,14 @@ cleanup_previous_version() {
         rm -rf "${DATA_DIR}/state"
         echo "      Estado anterior arquivado e reiniciado (--clean-state)."
     fi
-    if [ -d "${DATA_DIR}/backups" ]; then
-        find "${DATA_DIR}/backups" -mindepth 1 -maxdepth 1 -type d | sort | head -n -5 | xargs -r rm -rf 2>/dev/null || true
-    fi
+    find "${DATA_DIR}/backups" -mindepth 1 -maxdepth 1 -type d | sort | head -n -5 | xargs -r rm -rf 2>/dev/null || true
+    find "${DATA_DIR}/backups" -mindepth 1 -maxdepth 1 -type f -name 'release-*.tar.gz' | sort | head -n -3 | xargs -r rm -f 2>/dev/null || true
 
     # 3. Remove completamente binarios antigos, .so, caches __pycache__, launchers e hooks antigos
     rm -rf "${TARGET_DIR}"
     rm -f /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
-          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-uninstall \
+          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
+          /usr/local/bin/onix-rollback /usr/local/bin/onix-uninstall \
           /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh
     echo "      [OK] Versao antiga (${PREV_VERSION}) removida com seguranca."
 }
@@ -472,9 +525,9 @@ mkdir -p "${DATA_DIR}/state" "${DATA_DIR}/docs" "${CONF_DIR}" /usr/local/bin
 chown -R "${ONIX_USER}:${ONIX_USER}" "${DATA_DIR}"
 chmod 750 "${DATA_DIR}"
 
-python3 - "${CONF_DIR}/onix.json" "${DATA_DIR}" "${DOMAIN}" "${JAIL_DIRS}" <<'PYEOF'
+python3 - "${CONF_DIR}/onix.json" "${DATA_DIR}" "${DOMAIN}" "${ROLE}" "${JAIL_DIRS}" <<'PYEOF'
 import json, sys
-out_path, data_dir, domain, jail_raw = sys.argv[1:5]
+out_path, data_dir, domain, role, jail_raw = sys.argv[1:6]
 roots = [p.strip() for p in jail_raw.split(":") if p.strip()]
 cfg = {
     "system_name": "Onix OS (WSL2)",
@@ -482,9 +535,11 @@ cfg = {
     "audit_log_path": data_dir + "/state/audit.jsonl",
     "fim_baseline_path": data_dir + "/state/fim_baseline.json",
     "canary_db_path": data_dir + "/state/canaries.json",
+    "vault_path": data_dir + "/state/vault.json",
     "default_mode": "defesa",
     "default_theme": "aether",
     "security_domain": domain,
+    "role": role,
     "file_jail_roots": roots,
 }
 with open(out_path, "w", encoding="utf-8") as fh:
@@ -498,22 +553,26 @@ ONIX_VERSION=${VERSION}
 ONIX_PREV_VERSION=${PREV_VERSION}
 ONIX_UPDATED_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 ONIX_DIR=${TARGET_DIR}
+ONIX_SRC_DIR=${SRC_DIR}
 ONIX_DATA_DIR=${DATA_DIR}
 ONIX_USER=${ONIX_USER}
 ONIX_DOMAIN=${DOMAIN}
+ONIX_ROLE=${ROLE}
 ONIX_AUTOSTART=${AUTOSTART}
 ONIX_CONFIG=${CONF_DIR}/onix.json
 EOF
 chmod 644 "${CONF_DIR}/onix.conf"
 
-echo "[5/8] Instalando launchers globais (onix, onix-desktop, onix-office, onix-web, onix-autostart)..."
+echo "[5/8] Instalando launchers globais e entradas nativas WSLg no Menu Iniciar..."
 cat > /usr/local/bin/onix <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 export ONIX_AUDIT_LOG="\${ONIX_AUDIT_LOG:-${DATA_DIR}/state/audit.jsonl}"
 export ONIX_FIM_BASELINE="\${ONIX_FIM_BASELINE:-${DATA_DIR}/state/fim_baseline.json}"
 export ONIX_CANARY_DB="\${ONIX_CANARY_DB:-${DATA_DIR}/state/canaries.json}"
+export ONIX_VAULT_PATH="\${ONIX_VAULT_PATH:-${DATA_DIR}/state/vault.json}"
 export ONIX_DOMAIN="\${ONIX_DOMAIN:-${DOMAIN}}"
+export ONIX_ROLE="\${ONIX_ROLE:-${ROLE}}"
 exec /usr/bin/python3 "${TARGET_DIR}/main.py" --config "${CONF_DIR}/onix.json" "\$@"
 EOF
 
@@ -573,13 +632,69 @@ case "${MODE}" in
 esac
 EOF
 
+cat > /usr/local/bin/onix-update <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+SRC="\${1:-${SRC_DIR}}"
+if [ ! -f "\${SRC}/scripts/install_onix_wsl.sh" ]; then
+    echo "[ERRO] Repositorio fonte nao encontrado em: \${SRC}" >&2
+    exit 1
+fi
+TMP_UPD="/tmp/onix_upd_\$\$.sh"
+trap 'rm -f "\$TMP_UPD"' EXIT
+tr -d '\r' < "\${SRC}/scripts/install_onix_wsl.sh" > "\$TMP_UPD"
+exec sudo bash "\$TMP_UPD" --src "\${SRC}" --user "${ONIX_USER}" --domain "${DOMAIN}" --role "${ROLE}" --autostart "${AUTOSTART}"
+EOF
+
+cat > /usr/local/bin/onix-rollback <<EOF
+#!/usr/bin/env bash
+exec sudo bash "${TARGET_DIR}/scripts/install_onix_wsl.sh" --rollback "\$@"
+EOF
+
 cat > /usr/local/bin/onix-uninstall <<EOF
 #!/usr/bin/env bash
 exec sudo bash "${TARGET_DIR}/scripts/install_onix_wsl.sh" --uninstall "\$@"
 EOF
 
 chmod 755 /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
-          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-uninstall
+          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
+          /usr/local/bin/onix-rollback /usr/local/bin/onix-uninstall
+
+# Integracao nativa no Menu Iniciar do Windows via WSLg (.desktop + icone SVG)
+if [ "${WITH_GUI}" -eq 1 ]; then
+    mkdir -p /usr/share/applications /usr/share/icons/hicolor/scalable/apps
+    cat > /usr/share/icons/hicolor/scalable/apps/onixos.svg <<'SVGEOF'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#05070E"/>
+  <polygon points="32,8 53,20 53,44 32,56 11,44 11,20" fill="#0D1528" stroke="#38BDF8" stroke-width="3"/>
+  <polygon points="32,16 46,24 46,40 32,48 18,40 18,24" fill="none" stroke="#C084FC" stroke-width="2"/>
+  <circle cx="32" cy="32" r="6" fill="#2DD4BF"/>
+</svg>
+SVGEOF
+    cat > /usr/share/applications/onix-desktop.desktop <<'DKEOF'
+[Desktop Entry]
+Type=Application
+Name=Onix OS Concept Desktop
+Comment=Ambiente Desktop Zero-Trust do Onix OS (WSL2/WSLg)
+Exec=/usr/local/bin/onix-desktop
+Icon=onixos
+Terminal=false
+Categories=System;Utility;Security;
+DKEOF
+    cat > /usr/share/applications/onix-office.desktop <<'OFEOF'
+[Desktop Entry]
+Type=Application
+Name=Onix Office Concept Suite
+Comment=Writer (.docx), Calc (.xlsx) e Slides (.html) Zero-Trust
+Exec=/usr/local/bin/onix-office
+Icon=onixos
+Terminal=false
+Categories=Office;Spreadsheet;WordProcessor;
+OFEOF
+    chmod 644 /usr/share/icons/hicolor/scalable/apps/onixos.svg \
+              /usr/share/applications/onix-desktop.desktop \
+              /usr/share/applications/onix-office.desktop
+fi
 
 echo "[6/8] Aplicando hardening de kernel (sysctl), inicio direto no WSL e systemd..."
 if [ -f "${TARGET_DIR}/linux/sysctl-onix-hardening.conf" ]; then
@@ -679,21 +794,44 @@ if [ "${WITH_WEB}" -eq 1 ] && command -v node >/dev/null 2>&1; then
         echo "[AVISO] Selftest do Web HUD retornou aviso (verifique versao do Node.js >= 18)."
 fi
 
-echo "[8/8] Gerando snapshot declarativo de instalacao (NixOS SHA-256) e historico de upgrade..."
+echo "[8/8] Quality Gate (System Doctor + Snapshot NixOS + Manifesto SHA-256)..."
+su - "${ONIX_USER}" -c "onix --doctor"
 su - "${ONIX_USER}" -c "onix --exec 'sistema snapshot' > '${DATA_DIR}/state/install_snapshot.json'"
-printf '{"ts_utc":"%s","action":"clean_upgrade","from_version":"%s","to_version":"%s","domain":"%s","autostart":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PREV_VERSION}" "${VERSION}" "${DOMAIN}" "${AUTOSTART}" \
+python3 - "${DATA_DIR}/state/install_manifest.json" "${TARGET_DIR}" "${VERSION}" "${PREV_VERSION}" "${DOMAIN}" "${ROLE}" "${AUTOSTART}" <<'PYEOF'
+import hashlib, json, os, sys, time
+out_p, tdir, ver, pver, dom, role, auto = sys.argv[1:8]
+def hfile(p):
+    if not os.path.isfile(p):
+        return ""
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        h.update(fh.read())
+    return h.hexdigest()
+man = {
+    "schema": "onix-wsl-install/2.3",
+    "installed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "installer_version": ver,
+    "previous_version": pver,
+    "domain": dom,
+    "role": role,
+    "autostart": auto,
+    "sha256_main_py": hfile(os.path.join(tdir, "main.py")),
+    "sha256_c11_sandbox": hfile(os.path.join(tdir, "native", "onix-sandbox-c", "libonix_sandbox.so")),
+}
+with open(out_p, "w", encoding="utf-8") as fh:
+    json.dump(man, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+PYEOF
+printf '{"ts_utc":"%s","action":"clean_upgrade","from_version":"%s","to_version":"%s","domain":"%s","role":"%s","autostart":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PREV_VERSION}" "${VERSION}" "${DOMAIN}" "${ROLE}" "${AUTOSTART}" \
     >> "${DATA_DIR}/state/install_history.jsonl"
 chown -R "${ONIX_USER}:${ONIX_USER}" "${DATA_DIR}"
-su - "${ONIX_USER}" -c 'onix --exec "nativos ; linux info ; relatorio"'
 
 echo "============================================================"
-echo " [OK] Onix OS v${VERSION} instalado com sucesso no WSL!"
-echo "   Upgrade        : ${PREV_VERSION} -> ${VERSION} (versao antiga removida)"
-echo "   Inicio direto  : ${AUTOSTART} (altere com: onix-autostart desktop|console|off)"
-echo "   Console CLI    : onix"
-echo "   Concept GUI    : onix-desktop   (WSLg no Windows 11)"
-echo "   Onix Office    : onix-office    (Writer/Calc/Slides)"
-echo "   Web Spatial HUD: onix-web       (http://127.0.0.1:8787)"
-echo "   Desinstalar    : onix-uninstall [--purge]"
+echo " [OK] Onix OS WSL v${VERSION} instalado com sucesso!"
+echo "   Upgrade        : ${PREV_VERSION} -> ${VERSION} (rollback disponivel via onix-rollback)"
+echo "   Politica       : domain=${DOMAIN} | role=${ROLE} | autostart=${AUTOSTART}"
+echo "   Menu Iniciar   : Onix OS Concept Desktop & Onix Office (WSLg)"
+echo "   Comandos WSL   : onix | onix-desktop | onix-office | onix-web"
+echo "   Manutencao     : onix-update | onix-rollback | onix-autostart | onix-uninstall"
 echo "============================================================"

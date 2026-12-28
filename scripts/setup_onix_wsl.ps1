@@ -13,6 +13,8 @@ param(
     [string]$Distro = "",
     [ValidateSet("work", "vault", "untrusted", "soc")]
     [string]$Domain = "work",
+    [ValidateSet("viewer", "auditor", "operator", "admin")]
+    [string]$Role = "operator",
     [ValidateSet("desktop", "console", "off")]
     [string]$AutoStart = "desktop",
     [string]$Jail = "",
@@ -23,6 +25,7 @@ param(
     [switch]$CreateShortcuts,
     [switch]$NoLaunchAfterInstall,
     [switch]$CleanState,
+    [switch]$Rollback,
     [switch]$CheckOnly,
     [switch]$DryRun,
     [switch]$AsWslRoot,
@@ -125,7 +128,7 @@ function New-OnixWslShortcuts([string]$TargetDistro) {
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  ONIX OS v2.2.0 - Instalador & Clean-Upgrade WSL2 / WSLg" -ForegroundColor Cyan
+Write-Host "  ONIX OS v2.3.0 - Instalador, Rollback & WSLg Start Menu" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $osVer = [System.Environment]::OSVersion.Version
@@ -184,7 +187,7 @@ if (-not $Distro) {
 
 $wslRepo = Convert-WinPathToWsl $RepoRoot
 Write-Host "  Distro alvo     : $Distro"
-Write-Host "  Dominio padrao  : $Domain"
+Write-Host "  Dominio / Papel : domain=$Domain | role=$Role"
 Write-Host "  Inicio direto   : $AutoStart"
 Write-Host "  Repositorio WSL : $wslRepo"
 Write-Host "============================================================" -ForegroundColor Cyan
@@ -204,7 +207,7 @@ if ($Launch -ne "" -and -not $CheckOnly -and -not $Uninstall -and -not $DryRun) 
 }
 
 # Monta argumentos seguros para scripts/install_onix_wsl.sh
-$installerFlags = @("--src", $wslRepo, "--domain", $Domain, "--autostart", $AutoStart)
+$installerFlags = @("--src", $wslRepo, "--domain", $Domain, "--role", $Role, "--autostart", $AutoStart)
 if ($AsWslRoot) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -224,6 +227,7 @@ if ($NoWeb)         { $installerFlags += "--no-web" }
 if ($WithRust)      { $installerFlags += "--with-rust" }
 if ($EnableSystemd) { $installerFlags += "--enable-systemd" }
 if ($CleanState)    { $installerFlags += "--clean-state" }
+if ($Rollback)      { $installerFlags += "--rollback" }
 if ($CheckOnly)     { $installerFlags += "--check" }
 if ($DryRun)        { $installerFlags += "--dry-run" }
 if ($Uninstall)     { $installerFlags += "--uninstall" }
@@ -258,17 +262,17 @@ if ($AsWslRoot -and -not $CheckOnly -and -not $DryRun) {
 }
 $code = $LASTEXITCODE
 
-if ($code -eq 0 -and $CreateShortcuts -and -not $CheckOnly -and -not $DryRun -and -not $Uninstall) {
+if ($code -eq 0 -and $CreateShortcuts -and -not $CheckOnly -and -not $DryRun -and -not $Uninstall -and -not $Rollback) {
     New-OnixWslShortcuts -TargetDistro $Distro
 }
 
-if ($code -eq 0 -and $EnableSystemd -and -not $CheckOnly -and -not $DryRun -and -not $Uninstall) {
+if ($code -eq 0 -and $EnableSystemd -and -not $CheckOnly -and -not $DryRun -and -not $Uninstall -and -not $Rollback) {
     Write-Host ""
     Write-Host "[DICA] Para ativar o systemd imediatamente no WSL2, execute:" -ForegroundColor Yellow
     Write-Host "  wsl --shutdown"
 }
 
-if ($code -eq 0 -and -not $NoLaunchAfterInstall -and -not $CheckOnly -and -not $DryRun -and -not $Uninstall) {
+if ($code -eq 0 -and -not $NoLaunchAfterInstall -and -not $CheckOnly -and -not $DryRun -and -not $Uninstall -and -not $Rollback) {
     $launchCmd = if ($AutoStart -eq "console" -or $NoGui) { "onix" } else { "onix-desktop" }
     Write-Host ""
     Write-Host "[INFO] Iniciando Onix OS diretamente no WSL ($Distro -> $launchCmd)..." -ForegroundColor Green
