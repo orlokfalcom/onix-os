@@ -76,6 +76,21 @@ class Config:
             "ONIX_VAULT_PATH", ".onix_vault.json"
         )
     )
+    tcc_policy_path: str = field(
+        default_factory=lambda: os.environ.get(
+            "ONIX_TCC_PATH", ".onix_app_perms.json"
+        )
+    )
+    generations_dir: str = field(
+        default_factory=lambda: os.environ.get(
+            "ONIX_GENERATIONS_DIR", ".onix_generations"
+        )
+    )
+    language: str = field(
+        default_factory=lambda: os.environ.get("ONIX_LANG", "pt-BR")
+    )
+    high_contrast: bool = False
+    font_scale: float = 1.0
     max_scan_files: int = field(
         default_factory=lambda: _env_int("ONIX_MAX_SCAN_FILES", 500)
     )

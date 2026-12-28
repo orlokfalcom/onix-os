@@ -63,6 +63,7 @@ SECURITY_DOMAINS = {
             "export_pdf",
             "seal",
             "unseal",
+            "tcc_set",
         },
         "readonly": True,
     },
@@ -80,7 +81,7 @@ RBAC_ROLES = {
     "viewer": {
         "label": "VIEWER",
         "desc": "Observabilidade somente leitura (sem auditoria forense nem mutacoes)",
-        "allowed_agents": {"system", "files", "process", "hardware", "network", "office"},
+        "allowed_agents": {"system", "files", "process", "hardware", "network", "office", "packages"},
         "extra_denied": {
             "open",
             "write",
@@ -98,6 +99,7 @@ RBAC_ROLES = {
             "export_pdf",
             "seal",
             "unseal",
+            "tcc_set",
         },
     },
     "auditor": {
@@ -121,6 +123,7 @@ RBAC_ROLES = {
             "export_pdf",
             "seal",
             "unseal",
+            "tcc_set",
         },
     },
     "operator": {
@@ -176,6 +179,7 @@ class PermissionPolicy:
                 "export_pptx",
                 "export_pdf",
                 "seal",
+                "tcc_set",
             }
         )
 

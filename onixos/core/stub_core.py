@@ -295,6 +295,45 @@ class StubCore(AICore):
                 intent.actions.append(Action("office", "calc_pivot", {"path": p_in, "group_col": gc, "value_col": vc}, description="pivot %s (%s/%s)" % (p_in, gc, vc)))
             else:
                 intent.reply = "Uso: office [status | calc <expr|arq> | pivot <arq> [colG colV] | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | pptx <arq> | pdf <arq> | html <deck>]"
+        elif cmd in ("pacotes", "pkg", "loja", "tcc"):
+            pparts = rest.split()
+            sub = pparts[0].lower() if pparts else ("tcc" if cmd == "tcc" else "backends")
+            if cmd == "tcc":
+                pparts = ["tcc"] + pparts
+                sub = "tcc"
+            if sub in ("backends", "status", "gerenciadores"):
+                intent.reply = "Detectando gerenciadores de pacotes e sandbox..."
+                intent.actions.append(Action("packages", "backends", {}, description="gerenciadores de pacotes"))
+            elif sub in ("listar", "list", "instalados"):
+                q = " ".join(pparts[1:]) if len(pparts) > 1 else ""
+                intent.reply = "Listando pacotes instalados..."
+                intent.actions.append(Action("packages", "list_installed", {"limit": 20, "query": q}, description="listar pacotes"))
+            elif sub in ("catalogo", "loja", "store"):
+                intent.reply = "Consultando catalogo curado da Onix Sandbox Store..."
+                intent.actions.append(Action("packages", "store_catalog", {}, description="catalogo sandbox store"))
+            elif sub == "tcc":
+                if len(pparts) >= 5 and pparts[1].lower() in ("set", "definir"):
+                    app_n = pparts[2]
+                    cap_n = pparts[3].lower()
+                    val_b = pparts[4].lower() in ("1", "true", "on", "sim", "allow", "permitir")
+                    intent.reply = "Atualizando permissao TCC %s.%s=%s..." % (app_n, cap_n, val_b)
+                    intent.actions.append(
+                        Action(
+                            "packages",
+                            "tcc_set",
+                            {"app": app_n, "capability": cap_n, "allowed": val_b},
+                            description="tcc %s %s=%s" % (app_n, cap_n, val_b),
+                        )
+                    )
+                else:
+                    app_f = pparts[1] if len(pparts) > 1 else ""
+                    intent.reply = "Consultando permissoes TCC / Flatseal..."
+                    intent.actions.append(Action("packages", "tcc_status", {"app": app_f}, description="status TCC"))
+            else:
+                intent.reply = "Uso: pacotes [backends | listar [filtro] | catalogo | tcc [app] | tcc set <app> <perm> <on|off>]"
+        elif cmd in ("conteineres", "containers"):
+            intent.reply = "Auditando conteineres, MicroVMs e sandboxes..."
+            intent.actions.append(Action("linux", "containers_audit", {}, description="auditoria de conteineres"))
         elif cmd in ("cofre", "vault"):
             vparts = rest.split()
             sub = vparts[0].lower() if vparts else "status"

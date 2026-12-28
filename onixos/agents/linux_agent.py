@@ -155,6 +155,8 @@ class LinuxAgent(BaseAgent):
         "systemd_check",
         "env_compat",
         "isolation_audit",
+        "containers_audit",
+        "isolation_plan",
     }
 
     def __init__(self, config=None, audit_log=None):
@@ -425,3 +427,30 @@ class LinuxAgent(BaseAgent):
         from onixos.security.isolation import format_isolation_report
 
         return format_isolation_report()
+
+    def do_isolation_plan(self, domain: str = "", command: str = "id") -> str:
+        from onixos.security.isolation import build_isolated_command
+
+        dom = str(domain or (getattr(self.config, "security_domain", "work") if self.config else "work")).strip().lower()
+        argv = [tok for tok in str(command or "id").split() if tok]
+        wrapped = build_isolated_command(dom, argv)
+        return "Plano de execucao confinada (dominio=%s):\n  argv: %s" % (dom, " ".join(wrapped))
+
+    def do_containers_audit(self) -> str:
+        runtimes = {}
+        for rt in ("docker", "podman", "flatpak", "lxc", "firecracker", "qemu-system-x86_64", "wsl"):
+            p = shutil.which(rt)
+            if p:
+                runtimes[rt] = p
+        lines = [
+            "=== Auditoria de Conteineres, MicroVMs & Sandboxes ===",
+            "  Plataforma       : %s" % platform.system(),
+            "  Dentro container : %s" % ("sim" if (os.path.isfile("/.dockerenv") or os.path.isfile("/run/.containerenv")) else "nao"),
+            "  WSL2 ativo       : %s" % ("sim" if _is_wsl() else "nao"),
+        ]
+        if runtimes:
+            for k, v in sorted(runtimes.items()):
+                lines.append("  [OK] %-18s -> %s" % (k, v))
+        else:
+            lines.append("  [INFO] Nenhum runtime OCI/MicroVM encontrado no PATH.")
+        return "\n".join(lines)
