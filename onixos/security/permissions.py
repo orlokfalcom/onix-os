@@ -66,6 +66,8 @@ SECURITY_DOMAINS = {
             "tcc_set",
             "generation_create",
             "generation_rollback",
+            "sync_export",
+            "sync_import",
         },
         "readonly": True,
     },
@@ -104,6 +106,8 @@ RBAC_ROLES = {
             "tcc_set",
             "generation_create",
             "generation_rollback",
+            "sync_export",
+            "sync_import",
         },
     },
     "auditor": {
@@ -130,6 +134,8 @@ RBAC_ROLES = {
             "tcc_set",
             "generation_create",
             "generation_rollback",
+            "sync_export",
+            "sync_import",
         },
     },
     "operator": {
@@ -188,6 +194,8 @@ class PermissionPolicy:
                 "tcc_set",
                 "generation_create",
                 "generation_rollback",
+                "sync_export",
+                "sync_import",
             }
         )
 

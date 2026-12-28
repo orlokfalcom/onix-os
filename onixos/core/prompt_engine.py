@@ -110,6 +110,8 @@ def is_sensitive_command(line: str) -> bool:
             return True
         if tokens[0] in ("cofre", "vault") and len(tokens) >= 2 and tokens[1] in ("selar", "seal", "abrir", "unseal"):
             return True
+        if tokens[0] == "sync" and len(tokens) >= 2 and tokens[1] in ("exportar", "export", "importar", "import"):
+            return True
     return False
 
 

@@ -761,6 +761,7 @@ class WindowManager:
         self.num_workspaces = max(1, int(num_workspaces))
         self.current_workspace = 1
         self.edge_snap_enabled = True
+        self.security_domain = "work"
         self.theme_name = theme_name if theme_name in DESKTOP_THEMES else "aether"
         self.palette = dict(DESKTOP_THEMES[self.theme_name])
         self.on_state_change = on_state_change
@@ -774,6 +775,11 @@ class WindowManager:
 
         self.workspace.bind("<Configure>", self._on_workspace_resize)
         self._rebuild_workspace_bar()
+
+    def set_security_domain(self, domain: str) -> None:
+        self.security_domain = str(domain or "work").strip().lower()
+        for win in list(self.windows.values()):
+            win.set_active_style(win.win_id == self.focused_id)
 
     def show_snap_preview(self, zone: str) -> None:
         if zone == self._snap_zone and self._snap_preview is not None:

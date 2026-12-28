@@ -366,6 +366,21 @@ class StubCore(AICore):
         elif cmd in ("conteineres", "containers"):
             intent.reply = "Auditando conteineres, MicroVMs e sandboxes..."
             intent.actions.append(Action("linux", "containers_audit", {}, description="auditoria de conteineres"))
+        elif cmd == "sync":
+            sparts = rest.split()
+            sub = sparts[0].lower() if sparts else ""
+            if sub in ("exportar", "export") and len(sparts) >= 3:
+                p_out = sparts[1]
+                pw = " ".join(sparts[2:])
+                intent.reply = "Exportando pacote Sync E2EE criptografado para %s..." % p_out
+                intent.actions.append(Action("vault", "sync_export", {"path": p_out, "passphrase": pw}, description="sync E2EE exportar %s" % p_out))
+            elif sub in ("importar", "import") and len(sparts) >= 3:
+                p_in = sparts[1]
+                pw = " ".join(sparts[2:])
+                intent.reply = "Autenticando e importando pacote Sync E2EE de %s..." % p_in
+                intent.actions.append(Action("vault", "sync_import", {"path": p_in, "passphrase": pw}, description="sync E2EE importar %s" % p_in))
+            else:
+                intent.reply = "Uso: sync exportar <arquivo.onixsync.enc> <senha> | sync importar <arquivo> <senha>"
         elif cmd in ("cofre", "vault"):
             vparts = rest.split()
             sub = vparts[0].lower() if vparts else "status"
