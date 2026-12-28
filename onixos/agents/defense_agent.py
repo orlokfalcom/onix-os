@@ -118,6 +118,8 @@ class DefenseAgent(BaseAgent):
         "telemetry_soc",
         "otel_export",
         "runtime_watch",
+        "fleet_status",
+        "fido2_status",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -776,3 +778,43 @@ class DefenseAgent(BaseAgent):
 
         cpath = getattr(self.config, "canary_db_path", ".onix_canaries.json") if self.config else ".onix_canaries.json"
         return format_runtime_watch_report(canary_db_path=cpath, audit_log=self.audit_log)
+
+    def do_fido2_status(self) -> str:
+        from onixos.security.fido2_gate import Fido2ApprovalGate
+
+        role = getattr(self.policy, "role", getattr(self.config, "role", "operator"))
+        dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
+        gate = Fido2ApprovalGate()
+        st = gate.hardware_status(role=role, domain=dom)
+        return "\n".join([
+            "=== Portao de Aprovacao FIDO2 / Hardware-Key ===",
+            "  Modo ativo       : %s" % st["mode"],
+            "  FIDO2 / WebAuthn : %s | TPM 2.0=%s" % ("OK" if st["fido2_webauthn_ready"] else "ausente", "OK" if st["tpm2_ready"] else "ausente"),
+            "  PAM / Polkit     : %s" % ("OK" if st["pam_polkit_ready"] else "n/a"),
+            "  Chave Ed25519    : %s..." % st["gate_public_key"][:24],
+        ])
+
+    def do_fleet_status(self) -> str:
+        from onixos.security.ed25519 import generate_keypair
+        from onixos.security.fleet_policy import build_fleet_policy, evaluate_fleet_compliance, sign_fleet_policy
+
+        priv, pub = generate_keypair()
+        pol_doc = build_fleet_policy(min_agents=len(self.agents_ref) if self.agents_ref else 12)
+        signed = sign_fleet_policy(pol_doc, priv)
+        audit_ok = True
+        if self.audit_log is not None:
+            audit_ok, _, _ = self.audit_log.verify_chain()
+        ok, res = evaluate_fleet_compliance(
+            signed,
+            pub,
+            config=self.config,
+            agents_count=len(self.agents_ref) if self.agents_ref else 12,
+            audit_chain_ok=audit_ok,
+        )
+        lines = [
+            "=== Conformidade Corporativa de Frota (Ed25519 + Zero-Trust) ===",
+            "  Organizacao : %s | Status: %s" % (res.get("org", "?"), "CONFORME" if ok else "NAO-CONFORME"),
+        ]
+        for cname, cok, detail in res.get("checks", []):
+            lines.append("  [%s] %-20s : %s" % ("PASS" if cok else "FAIL", cname, detail))
+        return "\n".join(lines)

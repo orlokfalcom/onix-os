@@ -81,6 +81,11 @@ class Config:
             "ONIX_TCC_PATH", ".onix_app_perms.json"
         )
     )
+    firewall_l7_path: str = field(
+        default_factory=lambda: os.environ.get(
+            "ONIX_FW_L7_PATH", ".onix_fw_l7.json"
+        )
+    )
     generations_dir: str = field(
         default_factory=lambda: os.environ.get(
             "ONIX_GENERATIONS_DIR", ".onix_generations"

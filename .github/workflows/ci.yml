@@ -35,10 +35,13 @@ jobs:
           node --check web-dashboard/server.mjs
           node --check web-dashboard/app.js
           bash -n scripts/install_onix_wsl.sh
-          python3 -c "import pathlib; bad = [str(p) for ext in ('*.py','*.c','*.h','*.sh') for p in pathlib.Path('.').rglob(ext) if '.git' not in p.parts and 'dist' not in p.parts if any(ord(c)>127 for c in p.read_text(encoding='utf-8', errors='replace'))]; assert not bad, bad; print('ASCII OK')"
+          bash -n onix-installer/lib/immutable_root.sh
+          bash -n onix-installer/build-live-iso.sh
+          bash -n native/onix-wayland/onix-wayland-session.sh
+          python3 -c "import pathlib; bad = [str(p) for ext in ('*.py','*.c','*.h','*.rs','*.sh') for p in pathlib.Path('.').rglob(ext) if '.git' not in p.parts and 'dist' not in p.parts if any(ord(c)>127 for c in p.read_text(encoding='utf-8', errors='replace'))]; assert not bad, bad; print('ASCII OK')"
 
-      - name: Run Python Selftest (28 tests)
-        run: python3 -W default main.py --selftest
+      - name: Run Python Selftest (37 tests)
+        run: python3 -W error::ResourceWarning main.py --selftest
 
       - name: Run Enterprise Unit Tests
         run: python3 -W default -m unittest discover -s tests -p "test_*.py" -v
@@ -49,9 +52,11 @@ jobs:
       - name: Run Web Spatial Shell Selftest
         run: node web-dashboard/server.mjs --selftest
 
-      - name: Run Bare-Metal & WSL Installer Unit Tests
+      - name: Run Bare-Metal, Live ISO & WSL Installer Unit Tests
         run: |
           bash onix-installer/tests/verify-install.sh --unit
+          bash onix-installer/build-live-iso.sh ./dist --plan
+          ONIX_DOMAIN=untrusted bash native/onix-wayland/onix-wayland-session.sh --dry-run
           bash scripts/install_onix_wsl.sh --dry-run --domain vault
 
   windows-core:

@@ -38,7 +38,8 @@ def runtime_watch_scan(canary_db_path: str = ".onix_canaries.json", audit_log=No
         try:
             import json
 
-            db = json.load(open(canary_db_path, "r", encoding="utf-8"))
+            with open(canary_db_path, "r", encoding="utf-8") as fh:
+                db = json.load(fh)
             for item in (db.get("canaries") or []):
                 p = item.get("path", "")
                 if p and not os.path.isfile(p):

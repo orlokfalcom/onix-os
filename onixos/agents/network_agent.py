@@ -27,7 +27,7 @@ def _hex_ip_le(hex_str: str) -> str:
 class NetworkAgent(BaseAgent):
     name = "network"
     description = "interfaces de rede, rotas, DNS e postura de firewall"
-    capabilities = {"interfaces", "routes", "dns_check", "firewall_status", "vpn_wifi", "dns_doh", "vpn_killswitch"}
+    capabilities = {"interfaces", "routes", "dns_check", "firewall_status", "vpn_wifi", "dns_doh", "vpn_killswitch", "l7_status", "l7_rule_set", "l7_check"}
 
     def do_interfaces(self) -> str:
         lines = ["Interfaces de Rede (host: %s):" % socket.gethostname()]
@@ -289,3 +289,36 @@ class NetworkAgent(BaseAgent):
 
         dom = domain or (getattr(self.config, "security_domain", "vault") if self.config else "vault")
         return vpn_killswitch_plan(dom)
+
+    def _l7(self):
+        from onixos.security.firewall_l7 import FirewallL7Engine
+
+        fp = getattr(self.config, "firewall_l7_path", ".onix_fw_l7.json") if self.config else ".onix_fw_l7.json"
+        return FirewallL7Engine(fp)
+
+    def do_l7_status(self) -> str:
+        fw = self._l7()
+        dom = getattr(self.config, "security_domain", "work") if self.config else "work"
+        rules = fw.list_rules()
+        lines = [
+            "=== Firewall Aplicacional L7 (Estilo Little Snitch / OpenSnitch) ===",
+            "  Politica padrao : DENY | Dominio atual: %s (kill-switch=%s)" % (dom.upper(), "ON" if dom in ("vault", "untrusted") else "OFF"),
+            "  Regras ativas   : %d" % len(rules),
+        ]
+        for r in rules[:20]:
+            lines.append("    - %-24s -> %-16s:%-6s [%s]" % (r["app"], r["dest"], r["port"], r["action"].upper()))
+        return "\n".join(lines)
+
+    def do_l7_rule_set(self, app: str = "", action: str = "deny", dest: str = "*", port: str = "*") -> str:
+        fw = self._l7()
+        try:
+            r = fw.set_rule(app, action, dest=dest, port=port)
+        except ValueError as exc:
+            return "[ERRO] %s" % exc
+        return "[OK] Regra L7 aplicada: %s -> %s:%s = %s" % (r["app"], r["dest"], r["port"], r["action"].upper())
+
+    def do_l7_check(self, app: str = "", dest: str = "*", port: str = "443") -> str:
+        fw = self._l7()
+        dom = getattr(self.config, "security_domain", "work") if self.config else "work"
+        ok, reason = fw.evaluate(app, dest=dest, port=port, domain=dom)
+        return "[%s] L7 %s -> %s:%s (%s)" % ("PERMITIDO" if ok else "BLOQUEADO", app, dest, port, reason)

@@ -222,6 +222,7 @@ class StubCore(AICore):
                 "wifi": ("vpn_wifi", "Auditando tuneis VPN e Wi-Fi..."),
                 "doh": ("dns_doh", "Auditando DNS criptografado (DoH/DoT)..."),
                 "killswitch": ("vpn_killswitch", "Consultando politica VPN Kill-Switch..."),
+                "l7": ("l7_status", "Consultando Firewall Aplicacional L7..."),
             }
             if sub in net_map:
                 verb, msg = net_map[sub]
@@ -364,6 +365,31 @@ class StubCore(AICore):
         elif cmd in ("identidade", "identity", "pam", "fido2"):
             intent.reply = "Auditando identidade, multi-usuario, PAM e FIDO2..."
             intent.actions.append(Action("defense", "identity_audit", {}, description="auditoria de identidade"))
+        elif cmd in ("fwl7", "l7"):
+            lparts = rest.split()
+            sub = lparts[0].lower() if lparts else "status"
+            if sub in ("set", "regra") and len(lparts) >= 3:
+                app_n = lparts[1]
+                act_n = lparts[2].lower()
+                dst_n = lparts[3] if len(lparts) > 3 else "*"
+                prt_n = lparts[4] if len(lparts) > 4 else "*"
+                intent.reply = "Atualizando regra L7 %s -> %s:%s = %s..." % (app_n, dst_n, prt_n, act_n)
+                intent.actions.append(Action("network", "l7_rule_set", {"app": app_n, "action": act_n, "dest": dst_n, "port": prt_n}, description="regra L7 %s %s" % (app_n, act_n)))
+            elif sub in ("check", "testar") and len(lparts) >= 2:
+                app_n = lparts[1]
+                dst_n = lparts[2] if len(lparts) > 2 else "*"
+                prt_n = lparts[3] if len(lparts) > 3 else "443"
+                intent.reply = "Testando conexao outbound L7 de %s..." % app_n
+                intent.actions.append(Action("network", "l7_check", {"app": app_n, "dest": dst_n, "port": prt_n}, description="testar L7 %s" % app_n))
+            else:
+                intent.reply = "Consultando Firewall Aplicacional L7..."
+                intent.actions.append(Action("network", "l7_status", {}, description="status firewall L7"))
+        elif cmd in ("frota", "fleet"):
+            intent.reply = "Verificando conformidade corporativa de frota (Ed25519)..."
+            intent.actions.append(Action("defense", "fleet_status", {}, description="conformidade frota"))
+        elif cmd == "fido2-gate":
+            intent.reply = "Consultando portao de aprovacao FIDO2/Hardware-Key..."
+            intent.actions.append(Action("defense", "fido2_status", {}, description="status portao FIDO2"))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))

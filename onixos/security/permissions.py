@@ -71,6 +71,7 @@ SECURITY_DOMAINS = {
             "install_app",
             "set_volume",
             "power_profile",
+            "l7_rule_set",
         },
         "readonly": True,
     },
@@ -114,6 +115,7 @@ RBAC_ROLES = {
             "install_app",
             "set_volume",
             "power_profile",
+            "l7_rule_set",
         },
     },
     "auditor": {
@@ -145,6 +147,7 @@ RBAC_ROLES = {
             "install_app",
             "set_volume",
             "power_profile",
+            "l7_rule_set",
         },
     },
     "operator": {
@@ -208,6 +211,7 @@ class PermissionPolicy:
                 "install_app",
                 "set_volume",
                 "power_profile",
+                "l7_rule_set",
             }
         )
 
