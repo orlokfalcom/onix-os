@@ -126,7 +126,7 @@ class OnixDesktop:
             print("       Dica: verifique a variavel DISPLAY (Linux/WSL) ou use o Web HUD: node web-dashboard/server.mjs")
             return 1
 
-        root.title("%s v%s // Concept OS" % (self.config.system_name, self.config.version))
+        root.title("%s v%s // Windows 10 Desktop" % (self.config.system_name, self.config.version))
         sw = max(800, root.winfo_screenwidth() or 1280)
         sh = max(600, root.winfo_screenheight() or 720)
         init_w = min(1340, max(860, sw - 48))
@@ -136,8 +136,8 @@ class OnixDesktop:
         root.geometry("%dx%d+%d+%d" % (init_w, init_h, pos_x, pos_y))
         root.minsize(min(820, sw - 20), min(520, sh - 40))
 
-        cfg_theme = getattr(self.config, "default_theme", "aether")
-        init_theme = cfg_theme if (cfg_theme in DESKTOP_THEMES and cfg_theme != "cyber") else "aether"
+        cfg_theme = getattr(self.config, "default_theme", "win10")
+        init_theme = cfg_theme if (cfg_theme in DESKTOP_THEMES and cfg_theme != "cyber") else "win10"
         PALETTE.clear()
         PALETTE.update(DESKTOP_THEMES[init_theme])
         root.configure(bg=PALETTE["desktop"])
@@ -361,15 +361,8 @@ class OnixDesktop:
             return holder, txt
 
         # =====================================================================
-        # BARRA SUPERIOR CONCEPT OS (3 ILHAS FLUTUANTES + DYNAMIC ISLAND CENTRAL)
+        # AREA DE TRABALHO PRINCIPAL + BARRA DE TAREFAS INFERIOR ESTILO WINDOWS 10
         # =====================================================================
-        topbar = tk.Frame(root, bg=PALETTE["desktop"], height=42, bd=0)
-        topbar.pack(fill=tk.X, side=tk.TOP)
-        topbar.pack_propagate(False)
-
-        topbar_line = tk.Frame(root, bg=PALETTE["desktop_grid"], height=1)
-        topbar_line.pack(fill=tk.X, side=tk.TOP)
-
         popups = {"start": None, "spotlight": None, "switcher": None}
 
         def close_popups():
@@ -382,145 +375,192 @@ class OnixDesktop:
                     popups[key] = None
             for dkey in ("notif_drawer", "clip_drawer", "cc_drawer"):
                 if ui_state[dkey] is not None:
-                    ui_state[dkey].destroy()
+                    try:
+                        ui_state[dkey].destroy()
+                    except Exception:
+                        pass
                     ui_state[dkey] = None
 
-        # Ilha Esquerda: ONIX + Workspaces 1..4 + Janela Ativa
-        left_island = tk.Frame(
-            topbar,
-            bg=PALETTE["taskbar"],
+        workspace = tk.Frame(root, bg=PALETTE["desktop"])
+        workspace.pack(fill=tk.BOTH, expand=True, side=tk.TOP)
+
+        wallpaper = tk.Canvas(workspace, bg=PALETTE["desktop"], highlightthickness=0, bd=0)
+        wallpaper.place(relx=0, rely=0, relwidth=1, relheight=1)
+
+        taskbar_line = tk.Frame(root, bg=PALETTE["border_inactive"], height=1)
+        taskbar_line.pack(fill=tk.X, side=tk.BOTTOM)
+
+        taskbar = tk.Frame(root, bg=PALETTE["taskbar"], height=44, bd=0)
+        taskbar.pack(fill=tk.X, side=tk.BOTTOM)
+        taskbar.pack_propagate(False)
+
+        # Botao Iniciar classico Windows 10 (logo 4-quadrantes azul Fluent)
+        start_btn = tk.Frame(taskbar, bg=PALETTE["taskbar"], width=48, height=44, cursor="hand2")
+        start_btn.pack(side=tk.LEFT, fill=tk.Y)
+        start_btn.pack_propagate(False)
+        start_cv = tk.Canvas(start_btn, width=22, height=22, bg=PALETTE["taskbar"], highlightthickness=0, bd=0, cursor="hand2")
+        start_cv.place(relx=0.5, rely=0.5, anchor="center")
+
+        def draw_win10_start_logo(color: str, bg_c: str):
+            start_btn.configure(bg=bg_c)
+            start_cv.configure(bg=bg_c)
+            start_cv.delete("all")
+            # 4 quadrantes classicos estilo Windows 10
+            start_cv.create_rectangle(2, 2, 10, 10, fill=color, outline="")
+            start_cv.create_rectangle(12, 2, 20, 10, fill=color, outline="")
+            start_cv.create_rectangle(2, 12, 10, 20, fill=color, outline="")
+            start_cv.create_rectangle(12, 12, 20, 20, fill=color, outline="")
+
+        draw_win10_start_logo(PALETTE["text"], PALETTE["taskbar"])
+
+        # Barra de Pesquisa integrada na barra de tarefas (estilo Windows 10)
+        tb_search_box = tk.Frame(
+            taskbar,
+            bg=PALETTE["card"],
             highlightthickness=1,
             highlightbackground=PALETTE["border_inactive"],
+            height=30,
         )
-        left_island.pack(side=tk.LEFT, padx=(10, 4), pady=5)
-
-        start_btn = tk.Button(
-            left_island,
-            text="<> ONIX",
-            bg=PALETTE["cyan"],
-            fg="#05070E",
-            activebackground=PALETTE["violet"],
-            activeforeground="#05070E",
-            font=("Segoe UI", 8, "bold"),
-            relief=tk.FLAT,
-            padx=11,
-            pady=2,
-            cursor="hand2",
-        )
-        start_btn.pack(side=tk.LEFT, padx=(4, 4), pady=3)
-
-        ws_bar = tk.Frame(left_island, bg=PALETTE["taskbar"])
-        ws_bar.pack(side=tk.LEFT, padx=2)
-
-        active_win_lbl = tk.Label(
-            left_island,
-            text="Concept Space",
-            bg=PALETTE["taskbar"],
-            fg=PALETTE["muted"],
-            font=("Segoe UI", 8, "bold"),
-            padx=10,
-        )
-        active_win_lbl.pack(side=tk.LEFT)
-
-        # Ilha Central (Dynamic Island): Pulso Neural + Relogio + Atalho AI Spotlight
-        center_island = tk.Frame(
-            topbar,
-            bg=PALETTE["taskbar"],
-            highlightthickness=1,
-            highlightbackground=PALETTE["border_active"],
-            cursor="hand2",
-        )
-        center_island.place(relx=0.5, rely=0.5, anchor="center")
-
-        busy_badge = tk.Label(
-            center_island,
-            text="* CORE READY",
-            bg=PALETTE["taskbar"],
-            fg=PALETTE["emerald"],
+        tb_search_box.pack(side=tk.LEFT, padx=(4, 6), pady=7)
+        search_btn = tk.Button(
+            tb_search_box,
+            text="[?]",
+            bg=PALETTE["card"],
+            fg=PALETTE["cyan"],
+            activebackground=PALETTE["hover"],
+            activeforeground=PALETTE["text"],
             font=("Consolas", 8, "bold"),
-            padx=9,
+            relief=tk.FLAT,
+            padx=6,
             pady=3,
             cursor="hand2",
         )
-        busy_badge.pack(side=tk.LEFT)
+        search_btn.pack(side=tk.LEFT)
 
-        tk.Frame(center_island, bg=PALETTE["border_inactive"], width=1, height=16).pack(side=tk.LEFT, pady=4)
-
-        clock_lbl = tk.Label(
-            center_island,
-            text="",
-            bg=PALETTE["taskbar"],
-            fg=PALETTE["text"],
-            font=("Consolas", 9, "bold"),
-            padx=10,
-            cursor="hand2",
-        )
-        clock_lbl.pack(side=tk.LEFT)
-
-        tk.Frame(center_island, bg=PALETTE["border_inactive"], width=1, height=16).pack(side=tk.LEFT, pady=4)
-
-        island_ai_lbl = tk.Label(
-            center_island,
-            text="AI Ctrl+K",
-            bg=PALETTE["card"],
-            fg=PALETTE["cyan"],
-            font=("Segoe UI", 8, "bold"),
-            padx=8,
-            pady=2,
-            cursor="hand2",
-        )
-        island_ai_lbl.pack(side=tk.LEFT, padx=(4, 4), pady=2)
-
-        # Ilha Direita: Tray Espacial (Control Center, Notif, SHA-256, Dominio, Clipboard, Layouts)
-        tray = tk.Frame(
-            topbar,
-            bg=PALETTE["taskbar"],
-            highlightthickness=1,
-            highlightbackground=PALETTE["border_inactive"],
-        )
-        tray.pack(side=tk.RIGHT, padx=(4, 10), pady=5)
-
-        cc_btn = tk.Button(
-            tray,
-            text="CC",
-            bg=PALETTE["card"],
-            fg=PALETTE["violet"],
-            activebackground=PALETTE["violet"],
-            activeforeground="#05070E",
-            font=("Consolas", 8, "bold"),
-            relief=tk.FLAT,
-            padx=8,
-            pady=2,
-            cursor="hand2",
-        )
-        cc_btn.pack(side=tk.RIGHT, padx=(2, 4), pady=3)
-
-        notif_btn = tk.Button(
-            tray,
-            text="Notif [0]",
+        tb_search_var = tk.StringVar()
+        tb_search_entry = tk.Entry(
+            tb_search_box,
+            textvariable=tb_search_var,
             bg=PALETTE["card"],
             fg=PALETTE["muted"],
+            insertbackground=PALETTE["cyan"],
+            font=("Segoe UI", 9),
+            relief=tk.FLAT,
+            width=20,
+        )
+        tb_search_entry.pack(side=tk.LEFT, padx=(0, 8), ipady=2)
+        tb_search_entry.insert(0, "Pesquisar no Onix...")
+
+        def _tb_s_in(_e):
+            if tb_search_var.get() == "Pesquisar no Onix...":
+                tb_search_var.set("")
+                tb_search_entry.configure(fg=wm.palette["text"])
+                tb_search_box.configure(highlightbackground=wm.palette["border_active"])
+
+        def _tb_s_out(_e):
+            if not tb_search_var.get().strip():
+                tb_search_var.set("Pesquisar no Onix...")
+                tb_search_entry.configure(fg=wm.palette["muted"])
+            tb_search_box.configure(highlightbackground=wm.palette["border_inactive"])
+
+        def _tb_s_enter(_e=None):
+            q = tb_search_var.get().strip()
+            if not q or q == "Pesquisar no Onix...":
+                toggle_spotlight()
+                return
+            tb_search_var.set("")
+            open_terminal(q)
+
+        tb_search_entry.bind("<FocusIn>", _tb_s_in)
+        tb_search_entry.bind("<FocusOut>", _tb_s_out)
+        tb_search_entry.bind("<Return>", _tb_s_enter)
+        attach_clipboard_menu(tb_search_entry, readonly=False)
+
+        # Botao Visao de Tarefas (Task View) + Areas de Trabalho 1..4
+        taskview_btn = tk.Button(
+            taskbar,
+            text="[||]",
+            bg=PALETTE["taskbar"],
+            fg=PALETTE["text"],
             activebackground=PALETTE["hover"],
             activeforeground=PALETTE["cyan"],
             font=("Consolas", 8, "bold"),
             relief=tk.FLAT,
             padx=7,
-            pady=2,
+            pady=4,
             cursor="hand2",
         )
-        notif_btn.pack(side=tk.RIGHT, padx=2, pady=3)
+        taskview_btn.pack(side=tk.LEFT, padx=(0, 2), fill=tk.Y)
+
+        ws_bar = tk.Frame(taskbar, bg=PALETTE["taskbar"])
+        ws_bar.pack(side=tk.LEFT, padx=(0, 4))
+
+        # Icones fixados na barra de tarefas + botoes das janelas abertas
+        dock_apps_frame = tk.Frame(taskbar, bg=PALETTE["taskbar"])
+        dock_apps_frame.pack(side=tk.LEFT, padx=(2, 4))
+
+        tb_sep = tk.Frame(taskbar, bg=PALETTE["border_inactive"], width=1, height=26)
+        tb_sep.pack(side=tk.LEFT, padx=4, pady=9)
+
+        taskbar_wins = tk.Frame(taskbar, bg=PALETTE["taskbar"])
+        taskbar_wins.pack(side=tk.LEFT, fill=tk.Y)
+
+        # Area de Notificacao (System Tray) a direita - estilo Windows 10
+        tray = tk.Frame(taskbar, bg=PALETTE["taskbar"])
+        tray.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Fatia vertical "Mostrar Area de Trabalho" (Peek) no extremo direito (classico Win10)
+        peek_btn = tk.Frame(tray, bg=PALETTE["border_inactive"], width=6, cursor="hand2")
+        peek_btn.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0))
+
+        # Botao Central de Acoes (Action Center Win10)
+        notif_btn = tk.Button(
+            tray,
+            text="[0]",
+            bg=PALETTE["taskbar"],
+            fg=PALETTE["text"],
+            activebackground=PALETTE["hover"],
+            activeforeground=PALETTE["cyan"],
+            font=("Consolas", 8, "bold"),
+            relief=tk.FLAT,
+            padx=8,
+            cursor="hand2",
+        )
+        notif_btn.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Relogio classico Windows 10 em 2 linhas (HH:MM / DD/MM/AAAA)
+        clock_box = tk.Frame(tray, bg=PALETTE["taskbar"], padx=8, cursor="hand2")
+        clock_box.pack(side=tk.RIGHT, fill=tk.Y)
+        clock_time_lbl = tk.Label(clock_box, text="00:00", bg=PALETTE["taskbar"], fg=PALETTE["text"], font=("Segoe UI", 8, "bold"))
+        clock_time_lbl.pack(pady=(5, 0))
+        clock_date_lbl = tk.Label(clock_box, text="00/00/0000", bg=PALETTE["taskbar"], fg=PALETTE["muted"], font=("Segoe UI", 7))
+        clock_date_lbl.pack(pady=(0, 3))
+
+        # Botao Rapido Control Center (Rede/Audio/Temas)
+        cc_btn = tk.Button(
+            tray,
+            text="CC",
+            bg=PALETTE["taskbar"],
+            fg=PALETTE["cyan"],
+            activebackground=PALETTE["hover"],
+            activeforeground=PALETTE["text"],
+            font=("Consolas", 8, "bold"),
+            relief=tk.FLAT,
+            padx=6,
+            cursor="hand2",
+        )
+        cc_btn.pack(side=tk.RIGHT, fill=tk.Y)
 
         audit_badge = tk.Label(
             tray,
             text="SHA-256: ...",
-            bg=PALETTE["card"],
+            bg=PALETTE["taskbar"],
             fg=PALETTE["emerald"],
-            font=("Consolas", 8, "bold"),
-            padx=8,
-            pady=2,
+            font=("Consolas", 7, "bold"),
+            padx=6,
             cursor="hand2",
         )
-        audit_badge.pack(side=tk.RIGHT, padx=2, pady=3)
+        audit_badge.pack(side=tk.RIGHT, fill=tk.Y)
 
         active_dom_box = {"dom": getattr(getattr(self.router, "policy", None), "domain", getattr(self.config, "security_domain", "work"))}
         dom_meta = SECURITY_DOMAINS.get(active_dom_box["dom"], SECURITY_DOMAINS["work"])
@@ -529,12 +569,12 @@ class OnixDesktop:
             text="DOM: %s" % dom_meta["label"],
             bg=PALETTE["card"],
             fg=PALETTE.get(dom_meta["color_key"], PALETTE["cyan"]),
-            font=("Consolas", 8, "bold"),
-            padx=8,
+            font=("Consolas", 7, "bold"),
+            padx=7,
             pady=2,
             cursor="hand2",
         )
-        domain_badge.pack(side=tk.RIGHT, padx=2, pady=3)
+        domain_badge.pack(side=tk.RIGHT, padx=2, pady=10)
 
         def switch_live_domain(new_dom: str):
             nd = str(new_dom or "work").strip().lower()
@@ -572,66 +612,24 @@ class OnixDesktop:
         clip_badge = tk.Label(
             tray,
             text="Clip [0]",
-            bg=PALETTE["surface"],
-            fg=PALETTE["muted"],
-            font=("Consolas", 8),
-            padx=7,
-            pady=2,
-            cursor="hand2",
-        )
-        clip_badge.pack(side=tk.RIGHT, padx=2, pady=3)
-
-        # === AREA DE TRABALHO PRINCIPAL ===
-        workspace = tk.Frame(root, bg=PALETTE["desktop"])
-        workspace.pack(fill=tk.BOTH, expand=True, side=tk.TOP)
-
-        wallpaper = tk.Canvas(workspace, bg=PALETTE["desktop"], highlightthickness=0, bd=0)
-        wallpaper.place(relx=0, rely=0, relwidth=1, relheight=1)
-
-        # =====================================================================
-        # DOCK FLUTUANTE CENTRALIZADO NA BASE (ESTILO WINDOWS 11 / MACOS)
-        # =====================================================================
-        dock_shell = tk.Frame(
-            root,
-            bg=PALETTE["desktop"],
-            height=64,
-            bd=0,
-        )
-        dock_shell.pack(fill=tk.X, side=tk.BOTTOM)
-        dock_shell.pack_propagate(False)
-
-        dock_pill = tk.Frame(
-            dock_shell,
             bg=PALETTE["taskbar"],
-            highlightthickness=1,
-            highlightbackground=PALETTE["border_active"],
-            padx=10,
-            pady=4,
-        )
-        dock_pill.place(relx=0.5, rely=0.5, anchor="center")
-
-        search_btn = tk.Button(
-            dock_pill,
-            text="Buscar",
-            bg=PALETTE["card"],
-            fg=PALETTE["cyan"],
-            activebackground=PALETTE["hover"],
-            activeforeground=PALETTE["text"],
-            font=("Segoe UI", 8, "bold"),
-            relief=tk.FLAT,
-            padx=10,
-            pady=7,
+            fg=PALETTE["muted"],
+            font=("Consolas", 7),
+            padx=5,
             cursor="hand2",
         )
-        search_btn.pack(side=tk.LEFT, padx=(2, 6))
+        clip_badge.pack(side=tk.RIGHT, fill=tk.Y)
 
-        dock_apps_frame = tk.Frame(dock_pill, bg=PALETTE["taskbar"])
-        dock_apps_frame.pack(side=tk.LEFT)
-
-        tk.Frame(dock_pill, bg=PALETTE["border_inactive"], width=1, height=30).pack(side=tk.LEFT, padx=8)
-
-        taskbar_wins = tk.Frame(dock_pill, bg=PALETTE["taskbar"])
-        taskbar_wins.pack(side=tk.LEFT)
+        busy_badge = tk.Label(
+            tray,
+            text="*",
+            bg=PALETTE["taskbar"],
+            fg=PALETTE["emerald"],
+            font=("Consolas", 9, "bold"),
+            padx=4,
+            cursor="hand2",
+        )
+        busy_badge.pack(side=tk.RIGHT, fill=tk.Y)
 
         wm = WindowManager(
             root,
@@ -644,21 +642,9 @@ class OnixDesktop:
         wm.set_security_domain(active_dom_box["dom"])
         apply_ttk_theme()
 
-        for lbl, tip_fn in (("Desk", wm.minimize_all), ("Tile", wm.arrange_tile), ("Casc", wm.arrange_cascade)):
-            tk.Button(
-                tray,
-                text=lbl,
-                command=tip_fn,
-                bg=PALETTE["surface"],
-                fg=PALETTE["muted"],
-                activebackground=PALETTE["hover"],
-                activeforeground=PALETTE["cyan"],
-                font=("Consolas", 8),
-                relief=tk.FLAT,
-                padx=5,
-                pady=2,
-                cursor="hand2",
-            ).pack(side=tk.RIGHT, padx=1, pady=4)
+        peek_btn.bind("<Button-1>", lambda _e: wm.minimize_all())
+        peek_btn.bind("<Enter>", lambda _e: peek_btn.configure(bg=wm.palette["border_active"]))
+        peek_btn.bind("<Leave>", lambda _e: peek_btn.configure(bg=wm.palette["border_inactive"]))
 
         def update_clip_badge():
             mode = ui_state["file_clipboard"]["mode"]
@@ -734,7 +720,7 @@ class OnixDesktop:
                         pady=4,
                         cursor="hand2",
                     ).pack(fill=tk.X, pady=2)
-            dr.place(relx=1.0, x=-150, y=38, width=320, anchor="ne")
+            dr.place(relx=1.0, x=-110, rely=1.0, y=-48, width=320, anchor="se")
             tk.Misc.lift(dr)
 
         clip_badge.bind("<Button-1>", toggle_clip_drawer)
@@ -839,14 +825,11 @@ class OnixDesktop:
 
         def sync_topbar_active_title():
             try:
-                cur_w = topbar.winfo_width() or init_w
                 fw = wm.focused_window()
-                if cur_w < 1120:
-                    active_win_lbl.configure(text="")
-                elif fw is not None and fw.is_visible_in_current_workspace():
-                    active_win_lbl.configure(text="[%s] %s" % (fw.icon_tag, fw.title[:22]), fg=wm.palette["cyan"])
+                if fw is not None and fw.is_visible_in_current_workspace():
+                    root.title("%s - %s v%s" % (fw.title, self.config.system_name, self.config.version))
                 else:
-                    active_win_lbl.configure(text="Concept Space %d/4" % wm.current_workspace, fg=wm.palette["muted"])
+                    root.title("%s v%s // Windows 10 Desktop" % (self.config.system_name, self.config.version))
             except Exception:
                 pass
 
@@ -865,33 +848,30 @@ class OnixDesktop:
                 col = _lerp_color(top_c, bot_c, i / float(bands - 1))
                 wallpaper.create_rectangle(0, int(i * bh), w, int((i + 1) * bh) + 1, fill=col, outline="")
 
-            # Matriz de pontos estilo Nothing OS / Concept OS
             if ui_state["show_grid"]:
-                step = 44
+                step = 48
                 dot_c = p["desktop_grid"]
-                for gx in range(22, w, step):
-                    for gy in range(22, h, step):
+                for gx in range(24, w, step):
+                    for gy in range(24, h, step):
                         wallpaper.create_rectangle(gx, gy, gx + 1, gy + 1, fill=dot_c, outline="")
 
-            cx, cy = int(w * 0.50), int(h * 0.47)
-            # Orbitas espaciais concentricas + arco luminoso
-            for rad, dash in ((120, None), (185, (4, 6)), (260, (2, 10))):
-                wallpaper.create_oval(cx - rad, cy - rad, cx + rad, cy + rad, outline=p["desktop_grid"], width=1, dash=dash)
-            wallpaper.create_arc(cx - 185, cy - 185, cx + 185, cy + 185, start=35, extent=80, style=tk.ARC, outline=p["cyan"], width=2)
-            wallpaper.create_arc(cx - 185, cy - 185, cx + 185, cy + 185, start=215, extent=65, style=tk.ARC, outline=p["violet"], width=2)
+            # Papel de parede Hero estilo Windows 10: feixes de luz azul + janela 4-quadrantes em perspectiva
+            px = int(w * 0.62)
+            py = int(h * 0.46)
+            ray_col = _lerp_color(p["desktop_top"], p["border_active"], 0.22)
+            ray_col2 = _lerp_color(p["desktop_top"], p["cyan"], 0.34)
+            wallpaper.create_polygon(px - 220, py - 140, w, 0, w, int(h * 0.55), px - 60, py + 40, fill=ray_col, outline="")
+            wallpaper.create_polygon(px - 120, py - 60, w, int(h * 0.18), w, h, px - 180, py + 150, fill=ray_col2, outline="")
 
-            # Emblema Hexa-Prisma central
-            pts_out = []
-            pts_in = []
-            for k in range(6):
-                ang = math.radians(60 * k - 30)
-                pts_out.extend([cx + 70 * math.cos(ang), cy + 70 * math.sin(ang)])
-                pts_in.extend([cx + 52 * math.cos(ang), cy + 52 * math.sin(ang)])
-            wallpaper.create_polygon(pts_out, fill="", outline=p["border_inactive"], width=2)
-            wallpaper.create_polygon(pts_in, fill="", outline=p["desktop_grid"], width=1)
-            wallpaper.create_text(cx, cy - 10, text="ONIX", fill=p["cyan"], font=("Segoe UI", 18, "bold"))
-            wallpaper.create_text(cx, cy + 13, text="CONCEPT OS", fill=p["muted"], font=("Consolas", 8, "bold"))
-            wallpaper.create_text(cx, cy + 28, text="ZERO-TRUST", fill=p["desktop_grid"], font=("Consolas", 7, "bold"))
+            # Prisma 4-quadrantes em perspectiva (Hero Win10 / Onix)
+            q_fill = _lerp_color(p["desktop"], p["border_active"], 0.58)
+            q_hi = p["cyan"]
+            wallpaper.create_polygon(px - 90, py - 88, px - 6, py - 102, px - 6, py - 8, px - 90, py - 8, fill=q_fill, outline=q_hi, width=1)
+            wallpaper.create_polygon(px + 6, py - 105, px + 112, py - 124, px + 112, py - 8, px + 6, py - 8, fill=q_fill, outline=q_hi, width=1)
+            wallpaper.create_polygon(px - 90, py + 6, px - 6, py + 6, px - 6, py + 100, px - 90, py + 86, fill=q_fill, outline=q_hi, width=1)
+            wallpaper.create_polygon(px + 6, py + 6, px + 112, py + 6, px + 112, py + 122, px + 6, py + 103, fill=q_fill, outline=q_hi, width=1)
+
+            wallpaper.create_text(px + 12, py + 148, text="ONIX OS  //  WINDOWS 10 FLUENT ZERO-TRUST", fill=p["muted"], font=("Segoe UI", 9, "bold"))
 
             position_desktop_widget()
             sync_topbar_active_title()
@@ -906,7 +886,7 @@ class OnixDesktop:
             if len(ui_state["notifications"]) > 50:
                 ui_state["notifications"] = ui_state["notifications"][-50:]
             notif_btn.configure(
-                text="Notif [%d]" % len(ui_state["notifications"]),
+                text="[%d]" % len(ui_state["notifications"]),
                 fg=wm.palette["amber"] if level in ("warn", "error") else wm.palette["cyan"],
             )
 
@@ -949,36 +929,69 @@ class OnixDesktop:
                 return
             close_popups()
             p = wm.palette
-            drawer = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=p["cyan"])
-            tk.Frame(drawer, bg=p["cyan"], height=2).pack(fill=tk.X)
+            # Central de Acoes Windows 10 (Action Center na borda direita de ponta a ponta)
+            drawer = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=p["border_active"])
             aw, ah = wm.workspace_size()
-            drawer.place(x=max(12, aw - 364), y=12, width=350, height=max(300, ah - 24))
+            drawer.place(x=max(12, aw - 360), y=0, width=360, height=max(320, ah))
             drawer.lift()
             ui_state["notif_drawer"] = drawer
 
             hdr = tk.Frame(drawer, bg=p["title_active"])
             hdr.pack(fill=tk.X)
-            tk.Label(hdr, text="Central de Notificacoes", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 9, "bold"), padx=10, pady=8).pack(side=tk.LEFT)
+            tk.Label(hdr, text="Central de Acoes  //  Onix Win10", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 9, "bold"), padx=12, pady=9).pack(side=tk.LEFT)
             tk.Button(
                 hdr,
-                text="Limpar",
-                command=lambda: (ui_state["notifications"].clear(), notif_btn.configure(text="Notif [0]", fg=p["muted"]), toggle_notif_drawer()),
+                text="Limpar tudo",
+                command=lambda: (ui_state["notifications"].clear(), notif_btn.configure(text="[0]", fg=p["text"]), toggle_notif_drawer()),
                 bg=p["card"],
                 fg=p["muted"],
                 font=("Segoe UI", 8),
                 relief=tk.FLAT,
                 padx=8,
                 cursor="hand2",
-            ).pack(side=tk.RIGHT, padx=6, pady=5)
+            ).pack(side=tk.RIGHT, padx=8, pady=6)
 
             holder, txt = make_scrolled_text(drawer, font=("Consolas", 8), bg=p["win_bg"], readonly=False)
-            holder.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+            holder.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 4))
             if not ui_state["notifications"]:
-                txt.insert(tk.END, "Nenhuma notificacao recente.\n")
+                txt.insert(tk.END, "Nenhuma nova notificacao.\n")
             else:
                 for ts, lvl, ttl, bdy in reversed(ui_state["notifications"]):
                     txt.insert(tk.END, "[%s] %s (%s)\n  %s\n\n" % (ts, ttl, lvl.upper(), bdy))
             txt.configure(state=tk.DISABLED)
+
+            # Grade 4x2 de Acoes Rapidas estilo Windows 10 na base da Central de Acoes
+            qa_box = tk.Frame(drawer, bg=p["surface"], padx=8, pady=8)
+            qa_box.pack(fill=tk.X, side=tk.BOTTOM)
+            tk.Label(qa_box, text="ACOES RAPIDAS", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(0, 4))
+            qa_grid = tk.Frame(qa_box, bg=p["surface"])
+            qa_grid.pack(fill=tk.X)
+            qa_items = [
+                ("Alto Contraste", lambda: (apply_desktop_theme("contrast" if wm.theme_name != "contrast" else "win10"), close_popups())),
+                ("Grade HUD", lambda: (ui_state.__setitem__("show_grid", not ui_state["show_grid"]), draw_wallpaper())),
+                ("Telemetria", lambda: (ui_state.__setitem__("show_widget", not ui_state["show_widget"]), position_desktop_widget())),
+                ("Edge Snap", lambda: (setattr(wm, "edge_snap_enabled", not wm.edge_snap_enabled), push_toast("Edge Snap", "Ativo: %s" % wm.edge_snap_enabled, "info"))),
+                ("System Doctor", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("Firewall L7", lambda: (close_popups(), open_terminal("fwl7"))),
+                ("SBOM SHA256", lambda: (close_popups(), open_terminal("sbom"))),
+                ("Configuracoes", lambda: launch_app("settings")),
+            ]
+            for idx_q, (ql, qfn) in enumerate(qa_items):
+                qr, qc = divmod(idx_q, 2)
+                tk.Button(
+                    qa_grid,
+                    text=ql,
+                    command=qfn,
+                    bg=p["card"],
+                    fg=p["text"],
+                    activebackground=p["border_active"],
+                    activeforeground="#FFFFFF",
+                    font=("Segoe UI", 8, "bold"),
+                    relief=tk.FLAT,
+                    pady=8,
+                    cursor="hand2",
+                ).grid(row=qr, column=qc, sticky="nsew", padx=3, pady=3)
+                qa_grid.columnconfigure(qc, weight=1)
 
         notif_btn.configure(command=toggle_notif_drawer)
 
@@ -1024,7 +1037,7 @@ class OnixDesktop:
                 if not root.winfo_exists():
                     return
                 busy_badge.configure(
-                    text="* EXECUTANDO" if is_busy else "* CORE READY",
+                    text="~" if is_busy else "*",
                     fg=wm.palette["amber"] if is_busy else wm.palette["emerald"],
                 )
             except tk.TclError:
@@ -1938,27 +1951,29 @@ class OnixDesktop:
             p = wm.palette
             root.configure(bg=p["desktop"])
             workspace.configure(bg=p["desktop"])
-            topbar.configure(bg=p["desktop"])
-            topbar_line.configure(bg=p["desktop_grid"])
-            left_island.configure(bg=p["taskbar"], highlightbackground=p["border_inactive"])
-            center_island.configure(bg=p["taskbar"], highlightbackground=p["border_active"])
-            island_ai_lbl.configure(bg=p["card"], fg=p["cyan"])
-            start_btn.configure(bg=p["cyan"], fg="#05070E")
-            ws_bar.configure(bg=p["taskbar"])
-            active_win_lbl.configure(bg=p["taskbar"])
-            clock_lbl.configure(bg=p["taskbar"], fg=p["text"])
-            tray.configure(bg=p["taskbar"], highlightbackground=p["border_inactive"])
-            cc_btn.configure(bg=p["card"], fg=p["violet"])
-            domain_badge.configure(bg=p["card"], fg=p.get(dom_meta["color_key"], p["cyan"]))
-            notif_btn.configure(bg=p["card"], fg=p["cyan"] if ui_state["notifications"] else p["muted"])
-            audit_badge.configure(bg=p["card"])
-            busy_badge.configure(bg=p["taskbar"], fg=p["emerald"])
-            update_clip_badge()
-            dock_shell.configure(bg=p["desktop"])
-            dock_pill.configure(bg=p["taskbar"], highlightbackground=p["border_active"])
-            dock_apps_frame.configure(bg=p["taskbar"])
-            taskbar_wins.configure(bg=p["taskbar"])
+            taskbar_line.configure(bg=p["border_inactive"])
+            taskbar.configure(bg=p["taskbar"])
+            draw_win10_start_logo(p["text"], p["taskbar"])
+            tb_search_box.configure(bg=p["card"], highlightbackground=p["border_inactive"])
             search_btn.configure(bg=p["card"], fg=p["cyan"])
+            tb_search_entry.configure(bg=p["card"], fg=p["muted"] if tb_search_var.get() == "Pesquisar no Onix..." else p["text"])
+            taskview_btn.configure(bg=p["taskbar"], fg=p["text"])
+            ws_bar.configure(bg=p["taskbar"])
+            dock_apps_frame.configure(bg=p["taskbar"])
+            tb_sep.configure(bg=p["border_inactive"])
+            taskbar_wins.configure(bg=p["taskbar"])
+            tray.configure(bg=p["taskbar"])
+            peek_btn.configure(bg=p["border_inactive"])
+            cc_btn.configure(bg=p["taskbar"], fg=p["cyan"])
+            cur_dm = SECURITY_DOMAINS.get(active_dom_box["dom"], SECURITY_DOMAINS["work"])
+            domain_badge.configure(bg=p["card"], fg=p.get(cur_dm["color_key"], p["cyan"]))
+            notif_btn.configure(bg=p["taskbar"], fg=p["cyan"] if ui_state["notifications"] else p["text"])
+            audit_badge.configure(bg=p["taskbar"])
+            busy_badge.configure(bg=p["taskbar"], fg=p["emerald"])
+            clock_box.configure(bg=p["taskbar"])
+            clock_time_lbl.configure(bg=p["taskbar"], fg=p["text"])
+            clock_date_lbl.configure(bg=p["taskbar"], fg=p["muted"])
+            update_clip_badge()
             icon_col.configure(bg=p["desktop"])
             desk_widget.configure(bg=p["surface"], highlightbackground=p["border_active"])
             dw_top_accent.configure(bg=p["cyan"])
@@ -1976,7 +1991,7 @@ class OnixDesktop:
             redraw_all_icons()
             draw_wallpaper()
             refresh_desktop_widget()
-            push_toast("Concept Theme", "Tema espacial ativo: %s" % DESKTOP_THEMES[tkey]["name"], "ok")
+            push_toast("Tema Windows 10", "Tema ativo: %s" % DESKTOP_THEMES[tkey]["name"], "ok")
 
         def toggle_control_center():
             if ui_state["cc_drawer"] is not None:
@@ -1987,8 +2002,8 @@ class OnixDesktop:
             p = wm.palette
             cc = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=p["violet"])
             tk.Frame(cc, bg=p["violet"], height=2).pack(fill=tk.X)
-            aw, _ = wm.workspace_size()
-            cc.place(x=max(12, aw - 332), y=12, width=318)
+            aw, ah = wm.workspace_size()
+            cc.place(x=max(12, aw - 332), y=max(12, ah - 372), width=318)
             cc.lift()
             ui_state["cc_drawer"] = cc
 
@@ -2391,17 +2406,22 @@ class OnixDesktop:
             q_entry.focus_set()
 
         search_btn.configure(command=toggle_spotlight)
-        for _w_isl in (center_island, clock_lbl, island_ai_lbl, busy_badge):
-            _w_isl.bind("<Button-1>", lambda _e: toggle_spotlight())
+        taskview_btn.configure(command=lambda: toggle_window_switcher())
+        for _w_clk in (clock_box, clock_time_lbl, clock_date_lbl):
+            _w_clk.bind("<Button-1>", lambda _e: toggle_notif_drawer())
+        busy_badge.bind("<Button-1>", lambda _e: toggle_spotlight())
 
-        # === ICONES VETORIAIS NA AREA DE TRABALHO ===
+        # === ICONES VETORIAIS NA AREA DE TRABALHO (GRADE 2 COLUNAS ESTILO WINDOWS 10) ===
         icon_col = tk.Frame(workspace, bg=PALETTE["desktop"])
-        icon_col.place(x=16, y=14)
+        icon_col.place(x=14, y=14)
 
-        for tag, title, key in DESKTOP_ICONS:
+        for idx_ic, (tag, title, key) in enumerate(DESKTOP_ICONS):
             accent = wm.palette.get(APP_ACCENT_KEYS.get(tag, "cyan"), wm.palette["cyan"])
-            card = tk.Frame(icon_col, bg=PALETTE["desktop"], width=92, height=84, highlightthickness=1, highlightbackground=PALETTE["desktop"], cursor="hand2")
-            card.pack(pady=3)
+            card = tk.Frame(icon_col, bg=PALETTE["desktop"], width=86, height=82, highlightthickness=1, highlightbackground=PALETTE["desktop"], cursor="hand2")
+            ic_r = idx_ic % 5
+            ic_c = idx_ic // 5
+            card.grid(row=ic_r, column=ic_c, padx=4, pady=3)
+            card.grid_propagate(False)
             card.pack_propagate(False)
 
             ic_cv = tk.Canvas(card, width=44, height=44, bg=PALETTE["desktop"], highlightthickness=0, bd=0)
@@ -2453,55 +2473,128 @@ class OnixDesktop:
 
         audit_badge.bind("<Button-1>", lambda _e: launch_app("security"))
 
-        # === MENU INICIAR FLUTUANTE (ANCORADO A BARRA SUPERIOR) ===
-        def toggle_start_menu():
+        # === MENU INICIAR WINDOWS 10 (ANCORADO NA BASE ESQUERDA, 2 COLUNAS + LIVE TILES) ===
+        def toggle_start_menu(_evt=None):
             if popups["start"] is not None:
                 close_popups()
                 return
             close_popups()
             p = wm.palette
-            menu = tk.Frame(workspace, bg=p["surface"], width=340, height=495, highlightthickness=2, highlightbackground=p["cyan"])
-            menu.place(x=10, y=10, width=340, height=495)
+            aw, ah = wm.workspace_size()
+            mw, mh = min(610, aw - 16), min(490, ah - 12)
+            menu = tk.Frame(workspace, bg=p["surface"], width=mw, height=mh, highlightthickness=1, highlightbackground=p["border_active"])
+            menu.place(x=0, y=max(0, ah - mh), width=mw, height=mh)
             menu.lift()
             popups["start"] = menu
 
-            hdr = tk.Frame(menu, bg=p["title_active"])
-            hdr.pack(fill=tk.X)
-            tk.Label(hdr, text="<> ONIX OS v%s  |  Aplicativos" % self.config.version, bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 10, "bold"), padx=12, pady=9).pack(anchor="w")
+            # Coluna 0: Rail fino de sistema (Usuario, Arquivos, Configuracoes, Energia)
+            rail = tk.Frame(menu, bg=p["taskbar"], width=44)
+            rail.pack(side=tk.LEFT, fill=tk.Y)
+            rail.pack_propagate(False)
+            tk.Label(rail, text="=", bg=p["taskbar"], fg=p["text"], font=("Consolas", 11, "bold"), pady=10).pack(fill=tk.X)
+            tk.Button(rail, text="X", command=root.destroy, bg=p["taskbar"], fg=p["crimson"], activebackground="#E81123", activeforeground="#FFFFFF", font=("Consolas", 9, "bold"), relief=tk.FLAT, pady=10, cursor="hand2").pack(side=tk.BOTTOM, fill=tk.X)
+            tk.Button(rail, text="CFG", command=lambda: launch_app("settings"), bg=p["taskbar"], fg=p["text"], activebackground=p["hover"], font=("Consolas", 7, "bold"), relief=tk.FLAT, pady=9, cursor="hand2").pack(side=tk.BOTTOM, fill=tk.X)
+            tk.Button(rail, text="ARQ", command=lambda: launch_app("files"), bg=p["taskbar"], fg=p["amber"], activebackground=p["hover"], font=("Consolas", 7, "bold"), relief=tk.FLAT, pady=9, cursor="hand2").pack(side=tk.BOTTOM, fill=tk.X)
 
-            apps_holder = tk.Frame(menu, bg=p["surface"])
-            apps_holder.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
+            # Coluna 1: Lista alfabetica de aplicativos estilo Windows 10
+            app_col = tk.Frame(menu, bg=p["surface"], width=220)
+            app_col.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 4), pady=8)
+            app_col.pack_propagate(False)
+            tk.Label(app_col, text="Todos os aplicativos", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), anchor="w", padx=6, pady=4).pack(fill=tk.X)
 
             for label, akey in (
-                ("TERM  Terminal Onix (Zero-Trust)", "terminal"),
-                ("OFF   Onix Office Suite (Writer / Calc / Slides)", "office"),
-                ("ARQ   Explorador de Arquivos (Copiar/Colar)", "files"),
-                ("MON   Monitor do Sistema & Processos", "monitor"),
-                ("SEC   Centro de Seguranca & Defesa", "security"),
-                ("PKG   Onix Sandbox Store & Permissoes TCC", "packages"),
-                ("EDIT  Bloco de Notas Seguro (s/N)", "editor"),
-                ("CFG   Configuracoes & Temas", "settings"),
-                ("HELP  Central de Ajuda & Guias", "help"),
+                ("Bloco de Notas Seguro", "editor"),
+                ("Central de Ajuda", "help"),
+                ("Centro de Seguranca", "security"),
+                ("Configuracoes", "settings"),
+                ("Explorador de Arquivos", "files"),
+                ("Monitor do Sistema", "monitor"),
+                ("Onix Office Pro", "office"),
+                ("Onix Sandbox Store (TCC)", "packages"),
+                ("Terminal Onix (Zero-Trust)", "terminal"),
             ):
-                tk.Button(apps_holder, text=label, command=lambda k=akey: launch_app(k), bg=p["card"], fg=p["text"], activebackground=p["cyan"], activeforeground="#060A14", font=("Segoe UI", 9), anchor="w", relief=tk.FLAT, padx=12, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
+                tk.Button(
+                    app_col,
+                    text=label,
+                    command=lambda k=akey: launch_app(k),
+                    bg=p["surface"],
+                    fg=p["text"],
+                    activebackground=p["hover"],
+                    activeforeground=p["cyan"],
+                    font=("Segoe UI", 8),
+                    anchor="w",
+                    relief=tk.FLAT,
+                    padx=8,
+                    pady=6,
+                    cursor="hand2",
+                ).pack(fill=tk.X, pady=1)
 
-            tk.Label(apps_holder, text="JANELAS & AUDITORIA", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), pady=6).pack(anchor="w")
+            # Coluna 2: Live Tiles Metro/Fluent estilo Windows 10
+            tile_col = tk.Frame(menu, bg=p["surface"])
+            tile_col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=8)
+            tk.Label(tile_col, text="Produtividade & Office", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), anchor="w", pady=4).pack(fill=tk.X)
 
-            quick_row = tk.Frame(apps_holder, bg=p["surface"])
-            quick_row.pack(fill=tk.X)
-            for ql, qfn in (
-                ("Cascata", lambda: (close_popups(), wm.arrange_cascade())),
-                ("Lado a Lado", lambda: (close_popups(), wm.arrange_tile())),
-                ("Auditoria SO", lambda: (close_popups(), open_terminal("@auditoria-so"))),
-            ):
-                tk.Button(quick_row, text=ql, command=qfn, bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=3)
+            g1 = tk.Frame(tile_col, bg=p["surface"])
+            g1.pack(fill=tk.X)
+            for idx_g, (tl, sub, bg_t, cb_t) in enumerate((
+                ("Onix Office Pro", "Writer / Calc / Slides", "#0078D7", lambda: launch_app("office")),
+                ("Terminal Onix", "Zero-Trust CLI", "#1B3A5C", lambda: launch_app("terminal")),
+                ("Arquivos", "Copiar / Colar", "#9A5B13", lambda: launch_app("files")),
+                ("Monitor RAM", "Sparkline & eBPF", "#0F6E56", lambda: launch_app("monitor")),
+            )):
+                tr_i, tc_i = divmod(idx_g, 2)
+                b = tk.Button(
+                    g1,
+                    text="%s\n%s" % (tl, sub),
+                    command=cb_t,
+                    bg=bg_t,
+                    fg="#FFFFFF",
+                    activebackground=p["hover"],
+                    activeforeground="#FFFFFF",
+                    font=("Segoe UI", 8, "bold"),
+                    anchor="sw",
+                    justify=tk.LEFT,
+                    relief=tk.FLAT,
+                    padx=10,
+                    pady=10,
+                    cursor="hand2",
+                )
+                b.grid(row=tr_i, column=tc_i, sticky="nsew", padx=3, pady=3)
+                g1.columnconfigure(tc_i, weight=1)
 
-            foot = tk.Frame(menu, bg=p["taskbar"])
-            foot.pack(fill=tk.X, side=tk.BOTTOM)
-            tk.Label(foot, text="Area %d/4  |  %s" % (wm.current_workspace, self.core.name), bg=p["taskbar"], fg=p["muted"], font=("Consolas", 8), padx=10, pady=9).pack(side=tk.LEFT)
-            tk.Button(foot, text="Sair", command=root.destroy, bg=p["crimson"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=14, pady=5, cursor="hand2").pack(side=tk.RIGHT, padx=8, pady=6)
+            tk.Label(tile_col, text="Zero-Trust & Sistema (%s)" % active_dom_box["dom"].upper(), bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), anchor="w", pady=(10, 4)).pack(fill=tk.X)
+            g2 = tk.Frame(tile_col, bg=p["surface"])
+            g2.pack(fill=tk.X)
+            for idx_g, (tl, sub, bg_t, cb_t) in enumerate((
+                ("Centro Seguranca", "12 Agentes | SHA-256", "#4C1D95", lambda: launch_app("security")),
+                ("Pacotes & TCC", "Sandbox Store", "#1E40AF", lambda: launch_app("packages")),
+                ("System Doctor", "Diagnostico 8 Pilares", "#0E7490", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("Firewall L7", "Outbound & KillSwitch", "#991B1B", lambda: (close_popups(), open_terminal("fwl7"))),
+            )):
+                tr_i, tc_i = divmod(idx_g, 2)
+                b = tk.Button(
+                    g2,
+                    text="%s\n%s" % (tl, sub),
+                    command=cb_t,
+                    bg=bg_t,
+                    fg="#FFFFFF",
+                    activebackground=p["hover"],
+                    activeforeground="#FFFFFF",
+                    font=("Segoe UI", 8, "bold"),
+                    anchor="sw",
+                    justify=tk.LEFT,
+                    relief=tk.FLAT,
+                    padx=10,
+                    pady=10,
+                    cursor="hand2",
+                )
+                b.grid(row=tr_i, column=tc_i, sticky="nsew", padx=3, pady=3)
+                g2.columnconfigure(tc_i, weight=1)
 
-        start_btn.configure(command=toggle_start_menu)
+        for _w_st in (start_btn, start_cv):
+            _w_st.bind("<Button-1>", toggle_start_menu)
+            _w_st.bind("<Enter>", lambda _e: draw_win10_start_logo("#FFFFFF", wm.palette["border_active"]))
+            _w_st.bind("<Leave>", lambda _e: draw_win10_start_logo(wm.palette["text"], wm.palette["taskbar"]))
         wallpaper.bind("<Button-1>", lambda _e: close_popups())
 
         # === MENU DE CONTEXTO DA AREA DE TRABALHO ===
@@ -2607,7 +2700,8 @@ class OnixDesktop:
             try:
                 if not root.winfo_exists():
                     return
-                clock_lbl.configure(text="%s   |   %s" % (time.strftime("%d/%m/%Y"), time.strftime("%H:%M:%S")))
+                clock_time_lbl.configure(text=time.strftime("%H:%M"))
+                clock_date_lbl.configure(text=time.strftime("%d/%m/%Y"))
                 dw_time_lbl.configure(text=time.strftime("%H:%M"))
                 dw_date_lbl.configure(text="%s  |  Area %d/4" % (time.strftime("%d/%m/%Y"), wm.current_workspace))
                 root.after(1000, tick_clock)

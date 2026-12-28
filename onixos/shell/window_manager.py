@@ -17,6 +17,30 @@ def _resize_cursor() -> str:
 
 
 DESKTOP_THEMES = {
+    "win10": {
+        "name": "Windows 10 Fluent",
+        "desktop": "#081426",
+        "desktop_top": "#0E2340",
+        "desktop_bottom": "#040B16",
+        "desktop_grid": "#173459",
+        "shadow": "#02050B",
+        "surface": "#181C24",
+        "taskbar": "#10141B",
+        "win_bg": "#141820",
+        "title_active": "#1D222C",
+        "title_inactive": "#151921",
+        "border_active": "#0078D7",
+        "border_inactive": "#2C3340",
+        "card": "#202632",
+        "hover": "#2D3545",
+        "cyan": "#29A3FF",
+        "violet": "#A78BFA",
+        "emerald": "#2DD4BF",
+        "amber": "#FBBF24",
+        "crimson": "#E81123",
+        "text": "#F8FAFC",
+        "muted": "#9AA7BA",
+    },
     "aether": {
         "name": "Aether Concept",
         "desktop": "#05070E",
@@ -187,7 +211,7 @@ DESKTOP_THEMES = {
     },
 }
 
-PALETTE = dict(DESKTOP_THEMES["aether"])
+PALETTE = dict(DESKTOP_THEMES["win10"])
 
 DOMAIN_BORDER_KEYS = {
     "work": "cyan",
@@ -400,7 +424,7 @@ class DesktopWindow:
         )
         self.min_btn.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Hover suave nos botoes de controle da janela
+        # Hover classico Windows 10 nos botoes de controle da janela (vermelho #E81123 no X)
         def _bind_ctrl_hover(btn, hover_bg, hover_fg):
             btn.bind("<Enter>", lambda _e, b=btn: b.configure(bg=hover_bg, fg=hover_fg))
             btn.bind(
@@ -411,9 +435,9 @@ class DesktopWindow:
                 ),
             )
 
-        _bind_ctrl_hover(self.min_btn, p["amber"], "#070B14")
-        _bind_ctrl_hover(self.max_btn, p["emerald"], "#070B14")
-        _bind_ctrl_hover(self.close_btn, p["crimson"], "#070B14")
+        _bind_ctrl_hover(self.min_btn, p["hover"], "#FFFFFF")
+        _bind_ctrl_hover(self.max_btn, p["hover"], "#FFFFFF")
+        _bind_ctrl_hover(self.close_btn, "#E81123", "#FFFFFF")
 
         self.content = tk.Frame(self.frame, bg=p["win_bg"])
         self.content.pack(fill=tk.BOTH, expand=True)
@@ -752,7 +776,7 @@ class WindowManager:
         taskbar_win_frame,
         workspace_bar_frame=None,
         num_workspaces: int = 4,
-        theme_name: str = "aether",
+        theme_name: str = "win10",
         on_state_change=None,
     ):
         self.root = root
@@ -763,7 +787,7 @@ class WindowManager:
         self.current_workspace = 1
         self.edge_snap_enabled = True
         self.security_domain = "work"
-        self.theme_name = theme_name if theme_name in DESKTOP_THEMES else "aether"
+        self.theme_name = theme_name if theme_name in DESKTOP_THEMES else "win10"
         self.palette = dict(DESKTOP_THEMES[self.theme_name])
         self.on_state_change = on_state_change
         self.layout = WindowLayoutEngine()
