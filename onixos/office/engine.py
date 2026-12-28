@@ -1126,6 +1126,9 @@ class OnixCalcSheet:
         tpl = SHEET_TEMPLATES.get((template_name or "branco").strip().lower(), SHEET_TEMPLATES["branco"])
         return cls(title=title or tpl["title"], cells=dict(tpl["cells"]), active_sheet="Principal")
 
+    def get_cell(self, ref: str, default: str = "") -> str:
+        return self.cells.get(str(ref or "").upper(), default)
+
     def set_cell(self, ref: str, value: str, record_undo: bool = False) -> None:
         if record_undo:
             self.push_undo()

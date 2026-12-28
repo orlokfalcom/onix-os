@@ -160,7 +160,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertEqual(sh.get_cell("A1"), "10")
         sh.redo()
         self.assertEqual(sh.get_cell("A1"), "99")
-        sh.switch_sheet("Planilha1")
+        sh.switch_sheet("Principal")
         self.assertGreaterEqual(len(sh.pivot_summary("H", "G")), 2)
         p_xlsx = os.path.join(self.tmpdir, "multi.xlsx")
         export_xlsx(sh, p_xlsx)

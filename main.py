@@ -883,7 +883,7 @@ def run_selftest() -> int:
             undo_ok = sh.get_cell("A1") == "100"
             sh.redo()
             redo_ok = sh.get_cell("A1") == "200"
-            sh.switch_sheet("Planilha1")
+            sh.switch_sheet("Principal")
             piv = sh.pivot_summary("H", "G")
             flt = sh.filter_rows("H", "ELITE")
             p_xlsx = os.path.join(td_o, "b.xlsx")
