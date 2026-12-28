@@ -32,6 +32,7 @@ DESKTOP_ICONS = [
     ("ARQ", "Arquivos", "files"),
     ("MON", "Monitor\nSistema", "monitor"),
     ("SEC", "Centro\nSeguranca", "security"),
+    ("PKG", "Pacotes &\nTCC", "packages"),
     ("EDIT", "Bloco de\nNotas", "editor"),
     ("CFG", "Configu-\nracoes", "settings"),
     ("HELP", "Ajuda &\nGuias", "help"),
@@ -80,6 +81,10 @@ def _draw_vector_icon(canvas, tag: str, accent: str, bg_tile: str, text_fg: str,
     elif tag == "SEC":
         canvas.create_polygon(*sc(22, 9, 33, 13, 32, 24, 22, 34, 12, 24, 11, 13), fill="", outline=accent, width=w2)
         canvas.create_line(*sc(17, 21, 21, 25, 28, 17), fill=text_fg, width=w2, capstyle="round", joinstyle="round")
+    elif tag == "PKG":
+        canvas.create_polygon(*sc(22, 9, 34, 15, 34, 29, 22, 35, 10, 29, 10, 15), fill="", outline=accent, width=w2)
+        canvas.create_line(*sc(10, 15, 22, 21, 34, 15), fill=text_fg, width=w2)
+        canvas.create_line(*sc(22, 21, 22, 35), fill=accent, width=w2)
     elif tag == "EDIT":
         canvas.create_rectangle(*sc(12, 10, 32, 34), outline=accent, width=w2)
         canvas.create_line(*sc(16, 17, 28, 17), fill=text_fg, width=w2)
@@ -608,6 +613,7 @@ class OnixDesktop:
             num_workspaces=4,
             theme_name=init_theme,
         )
+        wm.set_security_domain(active_dom)
         apply_ttk_theme()
 
         for lbl, tip_fn in (("Desk", wm.minimize_all), ("Tile", wm.arrange_tile), ("Casc", wm.arrange_cascade)):
@@ -1747,8 +1753,13 @@ class OnixDesktop:
             for lbl, fn in (
                 ("Relatorio Executivo", lambda: run_sec("defense", "security_report", {"fmt": "text"}, "Relatorio Executivo")),
                 ("System Doctor (8 Pilares)", lambda: run_sec("system", "doctor", {}, "System Doctor")),
+                ("Imutabilidade & Geracoes", lambda: run_sec("system", "immutability_audit", {}, "Imutabilidade A/B")),
+                ("Identidade PAM & FIDO2", lambda: run_sec("defense", "identity_audit", {}, "Identidade PAM/FIDO2")),
+                ("Telemetria SOC & eBPF", lambda: run_sec("defense", "telemetry_soc", {}, "Telemetria SOC/eBPF")),
+                ("Exportar OpenTelemetry", lambda: run_sec("defense", "otel_export", {"limit": 15}, "OpenTelemetry JSON")),
                 ("SBOM Assinado (SHA-256)", lambda: run_sec("defense", "sbom", {}, "SBOM Criptografico")),
                 ("Isolamento de Kernel", lambda: run_sec("linux", "isolation_audit", {}, "Isolamento de Kernel")),
+                ("Conteineres & MicroVMs", lambda: run_sec("linux", "containers_audit", {}, "Conteineres & MicroVMs")),
                 ("Snapshot NixOS (SHA-256)", lambda: run_sec("system", "state_snapshot", {}, "Snapshot Declarativo")),
                 ("Exportar SIEM CEF", lambda: run_sec("defense", "siem_export", {"limit": 20}, "SIEM CEF")),
                 ("Cofre Criptografico", lambda: run_sec("vault", "status", {}, "Cofre Criptografico")),
@@ -1970,6 +1981,50 @@ class OnixDesktop:
             tk.Checkbutton(tab_app, text="Exibir Widget de Telemetria na Area de Trabalho", variable=wid_var, command=lambda: (ui_state.__setitem__("show_widget", bool(wid_var.get())), position_desktop_widget()), bg=p["win_bg"], fg=p["text"], selectcolor=p["card"], font=("Segoe UI", 9)).pack(anchor="w", pady=4)
             tk.Checkbutton(tab_app, text="Aero/Edge Snap com Ghost Preview ao arrastar para bordas", variable=snap_var, command=lambda: setattr(wm, "edge_snap_enabled", bool(snap_var.get())), bg=p["win_bg"], fg=p["text"], selectcolor=p["card"], font=("Segoe UI", 9)).pack(anchor="w", pady=4)
 
+            lang_row = tk.Frame(tab_app, bg=p["win_bg"])
+            lang_row.pack(fill=tk.X, pady=(12, 4))
+            tk.Label(lang_row, text="Idioma (i18n):", bg=p["win_bg"], fg=p["cyan"], font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 8))
+            for lc in ("pt-BR", "en-US", "es-ES"):
+                tk.Button(
+                    lang_row,
+                    text=lc,
+                    command=lambda code=lc: (setattr(self.config, "language", code), push_toast("Idioma (i18n)", "Idioma ativo definido para %s" % code, "ok")),
+                    bg=p["card"],
+                    fg=p["text"],
+                    font=("Consolas", 8, "bold"),
+                    relief=tk.FLAT,
+                    padx=10,
+                    pady=4,
+                    cursor="hand2",
+                ).pack(side=tk.LEFT, padx=4)
+
+            ops_row = tk.Frame(tab_app, bg=p["win_bg"])
+            ops_row.pack(fill=tk.X, pady=(10, 4))
+            tk.Button(
+                ops_row,
+                text="Criar Geracao Imutavel A/B (s/N)",
+                command=lambda: run_action_async("system", "generation_create", {"label": "desktop"}, "criar geracao imutavel", lambda o: push_toast("Geracoes A/B", o, "ok")),
+                bg=p["card"],
+                fg=p["emerald"],
+                font=("Segoe UI", 8, "bold"),
+                relief=tk.FLAT,
+                padx=12,
+                pady=6,
+                cursor="hand2",
+            ).pack(side=tk.LEFT, padx=(0, 8))
+            tk.Button(
+                ops_row,
+                text="Listar Geracoes A/B",
+                command=lambda: open_terminal("geracoes"),
+                bg=p["card"],
+                fg=p["cyan"],
+                font=("Segoe UI", 8, "bold"),
+                relief=tk.FLAT,
+                padx=12,
+                pady=6,
+                cursor="hand2",
+            ).pack(side=tk.LEFT)
+
             tab_sec = tk.Frame(nb, bg=p["win_bg"], padx=12, pady=10)
             nb.add(tab_sec, text="Seguranca & Zero-Trust")
             sh, sec_txt = make_scrolled_text(tab_sec, font=("Consolas", 9), bg="#050912", readonly=False)
@@ -2070,12 +2125,55 @@ class OnixDesktop:
             )
             return win
 
+        # =====================================================================
+        # APP 9: ONIX SANDBOX STORE & PERMISSOES TCC / FLATSEAL
+        # =====================================================================
+        def open_packages_tcc():
+            win = wm.open_window("Onix Sandbox Store & Permissoes TCC", icon_tag="PKG", width=900, height=560, singleton_key="app_packages")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            top = tk.Frame(win.content, bg=p["surface"])
+            top.pack(fill=tk.X)
+            hh, out_box = make_scrolled_text(win.content, font=("Consolas", 9), bg="#050912", readonly=True)
+            hh.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            def run_pkg(ag, vb, args, title):
+                win.set_status("Consultando %s..." % title)
+                run_action_async(ag, vb, args, title, lambda o: (insert_colored(out_box, "=== %s ===\n%s\n" % (title, o), clear=True), win.set_status("Concluido: %s" % title)))
+
+            def do_toggle_tcc():
+                app_id = simpledialog.askstring("Permissao TCC (s/N)", "ID do App (ex.: org.mozilla.firefox, onix.office):", parent=root)
+                if not app_id:
+                    return
+                cap = simpledialog.askstring("Permissao TCC (s/N)", "Permissao (camera, microphone, network, filesystem_rw, clipboard, usb):", parent=root)
+                if not cap:
+                    return
+                allow = messagebox.askyesno("Permissao TCC", "PERMITIR '%s' para '%s'?\n(Nao = NEGAR)" % (cap.strip(), app_id.strip()), parent=root)
+                run_pkg("packages", "tcc_set", {"app": app_id.strip(), "capability": cap.strip().lower(), "allowed": bool(allow)}, "TCC %s.%s" % (app_id.strip(), cap.strip()))
+
+            for bl, bfn in (
+                ("Catalogo Sandbox", lambda: run_pkg("packages", "store_catalog", {}, "Catalogo Onix Sandbox Store")),
+                ("Permissoes TCC", lambda: run_pkg("packages", "tcc_status", {}, "Matriz TCC / Flatseal")),
+                ("Alterar TCC (s/N)", do_toggle_tcc),
+                ("Gerenciadores", lambda: run_pkg("packages", "backends", {}, "Gerenciadores de Pacotes")),
+                ("Pacotes Instalados", lambda: run_pkg("packages", "list_installed", {"limit": 25}, "Pacotes Instalados")),
+                ("Conteineres/MicroVMs", lambda: run_pkg("linux", "containers_audit", {}, "Conteineres & MicroVMs")),
+            ):
+                tk.Button(top, text=bl, command=bfn, bg=p["card"], fg=p["emerald"] if "TCC" in bl else p["text"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=4, pady=5)
+
+            run_pkg("packages", "tcc_status", {}, "Matriz TCC / Flatseal")
+            return win
+
         APP_LAUNCHERS = {
             "terminal": open_terminal,
             "office": open_office_suite,
             "files": open_file_explorer,
             "monitor": open_system_monitor,
             "security": open_security_center,
+            "packages": open_packages_tcc,
             "editor": open_editor,
             "settings": open_settings,
             "help": open_help_window,
@@ -2124,12 +2222,17 @@ class OnixDesktop:
                 ("[APP] Explorador de Arquivos (Copiar/Recortar/Colar)", lambda: launch_app("files")),
                 ("[APP] Monitor do Sistema & Processos", lambda: launch_app("monitor")),
                 ("[APP] Centro de Seguranca & Defesa", lambda: launch_app("security")),
+                ("[APP] Onix Sandbox Store & Permissoes TCC", lambda: launch_app("packages")),
                 ("[APP] Bloco de Notas Seguro", lambda: launch_app("editor")),
                 ("[APP] Configuracoes & Temas", lambda: launch_app("settings")),
                 ("[APP] Central de Ajuda & Guias", lambda: launch_app("help")),
                 ("[WM]  Organizar Janelas em Cascata", lambda: (close_popups(), wm.arrange_cascade())),
                 ("[WM]  Organizar Janelas Lado a Lado (Tile)", lambda: (close_popups(), wm.arrange_tile())),
                 ("[DOCTOR] Executar System Doctor (8 Pilares)", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("[GEN]    Imutabilidade A/B & Geracoes NixOS", lambda: (close_popups(), open_terminal("imutabilidade"))),
+                ("[PAM]    Auditoria de Identidade PAM & FIDO2", lambda: (close_popups(), open_terminal("identidade"))),
+                ("[SOC]    Telemetria SOC/eBPF & Anomalias", lambda: (close_popups(), open_terminal("telemetria"))),
+                ("[TCC]    Matriz de Permissoes TCC / Flatseal", lambda: (close_popups(), open_terminal("pacotes tcc"))),
                 ("[SBOM]   Gerar SBOM Criptografico SHA-256", lambda: (close_popups(), open_terminal("sbom"))),
                 ("[KERNEL] Auditoria de Isolamento & Namespaces", lambda: (close_popups(), open_terminal("isolamento"))),
                 ("[AUDIO]  Subsistemas de Audio & Bluetooth", lambda: (close_popups(), open_terminal("hardware audio"))),

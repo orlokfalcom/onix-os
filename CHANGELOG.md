@@ -2,6 +2,23 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — Paridade Profissional de Sistemas Operacionais (12 Agentes Zero-Trust)
+### Adicionado
+- **Gerenciador de Pacotes & Permissões TCC/Flatseal (`packages` — 12o agente fechado):**
+  - `onixos/core/packages.py` + `onixos/agents/packages_agent.py`: detecção de gerenciadores reais (`apt`/`dpkg`/`dnf`/`pacman`/`flatpak`/`snap`/`nix`/`winget`/`choco`), catálogo curado Sandbox Store e matriz granular TCC por aplicativo (`camera`, `microphone`, `network`, `filesystem_rw`, `clipboard`, `usb`, `location`, `notifications`) com confirmação `s/N` e isolamento RBAC/domínio.
+  - `linux.containers_audit` (`conteineres`) e `linux.isolation_plan`: auditoria de Docker, Podman, Flatpak, LXC, Firecracker, QEMU e WSL2.
+- **Imutabilidade A/B & Gerações Verificadas (NixOS / Fedora Silverblue / FreeBSD BE):**
+  - `onixos/security/immutability.py` + `system.immutability_audit` / `generations` / `generation_create` / `generation_diff` / `generation_rollback`: gerações numeradas (`gen-0001`, ...) com integridade SHA-256 anti-adulteração, comparação estrutural e rollback verificado sob confirmação `s/N`.
+- **Identidade Multi-Usuário PAM/FIDO2 & Telemetria SOC/eBPF/OpenTelemetry:**
+  - `onixos/security/identity.py` (`identidade`): auditoria de usuário, privilégios administrativos, PAM/Polkit, FIDO2/WebAuthn e TPM 2.0 mapeados ao RBAC.
+  - `onixos/security/telemetry.py` (`telemetria`, `otel`): postura eBPF/tracefs/auditd/ETW, detecção de processos fileless (`(deleted)` em `/proc/*/exe`) e exportação OpenTelemetry JSON (`resourceLogs`).
+- **Acessibilidade WCAG, i18n, Bordas Qubes OS, Sync E2EE & Rust Zeroize:**
+  - `onixos/shell/i18n.py` (`pt-BR`, `en-US`, `es-ES`), tema `contrast` (**WCAG Alto Contraste AAA**) e bordas de janela dinâmicas por domínio de segurança em `window_manager.py`.
+  - `onixos/security/sync_bundle.py` + `vault.sync_export` / `sync_import` (`sync exportar|importar`): sincronização criptografada fim-a-fim (`.onixsync.enc`) com `PBKDF2 + Encrypt-then-MAC` e redação automática de senhas no histórico.
+  - `native/onix-guard-rs/src/lib.rs`: novas primitivas FFI `onix_secure_zero` (volatile zeroize + compiler fence) e `onix_hmac_sha256_hex` em Rust puro zero-dependency.
+- **Onix Desktop & Spatial Web Shell v1.4:**
+  - Novo app nativo **Onix Sandbox Store & Permissões TCC (`PKG`)** no Desktop, Dock e Spotlight, mais controles de Imutabilidade, PAM/FIDO2, Telemetria SOC/OTel e i18n/WCAG integrados ao Desktop e à Web Shell (`12 AGENTES`).
+
 ## [1.3.0] — Onix OS & Office Pro Suite (Paridade de Mercado + Zero-Trust Avançado)
 ### Adicionado
 - **Onix Office Pro Engine (`onixos/office/engine.py`):**

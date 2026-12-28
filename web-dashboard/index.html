@@ -24,7 +24,7 @@
           <span class="subtitle">CONCEPT OS // ZERO-TRUST</span>
         </div>
       </div>
-      <span id="badge-version" class="pill pill-dim">v1.3.0</span>
+      <span id="badge-version" class="pill pill-dim">v1.4.0</span>
     </div>
 
     <div class="island island-center" id="dynamic-island">
@@ -118,11 +118,18 @@
       <aside class="glass-card rail">
         <div class="section-head">
           <h2>Módulos &amp; Planos</h2>
-          <span class="tag-micro">11 AGENTES</span>
+          <span class="tag-micro">12 AGENTES</span>
         </div>
         <div class="rail-list">
           <button class="rail-btn" data-cmd="sistema doctor">System Doctor (8 Pilares)</button>
           <button class="rail-btn" data-cmd="relatorio">Relatório Executivo</button>
+          <button class="rail-btn" data-cmd="imutabilidade">Imutabilidade A/B &amp; Gerações</button>
+          <button class="rail-btn" data-cmd="identidade">Identidade PAM &amp; FIDO2</button>
+          <button class="rail-btn" data-cmd="telemetria">Telemetria SOC &amp; eBPF</button>
+          <button class="rail-btn" data-cmd="otel 15">Exportar OpenTelemetry (OTel)</button>
+          <button class="rail-btn" data-cmd="pacotes tcc">Permissões TCC / Flatseal</button>
+          <button class="rail-btn" data-cmd="pacotes catalogo">Onix Sandbox Store (Catálogo)</button>
+          <button class="rail-btn" data-cmd="conteineres">Contêineres &amp; MicroVMs</button>
           <button class="rail-btn" data-cmd="sbom">SBOM Assinado (SHA-256)</button>
           <button class="rail-btn" data-cmd="isolamento">Isolamento de Kernel</button>
           <button class="rail-btn" data-cmd="sistema snapshot">Snapshot Declarativo (NixOS)</button>
@@ -185,13 +192,13 @@
 
   <nav class="floating-dock" aria-label="Concept OS Dock">
     <button class="dock-pill-btn" data-cmd="sistema doctor" title="System Doctor">DOC</button>
-    <button class="dock-pill-btn" data-cmd="sbom" title="SBOM Assinado SHA-256">SBOM</button>
-    <button class="dock-pill-btn" data-cmd="isolamento" title="Isolamento de Kernel">ISO</button>
+    <button class="dock-pill-btn" data-cmd="imutabilidade" title="Imutabilidade A/B & Geracoes">GEN</button>
+    <button class="dock-pill-btn" data-cmd="pacotes tcc" title="Pacotes & Permissoes TCC">TCC</button>
+    <button class="dock-pill-btn" data-cmd="telemetria" title="Telemetria SOC & eBPF">SOC</button>
     <button class="dock-pill-btn" data-cmd="cofre status" title="Cofre Criptografico">VAULT</button>
     <button class="dock-pill-btn" id="btn-dock-office" type="button" title="Web Onix Office Pro (Calc / Pivot)">OFFICE</button>
-    <button class="dock-pill-btn" data-cmd="relatorio" title="Relatorio Executivo">SEC</button>
-    <button class="dock-pill-btn" data-cmd="processos" title="Monitor de Processos">PROC</button>
-    <button class="dock-pill-btn" data-cmd="rede vpn" title="VPN & Wi-Fi">VPN</button>
+    <button class="dock-pill-btn" data-cmd="sbom" title="SBOM Assinado SHA-256">SBOM</button>
+    <button class="dock-pill-btn" data-cmd="identidade" title="Identidade PAM & FIDO2">PAM</button>
     <span class="dock-sep"></span>
     <button class="dock-pill-btn dock-accent" id="btn-dock-ai" type="button" title="Spotlight AI (Ctrl+K)">AI</button>
   </nav>

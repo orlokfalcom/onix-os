@@ -207,6 +207,13 @@
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
     { label: 'System Doctor — Diagnóstico Profissional (8 Pilares)', cmd: 'sistema doctor' },
+    { label: 'Imutabilidade A/B & Gerações Verificadas (NixOS)', cmd: 'imutabilidade' },
+    { label: 'Identidade Multi-Usuário, PAM & FIDO2/TPM', cmd: 'identidade' },
+    { label: 'Telemetria SOC, eBPF & Detecção Fileless', cmd: 'telemetria' },
+    { label: 'Exportar Logs em OpenTelemetry (OTel JSON)', cmd: 'otel 15' },
+    { label: 'Permissões Granulares por App (TCC / Flatseal)', cmd: 'pacotes tcc' },
+    { label: 'Catálogo Curado Onix Sandbox Store', cmd: 'pacotes catalogo' },
+    { label: 'Contêineres, MicroVMs & Sandboxes', cmd: 'conteineres' },
     { label: 'SBOM Criptográfico Assinado (SHA-256 / HMAC)', cmd: 'sbom' },
     { label: 'Auditoria de Isolamento de Kernel & Namespaces', cmd: 'isolamento' },
     { label: 'Subsistemas de Áudio & Bluetooth', cmd: 'hardware audio' },
@@ -368,7 +375,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v1.3.0 // CONCEPT SPATIAL SHELL (Zero-Trust Loopback)\n' +
+    '  ONIX OS v1.4.0 // CONCEPT SPATIAL SHELL (12 Agentes Zero-Trust)\n' +
     '  Dica: Ctrl+K para Command Palette | OFFICE no Dock para Web Office.\n' +
     '====================================================================\n'
   );

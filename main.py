@@ -983,6 +983,111 @@ def run_selftest() -> int:
                 and "[ERRO]" not in out_vpn
             )
 
+        def t_os_pro_packages_tcc_and_containers():
+            td_p = os.path.join(tmpdir_root, "os_pkg_tcc")
+            os.makedirs(td_p, exist_ok=True)
+            p_cfg = Config(
+                audit_log_path=os.path.join(td_p, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_p, "f.json"),
+                canary_db_path=os.path.join(td_p, "c.json"),
+                tcc_policy_path=os.path.join(td_p, "tcc.json"),
+            )
+            p_pol = PermissionPolicy(domain="work", role="operator")
+            p_al = AuditLog(p_cfg.audit_log_path)
+            p_ags = build_agents(p_cfg, audit_log=p_al, policy=p_pol)
+            p_rt = Router(p_ags, p_pol, dry_run=False, audit_log=p_al)
+            st = StubCore()
+
+            out_bk = p_rt.execute(st.interpret("pacotes backends"))
+            out_cat = p_rt.execute(st.interpret("pacotes catalogo"))
+            out_cnt = p_rt.execute(st.interpret("conteineres"))
+            out_can = p_rt.execute(st.interpret("pacotes tcc set org.mozilla.firefox camera on"), confirm_fn=lambda _a: False)
+            out_ok = p_rt.execute(st.interpret("pacotes tcc set org.mozilla.firefox camera on"), confirm_fn=lambda _a: True)
+            out_chk = p_rt.execute(st.interpret("tcc org.mozilla.firefox"))
+
+            v_pol = PermissionPolicy(domain="work", role="viewer")
+            v_rt = Router(build_agents(p_cfg, audit_log=p_al, policy=v_pol), v_pol, dry_run=False)
+            v_deny = v_rt.execute(st.interpret("pacotes tcc set org.mozilla.firefox camera off"), confirm_fn=lambda _a: True)
+
+            return (
+                len(p_ags) == 12
+                and "Gerenciadores de Pacotes" in out_bk
+                and "Onix Sandbox Store" in out_cat
+                and "Conteineres" in out_cnt
+                and "[CANCELADO]" in out_can
+                and "[OK] TCC atualizado" in out_ok
+                and "camera           : PERMITIDO" in out_chk
+                and "[NEGADO]" in v_deny
+            )
+
+        def t_os_pro_immutability_identity_soc_i18n_e2ee():
+            from onixos.core.prompt_engine import is_sensitive_command
+            from onixos.security.immutability import GenerationStore
+            from onixos.shell.i18n import tr
+            from onixos.shell.window_manager import DESKTOP_THEMES, DOMAIN_BORDER_KEYS
+
+            td_i = os.path.join(tmpdir_root, "os_imm_sync")
+            os.makedirs(td_i, exist_ok=True)
+            i_cfg = Config(
+                audit_log_path=os.path.join(td_i, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_i, "f.json"),
+                canary_db_path=os.path.join(td_i, "c.json"),
+                tcc_policy_path=os.path.join(td_i, "tcc.json"),
+                generations_dir=os.path.join(td_i, "gens"),
+                language="en-US",
+                high_contrast=True,
+            )
+            i_pol = PermissionPolicy(domain="work", role="operator")
+            i_al = AuditLog(i_cfg.audit_log_path)
+            i_rt = Router(build_agents(i_cfg, audit_log=i_al, policy=i_pol), i_pol, dry_run=False, audit_log=i_al)
+            st = StubCore()
+
+            o_imm = i_rt.execute(st.interpret("imutabilidade"))
+            o_g1 = i_rt.execute(st.interpret("geracoes criar base"), confirm_fn=lambda _a: True)
+            i_cfg.file_jail_roots = [td_i]
+            o_g2 = i_rt.execute(st.interpret("geracoes criar jail"), confirm_fn=lambda _a: True)
+            o_diff = i_rt.execute(st.interpret("geracoes diff gen-0001 gen-0002"))
+            o_rb = i_rt.execute(st.interpret("geracoes rollback gen-0001"), confirm_fn=lambda _a: True)
+            o_id = i_rt.execute(st.interpret("identidade"))
+            o_soc = i_rt.execute(st.interpret("telemetria"))
+            o_otel = json.loads(i_rt.execute(st.interpret("otel 10")))
+
+            bp = os.path.join(td_i, "state.onixsync.enc")
+            o_exp = i_rt.execute(st.interpret("sync exportar %s SyncPass#42" % bp), confirm_fn=lambda _a: True)
+            o_imp = i_rt.execute(st.interpret("sync importar %s SyncPass#42" % bp), confirm_fn=lambda _a: True)
+            o_bad = i_rt.execute(st.interpret("sync importar %s WrongPass#00" % bp), confirm_fn=lambda _a: True)
+
+            # Tamper check on generation
+            gp = os.path.join(i_cfg.generations_dir, "gen-0001.json")
+            raw_g = json.load(open(gp, "r", encoding="utf-8"))
+            raw_g["state"]["role"] = "tampered"
+            json.dump(raw_g, open(gp, "w", encoding="utf-8"))
+            tamper_ok = False
+            try:
+                GenerationStore(i_cfg.generations_dir).load_generation("gen-0001")
+            except ValueError:
+                tamper_ok = True
+
+            return (
+                "Imutabilidade A/B" in o_imm
+                and "gen-0001" in o_g1
+                and "gen-0002" in o_g2
+                and "file_jail_enabled" in o_diff
+                and "gen-0002 -> gen-0001" in o_rb
+                and "Identidade" in o_id
+                and "Telemetria SOC" in o_soc
+                and "resourceLogs" in o_otel
+                and "[OK] Pacote Sync E2EE exportado" in o_exp
+                and "lang=en-US" in o_imp
+                and "[NEGADO]" in o_bad
+                and tamper_ok
+                and is_sensitive_command("sync exportar a.enc pw")
+                and tr("app_security", "en-US") == "Security"
+                and tr("app_security", "es-ES") == "Seguridad"
+                and "contrast" in DESKTOP_THEMES
+                and DOMAIN_BORDER_KEYS["untrusted"] == "crimson"
+            )
+
         check("copiar e recortar/mover arquivos Zero-Trust (s/N e protecoes)", t_files_copy_move_zero_trust)
         check("Onix Office Suite (Writer DOCX, Calc XLSX/Formulas e Slides HTML)", t_onix_office_suite)
         check("dominios de seguranca (Qubes/OpenBSD) e snapshot declarativo (NixOS)", t_security_domains_and_snapshot)
@@ -991,6 +1096,8 @@ def run_selftest() -> int:
         check("VaultAgent (11o agente fechado) redacao de segredos e @diagnostico-enterprise", t_vault_agent_and_v12_upgrades)
         check("Onix Office Pro (OOXML read/write PDF 1.4 PPTX .enc multi-aba Pivot)", t_office_pro_ooxml_pdf_pptx_pivot)
         check("Kernel Isolation SBOM HMAC Vault rotation LocalLLM e Audio/BT/VPN/Wi-Fi", t_stage3_isolation_sbom_llm_subsystems)
+        check("OS Pro Pacotes Sandbox Store permissoes TCC/Flatseal e Conteineres (12o agente)", t_os_pro_packages_tcc_and_containers)
+        check("OS Pro Imutabilidade A/B Geracoes PAM/FIDO2 Telemetria OTel i18n WCAG e Sync E2EE", t_os_pro_immutability_identity_soc_i18n_e2ee)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

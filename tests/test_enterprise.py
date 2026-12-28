@@ -198,6 +198,50 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         llm = LocalLLMCore(provider="ollama", url="http://127.0.0.1:1", timeout=0.2)
         self.assertEqual(llm.interpret("isolamento").actions[0].verb, "isolation_audit")
 
+    def test_os_pro_packages_tcc_and_containers(self):
+        from onixos.core.stub_core import StubCore
+
+        self.cfg.tcc_policy_path = os.path.join(self.tmpdir, "tcc.json")
+        pol = PermissionPolicy(domain="work", role="operator")
+        ags = build_agents(self.cfg, audit_log=self.audit, policy=pol)
+        self.assertEqual(len(ags), 12)
+        rt = Router(ags, pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("Gerenciadores de Pacotes", rt.execute(st.interpret("pacotes backends")))
+        self.assertIn("Onix Sandbox Store", rt.execute(st.interpret("pacotes catalogo")))
+        self.assertIn("Conteineres", rt.execute(st.interpret("conteineres")))
+        self.assertIn("[OK] TCC atualizado", rt.execute(st.interpret("pacotes tcc set onix.office camera on"), confirm_fn=lambda _a: True))
+        self.assertIn("camera           : PERMITIDO", rt.execute(st.interpret("tcc onix.office")))
+
+    def test_os_pro_generations_identity_telemetry_i18n_and_sync(self):
+        from onixos.core.stub_core import StubCore
+        from onixos.security.immutability import GenerationStore
+        from onixos.shell.i18n import tr
+        from onixos.shell.window_manager import DESKTOP_THEMES
+
+        self.cfg.generations_dir = os.path.join(self.tmpdir, "gens")
+        self.cfg.language = "es-ES"
+        pol = PermissionPolicy(domain="work", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("gen-0001", rt.execute(st.interpret("geracoes criar v1"), confirm_fn=lambda _a: True))
+        self.cfg.file_jail_roots = [self.tmpdir]
+        self.assertIn("gen-0002", rt.execute(st.interpret("geracoes criar v2"), confirm_fn=lambda _a: True))
+        self.assertIn("file_jail_enabled", rt.execute(st.interpret("geracoes diff gen-0001 gen-0002")))
+        self.assertIn("gen-0002 -> gen-0001", rt.execute(st.interpret("geracoes rollback gen-0001"), confirm_fn=lambda _a: True))
+        self.assertIn("Identidade", rt.execute(st.interpret("identidade")))
+        self.assertIn("Telemetria SOC", rt.execute(st.interpret("telemetria")))
+        otel = json.loads(rt.execute(st.interpret("otel 5")))
+        self.assertIn("resourceLogs", otel)
+
+        bp = os.path.join(self.tmpdir, "e2ee.onixsync.enc")
+        self.assertIn("[OK] Pacote Sync E2EE exportado", rt.execute(st.interpret("sync exportar %s PassE2EE#1" % bp), confirm_fn=lambda _a: True))
+        self.assertIn("lang=es-ES", rt.execute(st.interpret("sync importar %s PassE2EE#1" % bp), confirm_fn=lambda _a: True))
+        self.assertIn("[NEGADO]", rt.execute(st.interpret("sync importar %s BadPass#0" % bp), confirm_fn=lambda _a: True))
+        self.assertEqual(tr("app_security", "en-US"), "Security")
+        self.assertIn("contrast", DESKTOP_THEMES)
+        self.assertEqual(GenerationStore(self.cfg.generations_dir).active_generation(), "gen-0001")
+
 
 if __name__ == "__main__":
     unittest.main()
