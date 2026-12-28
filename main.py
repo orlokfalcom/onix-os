@@ -1059,9 +1059,11 @@ def run_selftest() -> int:
 
             # Tamper check on generation
             gp = os.path.join(i_cfg.generations_dir, "gen-0001.json")
-            raw_g = json.load(open(gp, "r", encoding="utf-8"))
+            with open(gp, "r", encoding="utf-8") as fh:
+                raw_g = json.load(fh)
             raw_g["state"]["role"] = "tampered"
-            json.dump(raw_g, open(gp, "w", encoding="utf-8"))
+            with open(gp, "w", encoding="utf-8") as fh:
+                json.dump(raw_g, fh)
             tamper_ok = False
             try:
                 GenerationStore(i_cfg.generations_dir).load_generation("gen-0001")
