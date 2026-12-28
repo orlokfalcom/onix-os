@@ -1225,8 +1225,36 @@ def run_selftest() -> int:
         check("OS Pro Imutabilidade A/B Geracoes PAM/FIDO2 Telemetria OTel i18n WCAG e Sync E2EE", t_os_pro_immutability_identity_soc_i18n_e2ee)
         check("v2 P0 Ed25519 RFC8032 SBOM assinado e AppsAgent confinado por dominio/TCC", t_v2_p0_ed25519_sbom_apps_isolation)
         check("v2 P1 Loja Transacional Controle HW Audio/Energia DoH KillSwitch e eBPF Watch", t_v2_p1_store_hw_ctrl_and_ebpf_watch)
+        def t_v21_office_ai_assistant_and_pwa_sw():
+            from onixos.office.ai_assistant import deck_from_sheet, nl_to_calc_formula, summarize_writer_doc
+            from onixos.office.engine import OnixCalcSheet, OnixWriterDoc
+
+            r_sum = nl_to_calc_formula("soma condicional coluna G ELITE")
+            r_cnt = nl_to_calc_formula("contar ELITE na coluna H")
+            r_avg = nl_to_calc_formula("media coluna G")
+            r_err = nl_to_calc_formula("explicar #DIV/0!")
+            r_days = nl_to_calc_formula("dias entre 2026-12-31 e 2026-12-01")
+
+            doc = OnixWriterDoc(title="Plano v2.1", body="# Arquitetura\n- Zero-Trust\n- Offline\n## Seguranca\n")
+            summ = summarize_writer_doc(doc)
+            sh = OnixCalcSheet.from_template("benchmark_so")
+            dk = deck_from_sheet(sh)
+            cli_ia = real.execute(StubCore().interpret("office ia media coluna G"))
+            return (
+                "SOMASES" in r_sum["formula"]
+                and "CONTSE" in r_cnt["formula"]
+                and "MEDIA(G2:G11)" in r_avg["formula"]
+                and "SEERRO" in r_err["explanation"]
+                and "DIAS" in r_days["formula"]
+                and "Resumo Executivo" in summ
+                and len(dk.slides) >= 2
+                and "MEDIA(G2:G11)" in cli_ia
+                and os.path.isfile(os.path.join(ROOT, "web-dashboard", "sw.js"))
+            )
+
         check("v2 P2 Firewall L7 (Little Snitch) Portao FIDO2 e Frota Corporativa Ed25519", t_v2_p2_l7_firewall_fido2_and_fleet)
         check("v2 P3 Dominio Gaming/GPU Sync LAN Zero-Knowledge e Web Spatial Shell PWA", t_v2_p3_gaming_domain_lan_sync_and_pwa)
+        check("v2.1 Onix Office IA Zero-Trust (Writer/Calc/Slides) e PWA Service Worker", t_v21_office_ai_assistant_and_pwa_sw)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

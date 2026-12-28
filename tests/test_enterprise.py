@@ -300,6 +300,21 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         export_sync_bundle(bp, "LanKey#20", config=self.cfg, iterations=10000)
         self.assertTrue(lan_sync_manifest(bp)["zero_knowledge"])
 
+    def test_v21_office_ai_assistant_and_cli(self):
+        from onixos.core.stub_core import StubCore
+        from onixos.office.ai_assistant import deck_from_sheet, nl_to_calc_formula, summarize_writer_doc
+        from onixos.office.engine import OnixWriterDoc
+
+        self.assertIn("SOMASES", nl_to_calc_formula("somase coluna G ELITE")["formula"])
+        self.assertIn("CONTSE", nl_to_calc_formula("contar ELITE na coluna H")["formula"])
+        self.assertIn("SEERRO", nl_to_calc_formula("explicar #DIV/0!")["explanation"])
+        self.assertIn("Resumo Executivo", summarize_writer_doc(OnixWriterDoc(title="T", body="# Secao\n- Item\n")))
+        dk = deck_from_sheet(OnixCalcSheet.from_template("benchmark_so"))
+        self.assertGreaterEqual(len(dk.slides), 2)
+        pol = PermissionPolicy(domain="work", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        self.assertIn("MEDIA(G2:G11)", rt.execute(StubCore().interpret("office ia media coluna G")))
+
 
 if __name__ == "__main__":
     unittest.main()

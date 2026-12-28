@@ -2,6 +2,18 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] — Desktop Multitasking Pro, Onix Office IA Zero-Trust & PWA Service Worker
+### Adicionado
+- **Onix Desktop Pro (`onixos/shell/gui.py`):**
+  - **Alternador de Domínio ao Vivo na Topbar (`DOM:`):** clique para alternar entre `WORK`, `VAULT`, `UNTRUSTED`, `SOC` e `GAMING` em tempo real, atualizando `PermissionPolicy`, cor do badge e bordas de janela estilo Qubes OS sem reiniciar o Desktop.
+  - **Alternador Visual de Janelas (`Alt+Tab` / `Ctrl+Shift+Tab`):** overlay central mostrando todas as janelas abertas na área de trabalho atual com foco imediato.
+  - **Monitor do Sistema Pro:** gráfico **Sparkline histórico de RAM em tempo real** no Canvas + nova aba **Firewall L7 & eBPF** integrada ao vivo.
+  - **Explorador de Arquivos → Onix Office Pro:** duplo clique em `.onixdoc`/`.docx`/`.onixsheet`/`.xlsx`/`.csv`/`.onixdeck`/`.pptx` abre diretamente no Onix Office Pro; atalho `PKG` adicionado ao Menu Iniciar.
+- **Assistente de IA Zero-Trust no Onix Office Pro (`onixos/office/ai_assistant.py`):**
+  - Botão `IA Zero-Trust (Ctrl+J)` no Office GUI e verbo `office.ai_formula` (`office ia <pedido>`): gera fórmulas Calc em português natural (`SOMA`, `MEDIA`, `MEDIANA`, `DESVPAD`, `MAX`, `MIN`, `CONTSE`, `SOMASES`, `UNICO`, `DIAS`), explica erros (`#DIV/0!`, `#CIRC!`, `#REF!`), resume documentos Writer e gera apresentações Slides diretamente a partir de uma planilha Calc — 100% offline/local.
+- **Spatial Web Shell v2.1 PWA:**
+  - Service Worker dedicado (`web-dashboard/sw.js`) cacheando apenas assets estáticos (nunca o token HTML ou APIs Zero-Trust) + gráfico SVG ao vivo de latência de comandos (`#latency-spark`) + botão `IA: Gerar Fórmula` no Web Office.
+
 ## [2.0.0] — Flagship Zero-Trust OS (Todos os 15 Aprimoramentos P0 → P3)
 ### Adicionado
 - **P0 — Fundação de SO de Produção:**
