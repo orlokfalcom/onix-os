@@ -242,6 +242,64 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("contrast", DESKTOP_THEMES)
         self.assertEqual(GenerationStore(self.cfg.generations_dir).active_generation(), "gen-0001")
 
+    def test_v2_p0_ed25519_rfc8032_and_sbom_signing(self):
+        from onixos.security.ed25519 import generate_keypair, public_key_from_seed, sign, verify
+        from onixos.security.signing import generate_sbom, sign_sbom_ed25519, verify_sbom_ed25519
+
+        seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        pub = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        self.assertEqual(public_key_from_seed(seed), pub)
+        sig = sign(seed, b"onix-v2")
+        self.assertTrue(verify(pub, b"onix-v2", sig))
+        self.assertFalse(verify(pub, b"onix-v1", sig))
+
+        with open(os.path.join(self.tmpdir, "demo.py"), "w", encoding="utf-8") as fh:
+            fh.write("x = 2\n")
+        priv_h, pub_h = generate_keypair()
+        sb = sign_sbom_ed25519(generate_sbom(self.tmpdir), priv_h)
+        self.assertTrue(verify_sbom_ed25519(sb, self.tmpdir, pub_h)[0])
+
+    def test_v2_p1_store_hw_ctrl_and_ebpf_watch(self):
+        from onixos.core.stub_core import StubCore
+
+        self.cfg.tcc_policy_path = os.path.join(self.tmpdir, "tcc.json")
+        pol = PermissionPolicy(domain="work", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("TCC restrito aplicado", rt.execute(st.interpret("pacotes instalar org.mozilla.firefox"), confirm_fn=lambda _a: True))
+        self.assertIn("DNS Criptografado", rt.execute(st.interpret("rede doh")))
+        self.assertIn("Fonte eBPF CO-RE : OK", rt.execute(st.interpret("watch")))
+
+    def test_v2_p2_firewall_l7_fido2_and_fleet(self):
+        from onixos.core.stub_core import StubCore
+        from onixos.security.fido2_gate import Fido2ApprovalGate
+
+        self.cfg.firewall_l7_path = os.path.join(self.tmpdir, "fw.json")
+        pol = PermissionPolicy(domain="work", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("[BLOQUEADO]", rt.execute(st.interpret("fwl7 check onix.office example.com 443")))
+        self.assertIn("[OK] Regra L7 aplicada", rt.execute(st.interpret("fwl7 set curl allow api.local 443"), confirm_fn=lambda _a: True))
+        self.assertIn("[PERMITIDO]", rt.execute(st.interpret("fwl7 check curl api.local 443")))
+        self.assertIn("CONFORME", rt.execute(st.interpret("frota")))
+        gate = Fido2ApprovalGate()
+        rec = gate.issue_receipt("test", "u", "operator", "work")
+        self.assertTrue(gate.verify_receipt(rec)[0])
+
+    def test_v2_p3_gaming_domain_and_lan_sync(self):
+        from onixos.core.stub_core import StubCore
+        from onixos.security.sync_bundle import export_sync_bundle, lan_sync_manifest
+
+        self.cfg.security_domain = "gaming"
+        pol = PermissionPolicy(domain="gaming", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("Dominio Gaming", rt.execute(st.interpret("gaming")))
+        self.assertIn("[NEGADO]", rt.execute(st.interpret("cofre selar k v senha"), confirm_fn=lambda _a: True))
+        bp = os.path.join(self.tmpdir, "lan.onixsync.enc")
+        export_sync_bundle(bp, "LanKey#20", config=self.cfg, iterations=10000)
+        self.assertTrue(lan_sync_manifest(bp)["zero_knowledge"])
+
 
 if __name__ == "__main__":
     unittest.main()

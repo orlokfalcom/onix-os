@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#38BDF8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="onix-token" content="__ONIX_SESSION_TOKEN__" />
-  <title>Onix OS // Concept Spatial Shell</title>
+  <title>Onix OS v2.0 // Concept Spatial Shell</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -24,7 +27,7 @@
           <span class="subtitle">CONCEPT OS // ZERO-TRUST</span>
         </div>
       </div>
-      <span id="badge-version" class="pill pill-dim">v1.4.0</span>
+      <span id="badge-version" class="pill pill-dim">v2.0.0</span>
     </div>
 
     <div class="island island-center" id="dynamic-island">
@@ -36,6 +39,7 @@
         <option value="vault">DOM: VAULT</option>
         <option value="untrusted">DOM: UNTRUSTED</option>
         <option value="soc">DOM: SOC</option>
+        <option value="gaming">DOM: GAMING</option>
       </select>
       <select id="sel-role" class="domain-select" title="Papel RBAC Zero-Trust">
         <option value="operator">ROLE: OPERATOR</option>
@@ -126,6 +130,13 @@
           <button class="rail-btn" data-cmd="imutabilidade">Imutabilidade A/B &amp; Gerações</button>
           <button class="rail-btn" data-cmd="identidade">Identidade PAM &amp; FIDO2</button>
           <button class="rail-btn" data-cmd="telemetria">Telemetria SOC &amp; eBPF</button>
+          <button class="rail-btn" data-cmd="watch">Runtime Watch (eBPF CO-RE)</button>
+          <button class="rail-btn" data-cmd="fwl7">Firewall L7 (Outbound)</button>
+          <button class="rail-btn" data-cmd="frota">Conformidade Frota (Ed25519)</button>
+          <button class="rail-btn" data-cmd="fido2-gate">Portão FIDO2 / Hardware-Key</button>
+          <button class="rail-btn" data-cmd="rede doh">DNS Criptografado (DoH/DoT)</button>
+          <button class="rail-btn" data-cmd="rede killswitch">VPN Kill-Switch</button>
+          <button class="rail-btn" data-cmd="gaming">Domínio Gaming / GPU</button>
           <button class="rail-btn" data-cmd="otel 15">Exportar OpenTelemetry (OTel)</button>
           <button class="rail-btn" data-cmd="pacotes tcc">Permissões TCC / Flatseal</button>
           <button class="rail-btn" data-cmd="pacotes catalogo">Onix Sandbox Store (Catálogo)</button>

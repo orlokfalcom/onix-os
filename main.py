@@ -1090,6 +1090,129 @@ def run_selftest() -> int:
                 and DOMAIN_BORDER_KEYS["untrusted"] == "crimson"
             )
 
+        def t_v2_p0_ed25519_sbom_apps_isolation():
+            from onixos.agents.apps_agent import AppsAgent
+            from onixos.security.ed25519 import generate_keypair, public_key_from_seed, sign, verify
+            from onixos.security.signing import generate_sbom, sign_sbom_ed25519, verify_sbom_ed25519
+
+            # RFC 8032 Test Vector 1
+            seed_v1 = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+            pub_v1 = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+            sig_v1 = bytes.fromhex(
+                "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+                "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+            )
+            td_e = os.path.join(tmpdir_root, "v2_p0")
+            os.makedirs(td_e, exist_ok=True)
+            with open(os.path.join(td_e, "m.py"), "w", encoding="utf-8") as fh:
+                fh.write("v = 2\n")
+            priv, pub = generate_keypair()
+            sb = sign_sbom_ed25519(generate_sbom(td_e), priv)
+            app_ag = AppsAgent(Config(tcc_policy_path=os.path.join(td_e, "tcc.json"), security_domain="work"))
+            plan = app_ag.do_launch_plan("notepad" if os.name == "nt" else "editor")
+            return (
+                public_key_from_seed(seed_v1) == pub_v1
+                and sign(seed_v1, b"") == sig_v1
+                and verify(pub_v1, b"", sig_v1)
+                and not verify(pub_v1, b"tamper", sig_v1)
+                and verify_sbom_ed25519(sb, td_e, pub)[0]
+                and not verify_sbom_ed25519(sb, td_e, "00" * 32)[0]
+                and "Plano de execucao confinada" in plan
+            )
+
+        def t_v2_p1_store_hw_ctrl_and_ebpf_watch():
+            td_p1 = os.path.join(tmpdir_root, "v2_p1")
+            os.makedirs(td_p1, exist_ok=True)
+            c1 = Config(
+                audit_log_path=os.path.join(td_p1, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_p1, "f.json"),
+                canary_db_path=os.path.join(td_p1, "c.json"),
+                tcc_policy_path=os.path.join(td_p1, "tcc.json"),
+            )
+            p1 = PermissionPolicy(domain="work", role="operator")
+            a1 = AuditLog(c1.audit_log_path)
+            r1 = Router(build_agents(c1, audit_log=a1, policy=p1), p1, audit_log=a1)
+            st = StubCore()
+            inj = r1.execute(Intent("x", "", [Action("packages", "install_plan", {"app": "bad;cmd"})]))
+            inst = r1.execute(st.interpret("pacotes instalar org.mozilla.firefox"), confirm_fn=lambda _a: True)
+            vol = r1.execute(Intent("x", "", [Action("hardware", "set_volume", {"percent": 55})]), confirm_fn=lambda _a: True)
+            pwr = r1.execute(Intent("x", "", [Action("hardware", "power_profile", {"mode": "balanced"})]), confirm_fn=lambda _a: True)
+            doh = r1.execute(st.interpret("rede doh"))
+            ks = r1.execute(st.interpret("rede killswitch"))
+            w = r1.execute(st.interpret("watch"))
+            return (
+                "[ERRO]" in inj
+                and "TCC restrito aplicado" in inst
+                and "55%" in vol
+                and "balanced" in pwr
+                and "DNS Criptografado" in doh
+                and "Kill-Switch" in ks
+                and "Fonte eBPF CO-RE : OK" in w
+            )
+
+        def t_v2_p2_l7_firewall_fido2_and_fleet():
+            from onixos.security.fido2_gate import Fido2ApprovalGate
+
+            td_p2 = os.path.join(tmpdir_root, "v2_p2")
+            os.makedirs(td_p2, exist_ok=True)
+            c2 = Config(
+                audit_log_path=os.path.join(td_p2, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_p2, "f.json"),
+                canary_db_path=os.path.join(td_p2, "c.json"),
+                firewall_l7_path=os.path.join(td_p2, "fw.json"),
+            )
+            p2 = PermissionPolicy(domain="work", role="operator")
+            a2 = AuditLog(c2.audit_log_path)
+            r2 = Router(build_agents(c2, audit_log=a2, policy=p2), p2, audit_log=a2)
+            st = StubCore()
+
+            blk = r2.execute(st.interpret("fwl7 check onix.office example.com 443"))
+            alw = r2.execute(st.interpret("fwl7 set curl allow api.local 443"), confirm_fn=lambda _a: True)
+            chk = r2.execute(st.interpret("fwl7 check curl api.local 443"))
+            cv = Config(firewall_l7_path=c2.firewall_l7_path, security_domain="vault")
+            pv = PermissionPolicy(domain="vault", role="operator")
+            rv = Router(build_agents(cv, audit_log=a2, policy=pv), pv, audit_log=a2)
+            v_blk = rv.execute(st.interpret("fwl7 check curl api.local 443"))
+
+            gate = Fido2ApprovalGate()
+            rec = gate.issue_receipt("vault.unseal", "u", "operator", "work")
+            fl = r2.execute(st.interpret("frota"))
+            fg = r2.execute(st.interpret("fido2-gate"))
+            return (
+                "[BLOQUEADO]" in blk
+                and "[OK] Regra L7 aplicada" in alw
+                and "[PERMITIDO]" in chk
+                and "kill-switch" in v_blk
+                and gate.verify_receipt(rec)[0]
+                and "CONFORME" in fl
+                and "FIDO2" in fg
+            )
+
+        def t_v2_p3_gaming_domain_lan_sync_and_pwa():
+            from onixos.security.sync_bundle import export_sync_bundle, lan_sync_manifest
+            from onixos.shell.window_manager import DOMAIN_BORDER_KEYS
+
+            td_p3 = os.path.join(tmpdir_root, "v2_p3")
+            os.makedirs(td_p3, exist_ok=True)
+            cg = Config(audit_log_path=os.path.join(td_p3, "a.jsonl"), security_domain="gaming")
+            pg = PermissionPolicy(domain="gaming", role="operator")
+            ag = AuditLog(cg.audit_log_path)
+            rg = Router(build_agents(cg, audit_log=ag, policy=pg), pg, audit_log=ag)
+            st = StubCore()
+            og = rg.execute(st.interpret("gaming"))
+            deny_v = rg.execute(st.interpret("cofre selar k v senha"), confirm_fn=lambda _a: True)
+            bp = os.path.join(td_p3, "lan.onixsync.enc")
+            export_sync_bundle(bp, "LanPass#20", config=cg, iterations=10000)
+            lm = lan_sync_manifest(bp)
+            return (
+                "gaming" in SECURITY_DOMAINS
+                and DOMAIN_BORDER_KEYS["gaming"] == "amber"
+                and "Dominio Gaming" in og
+                and "[NEGADO]" in deny_v
+                and lm["zero_knowledge"] is True
+                and os.path.isfile(os.path.join(ROOT, "web-dashboard", "manifest.webmanifest"))
+            )
+
         check("copiar e recortar/mover arquivos Zero-Trust (s/N e protecoes)", t_files_copy_move_zero_trust)
         check("Onix Office Suite (Writer DOCX, Calc XLSX/Formulas e Slides HTML)", t_onix_office_suite)
         check("dominios de seguranca (Qubes/OpenBSD) e snapshot declarativo (NixOS)", t_security_domains_and_snapshot)
@@ -1100,6 +1223,10 @@ def run_selftest() -> int:
         check("Kernel Isolation SBOM HMAC Vault rotation LocalLLM e Audio/BT/VPN/Wi-Fi", t_stage3_isolation_sbom_llm_subsystems)
         check("OS Pro Pacotes Sandbox Store permissoes TCC/Flatseal e Conteineres (12o agente)", t_os_pro_packages_tcc_and_containers)
         check("OS Pro Imutabilidade A/B Geracoes PAM/FIDO2 Telemetria OTel i18n WCAG e Sync E2EE", t_os_pro_immutability_identity_soc_i18n_e2ee)
+        check("v2 P0 Ed25519 RFC8032 SBOM assinado e AppsAgent confinado por dominio/TCC", t_v2_p0_ed25519_sbom_apps_isolation)
+        check("v2 P1 Loja Transacional Controle HW Audio/Energia DoH KillSwitch e eBPF Watch", t_v2_p1_store_hw_ctrl_and_ebpf_watch)
+        check("v2 P2 Firewall L7 (Little Snitch) Portao FIDO2 e Frota Corporativa Ed25519", t_v2_p2_l7_firewall_fido2_and_fleet)
+        check("v2 P3 Dominio Gaming/GPU Sync LAN Zero-Knowledge e Web Spatial Shell PWA", t_v2_p3_gaming_domain_lan_sync_and_pwa)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

@@ -1756,6 +1756,12 @@ class OnixDesktop:
                 ("Imutabilidade & Geracoes", lambda: run_sec("system", "immutability_audit", {}, "Imutabilidade A/B")),
                 ("Identidade PAM & FIDO2", lambda: run_sec("defense", "identity_audit", {}, "Identidade PAM/FIDO2")),
                 ("Telemetria SOC & eBPF", lambda: run_sec("defense", "telemetry_soc", {}, "Telemetria SOC/eBPF")),
+                ("Runtime Watch (eBPF)", lambda: run_sec("defense", "runtime_watch", {}, "Runtime Watch eBPF")),
+                ("Firewall L7 (Outbound)", lambda: run_sec("network", "l7_status", {}, "Firewall Aplicacional L7")),
+                ("Conformidade Frota Ed25519", lambda: run_sec("defense", "fleet_status", {}, "Conformidade Frota")),
+                ("Portao FIDO2 / Hardware", lambda: run_sec("defense", "fido2_status", {}, "Portao FIDO2")),
+                ("DNS DoH/DoT & KillSwitch", lambda: run_sec("network", "dns_doh", {}, "DNS Criptografado")),
+                ("Dominio Gaming / GPU", lambda: run_sec("hardware", "gaming_check", {}, "Dominio Gaming/GPU")),
                 ("Exportar OpenTelemetry", lambda: run_sec("defense", "otel_export", {"limit": 15}, "OpenTelemetry JSON")),
                 ("SBOM Assinado (SHA-256)", lambda: run_sec("defense", "sbom", {}, "SBOM Criptografico")),
                 ("Isolamento de Kernel", lambda: run_sec("linux", "isolation_audit", {}, "Isolamento de Kernel")),
@@ -2025,6 +2031,36 @@ class OnixDesktop:
                 cursor="hand2",
             ).pack(side=tk.LEFT)
 
+            hw_row = tk.Frame(tab_app, bg=p["win_bg"])
+            hw_row.pack(fill=tk.X, pady=(10, 4))
+            tk.Label(hw_row, text="HiDPI / Energia:", bg=p["win_bg"], fg=p["cyan"], font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 8))
+            for sc_lbl, sc_val in (("100%", 1.0), ("125%", 1.25), ("150%", 1.5)):
+                tk.Button(
+                    hw_row,
+                    text=sc_lbl,
+                    command=lambda v=sc_val: (setattr(self.config, "font_scale", v), root.tk.call("tk", "scaling", v * 1.33), push_toast("Acessibilidade HiDPI", "Escala ajustada para %d%%" % int(v * 100), "ok")),
+                    bg=p["card"],
+                    fg=p["text"],
+                    font=("Consolas", 8, "bold"),
+                    relief=tk.FLAT,
+                    padx=8,
+                    pady=4,
+                    cursor="hand2",
+                ).pack(side=tk.LEFT, padx=3)
+            for pm in ("power-saver", "balanced", "performance"):
+                tk.Button(
+                    hw_row,
+                    text=pm,
+                    command=lambda m=pm: run_action_async("hardware", "power_profile", {"mode": m}, "perfil energia %s" % m, lambda o: push_toast("Energia", o, "ok")),
+                    bg=p["card"],
+                    fg=p["amber"],
+                    font=("Consolas", 8),
+                    relief=tk.FLAT,
+                    padx=8,
+                    pady=4,
+                    cursor="hand2",
+                ).pack(side=tk.LEFT, padx=3)
+
             tab_sec = tk.Frame(nb, bg=p["win_bg"], padx=12, pady=10)
             nb.add(tab_sec, text="Seguranca & Zero-Trust")
             sh, sec_txt = make_scrolled_text(tab_sec, font=("Consolas", 9), bg="#050912", readonly=False)
@@ -2232,6 +2268,11 @@ class OnixDesktop:
                 ("[GEN]    Imutabilidade A/B & Geracoes NixOS", lambda: (close_popups(), open_terminal("imutabilidade"))),
                 ("[PAM]    Auditoria de Identidade PAM & FIDO2", lambda: (close_popups(), open_terminal("identidade"))),
                 ("[SOC]    Telemetria SOC/eBPF & Anomalias", lambda: (close_popups(), open_terminal("telemetria"))),
+                ("[EBPF]   Runtime Watch (eBPF CO-RE + Canarios)", lambda: (close_popups(), open_terminal("watch"))),
+                ("[FWL7]   Firewall Aplicacional L7 (Outbound)", lambda: (close_popups(), open_terminal("fwl7"))),
+                ("[FLEET]  Conformidade Corporativa Frota (Ed25519)", lambda: (close_popups(), open_terminal("frota"))),
+                ("[FIDO2]  Portao de Aprovacao FIDO2 / Hardware", lambda: (close_popups(), open_terminal("fido2-gate"))),
+                ("[GPU]    Dominio Gaming / GPU (Vulkan & DX12)", lambda: (close_popups(), open_terminal("gaming"))),
                 ("[TCC]    Matriz de Permissoes TCC / Flatseal", lambda: (close_popups(), open_terminal("pacotes tcc"))),
                 ("[SBOM]   Gerar SBOM Criptografico SHA-256", lambda: (close_popups(), open_terminal("sbom"))),
                 ("[KERNEL] Auditoria de Isolamento & Namespaces", lambda: (close_popups(), open_terminal("isolamento"))),

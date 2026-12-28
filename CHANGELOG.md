@@ -2,6 +2,27 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] — Flagship Zero-Trust OS (Todos os 15 Aprimoramentos P0 → P3)
+### Adicionado
+- **P0 — Fundação de SO de Produção:**
+  - **Assinatura Assimétrica Ed25519 (RFC 8032):** implementação pura zero-dependency em `onixos/security/ed25519.py` (validada com Test Vector 1 da RFC 8032) integrada a `signing.py` (`sign_sbom_ed25519` / `verify_sbom_ed25519`), `fido2_gate.py` e `fleet_policy.py`.
+  - **Isolamento Real no `AppsAgent` + TCC:** lançamento confinado via `bwrap`/`unshare` com verificação TCC prévia (`apps.launch_plan`, `apps.open`).
+  - **Raiz Imutável A/B (Btrfs RO + GRUB):** `onix-installer/lib/immutable_root.sh` (`@onix-a`/`@onix-b`/`@home`/`@var`/`@snapshots` + alternância de slot e entradas GRUB A/B).
+  - **Compositor Wayland com Bordas por Domínio:** `native/onix-wayland/onix-wayland-session.sh` (Sway/Cage com paleta Aether e bordas Qubes por domínio + fallback seguro).
+  - **C11 Kernel RLimits:** `onix_apply_domain_rlimits` em `native/onix-sandbox-c/onix_sandbox.c`.
+- **P1 — Experiência Completa & Observabilidade de Kernel:**
+  - **Onix Sandbox Store Transacional:** `packages.install_plan` e `packages.install_app` (validação anti-injection, `s/N`, aplicação automática de perfil TCC restrito).
+  - **Controle Interativo de Hardware:** `onixos/core/hardware_ctrl.py` + `hardware.set_volume`, `hardware.power_profile`, `network.dns_doh` e `network.vpn_killswitch`.
+  - **Agente eBPF CO-RE + Runtime Watch:** `native/onix-ebpf/onix_exec_monitor.bpf.c` (`tracepoint/sched/sched_process_exec` + ringbuf) e `onixos/security/ebpf_watch.py` (`watch`).
+- **P2 — Segurança Corporativa & Distribuição:**
+  - **Firewall Aplicacional L7 (estilo Little Snitch / OpenSnitch):** `onixos/security/firewall_l7.py` + `network.l7_status`/`l7_rule_set`/`l7_check` (`fwl7`) com kill-switch nos domínios `vault`/`untrusted`.
+  - **Portão de Aprovação FIDO2/Hardware-Key:** `onixos/security/fido2_gate.py` (`fido2-gate`) emitindo recibos criptográficos Ed25519.
+  - **Gestão Corporativa de Frota Zero-Trust:** `onixos/security/fleet_policy.py` (`frota`) com políticas assinadas Ed25519 e avaliação CIS/KSPP.
+  - **Gerador ISO Live & CI Atualizado:** `onix-installer/build-live-iso.sh` + `.github/workflows/ci.yml` validando toda a stack.
+- **P3 — Ecossistema Global, Gaming & PWA:**
+  - **Domínio `gaming` Isolado:** suporte em `SECURITY_DOMAINS`, `DOMAIN_TCC_DEFAULTS`, bordas âmbar no `WindowManager` e `hardware.gaming_check` (`gaming`).
+  - **HiDPI (`100%`/`125%`/`150%`) + Perfil de Energia no Desktop**, **Sync LAN Zero-Knowledge (`lan_sync_manifest`)** e **Spatial Web Shell PWA/Touch** (`web-dashboard/manifest.webmanifest` + layout responsivo mobile/tablet).
+
 ## [1.4.0] — Paridade Profissional de Sistemas Operacionais (12 Agentes Zero-Trust)
 ### Adicionado
 - **Gerenciador de Pacotes & Permissões TCC/Flatseal (`packages` — 12o agente fechado):**
