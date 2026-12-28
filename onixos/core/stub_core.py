@@ -270,8 +270,27 @@ class StubCore(AICore):
                 dst_p = dp[1].strip() if len(dp) > 1 else ""
                 intent.reply = "Exportando apresentacao %s para HTML..." % src_p
                 intent.actions.append(Action("office", "export_deck_html", {"src": src_p, "dst": dst_p}, description="exportar slides HTML de %s" % src_p))
+            elif sub == "pptx" and arg:
+                dp = arg.split(None, 1)
+                src_p = dp[0]
+                dst_p = dp[1].strip() if len(dp) > 1 else ""
+                intent.reply = "Exportando apresentacao %s para PPTX..." % src_p
+                intent.actions.append(Action("office", "export_pptx", {"src": src_p, "dst": dst_p}, description="exportar PPTX de %s" % src_p))
+            elif sub == "pdf" and arg:
+                dp = arg.split(None, 1)
+                src_p = dp[0]
+                dst_p = dp[1].strip() if len(dp) > 1 else ""
+                intent.reply = "Exportando %s para PDF..." % src_p
+                intent.actions.append(Action("office", "export_pdf", {"src": src_p, "dst": dst_p}, description="exportar PDF de %s" % src_p))
+            elif sub == "pivot" and arg:
+                dp = arg.split()
+                p_in = dp[0]
+                gc = dp[1] if len(dp) > 1 else "H"
+                vc = dp[2] if len(dp) > 2 else "G"
+                intent.reply = "Gerando Tabela Dinamica (Pivot %s por %s)..." % (vc, gc)
+                intent.actions.append(Action("office", "calc_pivot", {"path": p_in, "group_col": gc, "value_col": vc}, description="pivot %s (%s/%s)" % (p_in, gc, vc)))
             else:
-                intent.reply = "Uso: office [status | calc <expr> | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | html <deck>]"
+                intent.reply = "Uso: office [status | calc <expr|arq> | pivot <arq> [colG colV] | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | pptx <arq> | pdf <arq> | html <deck>]"
         elif cmd in ("cofre", "vault"):
             vparts = rest.split()
             sub = vparts[0].lower() if vparts else "status"

@@ -23,7 +23,11 @@ from onixos.office.engine import (
     OnixSlidesDeck,
     OnixWriterDoc,
     atomic_write_bytes,
+    export_deck_pdf,
+    export_doc_pdf,
     export_docx,
+    export_pptx,
+    export_sheet_pdf,
     export_xlsx,
 )
 from onixos.security.permissions import check_file_jail
@@ -41,22 +45,25 @@ class OfficeAgent(BaseAgent):
         "new_doc",
         "export_docx",
         "calc_eval",
+        "calc_pivot",
         "export_xlsx",
         "new_deck",
         "export_deck_html",
+        "export_pptx",
+        "export_pdf",
         "doc_stats",
     }
 
     def do_status(self) -> str:
         return "\n".join([
-            "=== Onix Office Suite v1.1.0 (100% Python stdlib, Zero-Trust) ===",
-            "  Onix Writer : .onixdoc, .md, .txt, .html, .docx (OpenXML Word)",
+            "=== Onix Office Suite v1.3.0 (100% Python stdlib, Zero-Trust) ===",
+            "  Onix Writer : .onixdoc, .onixdoc.enc, .docx (leitura+escrita), .pdf, .md, .html",
             "                Modelos: %s" % ", ".join(sorted(DOC_TEMPLATES)),
-            "  Onix Calc   : .onixsheet, .csv, .xlsx (OpenXML Excel) + Graficos Colunas/Barras + Formatacao Condicional",
-            "                Formulas: SOMA, SOMASE, MEDIA, MEDIANA, DESVPAD, MIN, MAX, CONT, CONTSE, SE, SEERRO,",
-            "                          PROCV, PROCX, E, OU, NAO, MULT, ARRED, RAIZ, POTENCIA, CONCAT, ARRUMAR, HOJE",
+            "  Onix Calc   : .onixsheet, .onixsheet.enc, .xlsx (leitura+escrita), .pdf, .csv + Multi-Abas + Pivot + Graficos",
+            "                Formulas: SOMA, SOMASE, SOMASES, MEDIA, MEDIANA, DESVPAD, CONT, CONTSE, CONTSES, SE, SEERRO,",
+            "                          SECONJUNTO, PROCV, PROCX, INDICE, CORRESP, UNICO, DIAS, TEXTO, E/OU/NAO, MULT, ARRED",
             "                Modelos: %s" % ", ".join(sorted(SHEET_TEMPLATES)),
-            "  Onix Slides : .onixdeck, slideshow .html interativo + Tela Cheia (F5)",
+            "  Onix Slides : .onixdeck, .pptx (leitura+escrita), .pdf, slideshow .html + Tela Cheia (F5)",
             "                Modelos: %s" % ", ".join(sorted(DECK_TEMPLATES)),
             "  Interface   : Onix Desktop (icone OFF) ou 'python main.py --office'",
         ])
@@ -168,3 +175,51 @@ class OfficeAgent(BaseAgent):
         deck = OnixSlidesDeck.load(src_t)
         n = atomic_write_bytes(dst_t, deck.to_html_slideshow().encode("utf-8"))
         return "Slideshow HTML exportado: %s (%d bytes, %d slides)" % (dst_t, n, len(deck.slides))
+
+    def do_export_pptx(self, src, dst="") -> str:
+        src_t = _resolve(src)
+        dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".pptx")
+        for p in (src_t, dst_t):
+            jerr = check_file_jail(self.config, p)
+            if jerr:
+                return jerr
+        if not os.path.isfile(src_t):
+            return "[ERRO] apresentacao origem nao encontrada: %s" % src_t
+        deck = OnixSlidesDeck.load(src_t)
+        n = export_pptx(deck, dst_t)
+        return "PPTX exportado com sucesso: %s (%d bytes, %d slides)" % (dst_t, n, len(deck.slides))
+
+    def do_export_pdf(self, src, dst="") -> str:
+        src_t = _resolve(src)
+        dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".pdf")
+        for p in (src_t, dst_t):
+            jerr = check_file_jail(self.config, p)
+            if jerr:
+                return jerr
+        if not os.path.isfile(src_t):
+            return "[ERRO] arquivo origem nao encontrado: %s" % src_t
+        low = src_t.lower()
+        if low.endswith((".onixsheet", ".xlsx", ".csv")):
+            n = export_sheet_pdf(OnixCalcSheet.load(src_t), dst_t)
+        elif low.endswith((".onixdeck", ".pptx")):
+            n = export_deck_pdf(OnixSlidesDeck.load(src_t), dst_t)
+        else:
+            n = export_doc_pdf(OnixWriterDoc.load(src_t), dst_t)
+        return "PDF exportado com sucesso: %s (%d bytes)" % (dst_t, n)
+
+    def do_calc_pivot(self, path, group_col="H", value_col="G") -> str:
+        target = _resolve(path)
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        if not os.path.isfile(target):
+            return "[ERRO] planilha nao encontrada: %s" % target
+        sheet = OnixCalcSheet.load(target)
+        rows = sheet.pivot_summary(group_col=group_col, value_col=value_col)
+        if not rows:
+            return "Nenhum grupo numerico encontrado (%s / %s)." % (group_col, value_col)
+        lines = ["=== Tabela Dinamica (Pivot %s por %s) ===" % (value_col.upper(), group_col.upper())]
+        lines.append("  %-14s | %-5s | %-8s | %-8s | %-6s | %-6s" % ("Grupo", "Cont", "Soma", "Media", "Min", "Max"))
+        for r in rows:
+            lines.append("  %-14s | %-5d | %-8.2f | %-8.2f | %-6.2f | %-6.2f" % (r["group"][:14], r["count"], r["sum"], r["avg"], r["min"], r["max"]))
+        return "\n".join(lines)

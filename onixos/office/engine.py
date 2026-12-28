@@ -24,7 +24,11 @@ import re
 import tempfile
 import time
 import zipfile
+import xml.etree.ElementTree as ET
+from datetime import datetime
 from xml.sax.saxutils import escape as xml_escape
+
+from onixos.security.vault import decrypt_secret, encrypt_secret
 
 CELL_REF_RE = re.compile(r"\b([A-Za-z]{1,2})(\d{1,3})\b")
 RANGE_RE = re.compile(r"\b([A-Za-z]{1,2})(\d{1,3})\s*:\s*([A-Za-z]{1,2})(\d{1,3})\b")
@@ -186,9 +190,12 @@ class OnixWriterDoc:
 
     @classmethod
     def load(cls, path: str) -> "OnixWriterDoc":
+        low = path.lower()
+        if low.endswith(".docx"):
+            return import_docx(path)
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             raw = fh.read()
-        if path.lower().endswith(".onixdoc"):
+        if low.endswith(".onixdoc"):
             data = json.loads(raw)
             return cls(
                 title=str(data.get("title", os.path.basename(path))),
@@ -197,6 +204,24 @@ class OnixWriterDoc:
                 styles=data.get("styles") or {},
             )
         return cls(title=os.path.splitext(os.path.basename(path))[0], body=raw)
+
+    def save_encrypted(self, out_path: str, passphrase: str) -> int:
+        blob = encrypt_secret(self.to_json_bytes().decode("utf-8"), passphrase)
+        payload = {"format": "onixdoc-enc/1.0", "title": self.title, "vault": blob}
+        return atomic_write_bytes(out_path, (json.dumps(payload, indent=2) + "\n").encode("utf-8"))
+
+    @classmethod
+    def load_encrypted(cls, path: str, passphrase: str) -> "OnixWriterDoc":
+        with open(path, "r", encoding="utf-8") as fh:
+            wrapper = json.load(fh)
+        raw_json = decrypt_secret(wrapper["vault"], passphrase)
+        data = json.loads(raw_json)
+        return cls(
+            title=str(data.get("title", os.path.basename(path))),
+            body=str(data.get("body", "")),
+            author=str(data.get("author", "Onix OS")),
+            styles=data.get("styles") or {},
+        )
 
     def to_html(self) -> str:
         blocks = []
@@ -319,6 +344,144 @@ def export_docx(doc: OnixWriterDoc, out_path: str) -> int:
         zf.writestr("_rels/.rels", rels.encode("utf-8"))
         zf.writestr("word/document.xml", doc_xml.encode("utf-8"))
     return atomic_write_bytes(out_path, buf.getvalue())
+
+
+def import_docx(path: str) -> OnixWriterDoc:
+    """Importa arquivo .docx OpenXML real para OnixWriterDoc (stdlib zipfile + ElementTree)."""
+    w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    lines = []
+    with zipfile.ZipFile(path, "r") as zf:
+        xml_data = zf.read("word/document.xml")
+    root = ET.fromstring(xml_data)
+    for p_el in root.iter(w_ns + "p"):
+        texts = [t.text or "" for t in p_el.iter(w_ns + "t")]
+        line = "".join(texts).rstrip()
+        pstyle = ""
+        ppr = p_el.find(w_ns + "pPr")
+        if ppr is not None:
+            st = ppr.find(w_ns + "pStyle")
+            if st is not None:
+                pstyle = str(st.attrib.get(w_ns + "val", "")).lower()
+        if line:
+            if "heading1" in pstyle or pstyle == "title":
+                lines.append("# " + line)
+            elif "heading2" in pstyle:
+                lines.append("## " + line)
+            elif "heading3" in pstyle:
+                lines.append("### " + line)
+            else:
+                lines.append(line)
+        else:
+            lines.append("")
+    return OnixWriterDoc(
+        title=os.path.splitext(os.path.basename(path))[0],
+        body="\n".join(lines).strip() + "\n",
+    )
+
+
+def _pdf_escape(text: str) -> str:
+    clean = str(text or "").encode("latin-1", errors="replace").decode("latin-1")
+    return clean.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def export_pdf_lines(title: str, lines: list, out_path: str, footer_seal: str = "") -> int:
+    """Gera documento PDF 1.4 multipagina valido (100% Python stdlib, Helvetica + Courier)."""
+    max_lines_per_page = 46
+    wrapped = []
+    for raw_ln in (lines or [""]):
+        s = str(raw_ln)
+        if not s:
+            wrapped.append("")
+            continue
+        while len(s) > 92:
+            wrapped.append(s[:92])
+            s = s[92:]
+        wrapped.append(s)
+    if not wrapped:
+        wrapped = [""]
+
+    pages_chunks = [wrapped[i:i + max_lines_per_page] for i in range(0, len(wrapped), max_lines_per_page)]
+    total_pages = len(pages_chunks)
+
+    objects = []
+    objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    objects.append(None)
+    objects.append(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n")
+    objects.append(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n")
+
+    page_ids = []
+    next_id = 5
+    for p_idx, chunk in enumerate(pages_chunks, 1):
+        content_id = next_id
+        page_id = next_id + 1
+        next_id += 2
+        page_ids.append(page_id)
+
+        ops = [
+            "0.04 0.08 0.16 rg 0 792 612 50 re f",
+            "0.22 0.74 0.97 rg 0 790 612 2 re f",
+            "BT /F1 14 Tf 1 1 1 rg 36 812 Td (%s) Tj ET" % _pdf_escape(title[:70]),
+            "BT /F2 8 Tf 0.7 0.8 0.9 rg 475 812 Td (Pagina %d / %d) Tj ET" % (p_idx, total_pages),
+        ]
+        y_pos = 762
+        for ln in chunk:
+            if ln.startswith("# "):
+                ops.append("BT /F1 12 Tf 0.06 0.14 0.28 rg 36 %d Td (%s) Tj ET" % (y_pos, _pdf_escape(ln[2:])))
+                y_pos -= 18
+            elif ln.startswith("## "):
+                ops.append("BT /F1 10 Tf 0.05 0.35 0.55 rg 36 %d Td (%s) Tj ET" % (y_pos, _pdf_escape(ln[3:])))
+                y_pos -= 16
+            else:
+                ops.append("BT /F2 9 Tf 0.1 0.12 0.16 rg 36 %d Td (%s) Tj ET" % (y_pos, _pdf_escape(ln)))
+                y_pos -= 15
+
+        seal_txt = footer_seal or ("Onix Office PDF | Gerado UTC %s" % time.strftime("%Y-%m-%d %H:%M", time.gmtime()))
+        ops.append("0.85 0.88 0.92 rg 36 34 540 1 re f")
+        ops.append("BT /F2 7 Tf 0.4 0.45 0.52 rg 36 20 Td (%s) Tj ET" % _pdf_escape(seal_txt[:96]))
+
+        stream_bytes = ("\n".join(ops) + "\n").encode("latin-1", errors="replace")
+        objects.append(
+            ("%d 0 obj\n<< /Length %d >>\nstream\n" % (content_id, len(stream_bytes))).encode("ascii")
+            + stream_bytes
+            + b"endstream\nendobj\n"
+        )
+        objects.append(
+            (
+                "%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] "
+                "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>\nendobj\n"
+                % (page_id, content_id)
+            ).encode("ascii")
+        )
+
+    kids = " ".join("%d 0 R" % pid for pid in page_ids)
+    objects[1] = ("2 0 obj\n<< /Type /Pages /Kids [%s] /Count %d >>\nendobj\n" % (kids, len(page_ids))).encode("ascii")
+
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for obj in objects:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(("xref\n0 %d\n" % (len(objects) + 1)).encode("ascii"))
+    out.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        out.extend(("%010d 00000 n \n" % off).encode("ascii"))
+    out.extend(
+        (
+            "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objects) + 1, xref_pos)
+        ).encode("ascii")
+    )
+    return atomic_write_bytes(out_path, bytes(out))
+
+
+def export_doc_pdf(doc: OnixWriterDoc, out_path: str) -> int:
+    return export_pdf_lines(
+        doc.title,
+        doc.body.splitlines(),
+        out_path,
+        footer_seal="Onix Office Writer PDF | SHA-256: %s" % doc.sha256()[:20],
+    )
 
 
 # =============================================================================
@@ -583,10 +746,92 @@ class FormulaEngine:
                     if n is not None:
                         total += n
             return total
+        if fn in ("SUMIFS", "SOMASES"):
+            if len(args) < 3 or (len(args) - 1) % 2 != 0:
+                return 0
+            sum_vals = _flatten_all([args[0]])
+            pairs = [(_flatten_all([args[i]]), args[i + 1]) for i in range(1, len(args), 2)]
+            total = 0.0
+            for idx, sv in enumerate(sum_vals):
+                if all(idx < len(cr) and _match_criteria(cr[idx], c) for cr, c in pairs):
+                    n = _to_number(sv)
+                    if n is not None:
+                        total += n
+            return total
         if fn in ("COUNTIF", "CONTSE"):
             if len(args) < 2:
                 return 0
             return sum(1 for v in _flatten_all([args[0]]) if _match_criteria(v, args[1]))
+        if fn in ("COUNTIFS", "CONTSES"):
+            if len(args) < 2 or len(args) % 2 != 0:
+                return 0
+            pairs = [(_flatten_all([args[i]]), args[i + 1]) for i in range(0, len(args), 2)]
+            n_items = len(pairs[0][0]) if pairs else 0
+            return sum(
+                1
+                for idx in range(n_items)
+                if all(idx < len(cr) and _match_criteria(cr[idx], c) for cr, c in pairs)
+            )
+        if fn in ("IFS", "SECONJUNTO"):
+            for i in range(0, len(args) - 1, 2):
+                if bool(args[i]):
+                    return args[i + 1]
+            return "#N/D"
+        if fn in ("INDEX", "INDICE"):
+            if len(args) < 2:
+                return "#REF!"
+            r_idx = int(_to_number(args[1]) or 1) - 1
+            c_idx = int(_to_number(args[2]) or 1) - 1 if len(args) > 2 else 0
+            if isinstance(args[0], RangeMatrix):
+                rows = args[0].rows
+                if 0 <= r_idx < len(rows) and 0 <= c_idx < len(rows[r_idx]):
+                    return rows[r_idx][c_idx]
+                return "#REF!"
+            flat = _flatten_all([args[0]])
+            return flat[r_idx] if 0 <= r_idx < len(flat) else "#REF!"
+        if fn in ("MATCH", "CORRESP"):
+            if len(args) < 2:
+                return "#N/D"
+            needle = args[0]
+            vals = _flatten_all([args[1]])
+            for idx, v in enumerate(vals, 1):
+                if _values_equal(v, needle):
+                    return idx
+            return "#N/D"
+        if fn in ("UNIQUE", "UNICO"):
+            seen = []
+            for v in _flatten_all(args):
+                s = str(v).strip()
+                if s and not any(_values_equal(v, x) for x in seen):
+                    seen.append(v)
+            return ", ".join(str(x) for x in seen)
+        if fn in ("DAYS", "DIAS"):
+            if len(args) < 2:
+                return 0
+            def _parse_dt(s):
+                s = str(s).strip()
+                for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+                    try:
+                        return datetime.strptime(s, fmt)
+                    except ValueError:
+                        continue
+                raise ValueError("data invalida")
+            return (_parse_dt(args[0]) - _parse_dt(args[1])).days
+        if fn in ("TEXT", "TEXTO"):
+            if not args:
+                return ""
+            num = _to_number(args[0])
+            fmt = str(args[1]) if len(args) > 1 else "0"
+            if num is None:
+                return str(args[0])
+            if "%" in fmt:
+                return "%.1f%%" % (num * 100.0)
+            if "R$" in fmt:
+                return "R$ %.2f" % num
+            if "." in fmt:
+                dec = len(fmt.split(".", 1)[1])
+                return ("%." + str(dec) + "f") % num
+            return "%.0f" % num
         if fn in ("AVG", "AVERAGE", "MEDIA"):
             nums = _flatten_nums(args)
             return (sum(nums) / len(nums)) if nums else 0
@@ -775,24 +1020,170 @@ class FormulaEngine:
 
 
 class OnixCalcSheet:
-    def __init__(self, title: str = "Nova Planilha", cells: dict = None, rows: int = 20, cols: int = 8):
+    def __init__(
+        self,
+        title: str = "Nova Planilha",
+        cells: dict = None,
+        rows: int = 100,
+        cols: int = 26,
+        sheets: dict = None,
+        active_sheet: str = "Planilha1",
+        formats: dict = None,
+    ):
         self.title = title
         self.rows = rows
         self.cols = cols
-        self.cells = {k.upper(): str(v) for k, v in (cells or {}).items() if str(v) != ""}
+        if sheets and isinstance(sheets, dict):
+            self.sheets = {
+                str(sn): {k.upper(): str(v) for k, v in (sc or {}).items() if str(v) != ""}
+                for sn, sc in sheets.items()
+            }
+            self.active_sheet = active_sheet if active_sheet in self.sheets else next(iter(self.sheets))
+        else:
+            self.active_sheet = str(active_sheet or "Planilha1")
+            self.sheets = {
+                self.active_sheet: {k.upper(): str(v) for k, v in (cells or {}).items() if str(v) != ""}
+            }
+        self.formats = dict(formats or {})
+        self._undo_stack = []
+        self._redo_stack = []
+
+    @property
+    def cells(self) -> dict:
+        return self.sheets[self.active_sheet]
+
+    @cells.setter
+    def cells(self, value: dict) -> None:
+        self.sheets[self.active_sheet] = {k.upper(): str(v) for k, v in (value or {}).items() if str(v) != ""}
+
+    def list_sheets(self) -> list:
+        return list(self.sheets.keys())
+
+    def add_sheet(self, name: str = "") -> str:
+        base = str(name or "").strip() or ("Planilha%d" % (len(self.sheets) + 1))
+        cand = base
+        idx = 2
+        while cand in self.sheets:
+            cand = "%s_%d" % (base, idx)
+            idx += 1
+        self.sheets[cand] = {}
+        self.active_sheet = cand
+        return cand
+
+    def switch_sheet(self, name: str) -> bool:
+        if name in self.sheets:
+            self.active_sheet = name
+            return True
+        return False
+
+    def _snapshot_state(self) -> dict:
+        return {k: dict(v) for k, v in self.sheets.items()}
+
+    def push_undo(self) -> None:
+        self._undo_stack.append((self.active_sheet, self._snapshot_state()))
+        if len(self._undo_stack) > 50:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+
+    def undo(self) -> bool:
+        if not self._undo_stack:
+            return False
+        self._redo_stack.append((self.active_sheet, self._snapshot_state()))
+        self.active_sheet, self.sheets = self._undo_stack.pop()
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo_stack:
+            return False
+        self._undo_stack.append((self.active_sheet, self._snapshot_state()))
+        self.active_sheet, self.sheets = self._redo_stack.pop()
+        return True
+
+    def set_format(self, ref: str, fmt: str) -> None:
+        key = "%s!%s" % (self.active_sheet, ref.upper())
+        if not fmt or fmt == "plain":
+            self.formats.pop(key, None)
+        else:
+            self.formats[key] = fmt
+
+    def format_display(self, ref: str, val) -> str:
+        if val == "" or val is None:
+            return ""
+        key = "%s!%s" % (self.active_sheet, ref.upper())
+        fmt = self.formats.get(key, "")
+        num = _to_number(val)
+        if num is not None and fmt:
+            if fmt == "currency":
+                return "R$ %.2f" % num
+            if fmt == "percent":
+                return "%.1f%%" % (num * 100.0 if abs(num) <= 1.0 else num)
+            if fmt == "int":
+                return "%.0f" % num
+        return str(val)
 
     @classmethod
     def from_template(cls, template_name: str = "branco", title: str = "") -> "OnixCalcSheet":
         tpl = SHEET_TEMPLATES.get((template_name or "branco").strip().lower(), SHEET_TEMPLATES["branco"])
-        return cls(title=title or tpl["title"], cells=dict(tpl["cells"]))
+        return cls(title=title or tpl["title"], cells=dict(tpl["cells"]), active_sheet="Principal")
 
-    def set_cell(self, ref: str, value: str) -> None:
+    def set_cell(self, ref: str, value: str, record_undo: bool = False) -> None:
+        if record_undo:
+            self.push_undo()
         key = ref.upper()
         val = str(value or "")
         if val == "":
             self.cells.pop(key, None)
         else:
             self.cells[key] = val
+
+    def filter_rows(self, col_letter: str, criteria: str, start_row: int = 2) -> list:
+        """Retorna lista de linhas (1-indexed) que atendem ao criterio (AutoFiltro)."""
+        col_up = str(col_letter or "A").strip().upper()
+        evaluated = self.evaluate_all()
+        max_r = start_row
+        for ref in self.cells:
+            m = CELL_REF_RE.fullmatch(ref)
+            if m:
+                max_r = max(max_r, int(m.group(2)))
+        matched = []
+        for r in range(start_row, max_r + 1):
+            v = evaluated.get("%s%d" % (col_up, r), "")
+            if str(v).strip() != "" and _match_criteria(v, criteria):
+                matched.append(r)
+        return matched
+
+    def pivot_summary(self, group_col: str = "H", value_col: str = "G", start_row: int = 2) -> list:
+        """Gera tabela dinamica (Pivot) agrupando por group_col com Contagem, Soma, Media, Min e Max."""
+        g_up = str(group_col or "A").strip().upper()
+        v_up = str(value_col or "B").strip().upper()
+        summary_tokens = {"TOTAL", "MEDIA", "MEDIA GERAL", "MEDIANA", "MAXIMO", "MINIMO"}
+        evaluated = self.evaluate_all()
+        max_r = start_row
+        for ref in self.cells:
+            m = CELL_REF_RE.fullmatch(ref)
+            if m:
+                max_r = max(max_r, int(m.group(2)))
+        groups = {}
+        for r in range(start_row, max_r + 1):
+            a_txt = str(evaluated.get("A%d" % r, "")).strip().upper()
+            if a_txt in summary_tokens:
+                continue
+            g_val = str(evaluated.get("%s%d" % (g_up, r), "")).strip()
+            num = _to_number(evaluated.get("%s%d" % (v_up, r), ""))
+            if g_val and num is not None:
+                groups.setdefault(g_val, []).append(num)
+        rows = []
+        for g_name in sorted(groups):
+            nums = groups[g_name]
+            rows.append({
+                "group": g_name,
+                "count": len(nums),
+                "sum": round(sum(nums), 2),
+                "avg": round(sum(nums) / len(nums), 2),
+                "min": round(min(nums), 2),
+                "max": round(max(nums), 2),
+            })
+        return rows
 
     def evaluate_all(self) -> dict:
         eng = FormulaEngine(self.cells)
@@ -861,14 +1252,37 @@ class OnixCalcSheet:
 
     def to_json_bytes(self) -> bytes:
         payload = {
-            "format": "onixsheet/1.0",
+            "format": "onixsheet/2.0",
             "title": self.title,
             "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "rows": self.rows,
             "cols": self.cols,
+            "active_sheet": self.active_sheet,
+            "sheets": {sn: dict(sorted(sc.items())) for sn, sc in self.sheets.items()},
             "cells": dict(sorted(self.cells.items())),
+            "formats": dict(sorted(self.formats.items())),
         }
         return (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+    def save_encrypted(self, out_path: str, passphrase: str) -> int:
+        blob = encrypt_secret(self.to_json_bytes().decode("utf-8"), passphrase)
+        payload = {"format": "onixsheet-enc/1.0", "title": self.title, "vault": blob}
+        return atomic_write_bytes(out_path, (json.dumps(payload, indent=2) + "\n").encode("utf-8"))
+
+    @classmethod
+    def load_encrypted(cls, path: str, passphrase: str) -> "OnixCalcSheet":
+        with open(path, "r", encoding="utf-8") as fh:
+            wrapper = json.load(fh)
+        data = json.loads(decrypt_secret(wrapper["vault"], passphrase))
+        return cls(
+            title=str(data.get("title", os.path.basename(path))),
+            cells=data.get("cells") or {},
+            rows=int(data.get("rows", 100)),
+            cols=int(data.get("cols", 26)),
+            sheets=data.get("sheets"),
+            active_sheet=str(data.get("active_sheet", "Planilha1")),
+            formats=data.get("formats") or {},
+        )
 
     def to_csv_bytes(self) -> bytes:
         vals = self.evaluate_all()
@@ -887,7 +1301,10 @@ class OnixCalcSheet:
 
     @classmethod
     def load(cls, path: str) -> "OnixCalcSheet":
-        if path.lower().endswith(".csv"):
+        low = path.lower()
+        if low.endswith(".xlsx"):
+            return import_xlsx(path)
+        if low.endswith(".csv"):
             cells = {}
             with open(path, "r", encoding="utf-8", errors="replace", newline="") as fh:
                 for r_idx, row in enumerate(csv.reader(fh), 1):
@@ -900,14 +1317,19 @@ class OnixCalcSheet:
         return cls(
             title=str(data.get("title", os.path.basename(path))),
             cells=data.get("cells") or {},
-            rows=int(data.get("rows", 20)),
-            cols=int(data.get("cols", 8)),
+            rows=int(data.get("rows", 100)),
+            cols=int(data.get("cols", 26)),
+            sheets=data.get("sheets"),
+            active_sheet=str(data.get("active_sheet", "Planilha1")),
+            formats=data.get("formats") or {},
         )
 
 
 _PT_TO_EXCEL_FUNCS = (
+    ("SOMASES", "SUMIFS"),
     ("SOMASE", "SUMIF"),
     ("SOMA", "SUM"),
+    ("CONTSES", "COUNTIFS"),
     ("CONTSE", "COUNTIF"),
     ("CONTVAL", "COUNTA"),
     ("CONT", "COUNT"),
@@ -917,11 +1339,17 @@ _PT_TO_EXCEL_FUNCS = (
     ("MINIMO", "MIN"),
     ("MAXIMO", "MAX"),
     ("SEERRO", "IFERROR"),
+    ("SECONJUNTO", "_xlfn.IFS"),
     ("SE", "IF"),
+    ("INDICE", "INDEX"),
+    ("CORRESP", "MATCH"),
     ("PROCV", "VLOOKUP"),
     ("PROCX", "_xlfn.XLOOKUP"),
     ("XLOOKUP", "_xlfn.XLOOKUP"),
     ("CONCAT", "CONCATENATE"),
+    ("UNICO", "_xlfn.UNIQUE"),
+    ("DIAS", "DAYS"),
+    ("TEXTO", "TEXT"),
     ("ARRED", "ROUND"),
     ("RAIZ", "SQRT"),
     ("POTENCIA", "POWER"),
@@ -1031,6 +1459,81 @@ def export_xlsx(sheet: OnixCalcSheet, out_path: str) -> int:
     return atomic_write_bytes(out_path, buf.getvalue())
 
 
+def import_xlsx(path: str) -> OnixCalcSheet:
+    """Importa arquivo .xlsx OpenXML real (sharedStrings, inlineStr, formulas e multiplas abas)."""
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    sheets_out = {}
+    with zipfile.ZipFile(path, "r") as zf:
+        names = zf.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in ss_root.iter(ns + "si"):
+                shared.append("".join(t.text or "" for t in si.iter(ns + "t")))
+
+        sheet_titles = []
+        if "xl/workbook.xml" in names:
+            wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+            for sh in wb_root.iter(ns + "sheet"):
+                sheet_titles.append(sh.attrib.get("name", "Planilha"))
+
+        ws_files = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+        for idx, ws_name in enumerate(ws_files):
+            tab_name = sheet_titles[idx] if idx < len(sheet_titles) else ("Planilha%d" % (idx + 1))
+            ws_root = ET.fromstring(zf.read(ws_name))
+            cells = {}
+            for c_el in ws_root.iter(ns + "c"):
+                ref = c_el.attrib.get("r", "").upper()
+                if not ref:
+                    continue
+                ctype = c_el.attrib.get("t", "")
+                f_el = c_el.find(ns + "f")
+                if f_el is not None and f_el.text:
+                    ftxt = f_el.text.replace("_xlfn.", "")
+                    cells[ref] = "=" + ftxt
+                    continue
+                if ctype == "inlineStr":
+                    val = "".join(t.text or "" for t in c_el.iter(ns + "t"))
+                    if val != "":
+                        cells[ref] = val
+                elif ctype == "s":
+                    v_el = c_el.find(ns + "v")
+                    if v_el is not None and (v_el.text or "").isdigit():
+                        s_i = int(v_el.text)
+                        if 0 <= s_i < len(shared):
+                            cells[ref] = shared[s_i]
+                else:
+                    v_el = c_el.find(ns + "v")
+                    if v_el is not None and v_el.text is not None:
+                        cells[ref] = v_el.text
+            sheets_out[tab_name] = cells
+
+    if not sheets_out:
+        sheets_out["Planilha1"] = {}
+    first = next(iter(sheets_out))
+    return OnixCalcSheet(
+        title=os.path.splitext(os.path.basename(path))[0],
+        sheets=sheets_out,
+        active_sheet=first,
+    )
+
+
+def export_sheet_pdf(sheet: OnixCalcSheet, out_path: str) -> int:
+    vals = sheet.evaluate_all()
+    max_r, max_c = 1, 1
+    for ref in sheet.cells:
+        m = CELL_REF_RE.fullmatch(ref)
+        if m:
+            max_c = max(max_c, col_to_index(m.group(1)) + 1)
+            max_r = max(max_r, int(m.group(2)))
+    lines = ["# %s (Aba: %s)" % (sheet.title, sheet.active_sheet), ""]
+    for r in range(1, max_r + 1):
+        row_items = [sheet.format_display("%s%d" % (index_to_col(c), r), vals.get("%s%d" % (index_to_col(c), r), "")) for c in range(min(max_c, 8))]
+        if any(x != "" for x in row_items):
+            lines.append(" | ".join("%-10s" % x[:10] for x in row_items))
+    return export_pdf_lines(sheet.title, lines, out_path, footer_seal="Onix Office Calc PDF | %d celula(s)" % len(sheet.cells))
+
+
 # =============================================================================
 # 3. ONIX SLIDES / IMPRESS (APRESENTACOES + EXPORTACAO HTML INTERATIVA)
 # =============================================================================
@@ -1135,6 +1638,8 @@ class OnixSlidesDeck:
 
     @classmethod
     def load(cls, path: str) -> "OnixSlidesDeck":
+        if path.lower().endswith(".pptx"):
+            return import_pptx(path)
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             data = json.load(fh)
         return cls(
@@ -1200,3 +1705,131 @@ class OnixSlidesDeck:
             th["bg"],
             "".join(slides_html),
         )
+
+
+def export_pptx(deck: OnixSlidesDeck, out_path: str) -> int:
+    """Exporta apresentacao para arquivo .pptx OpenXML valido (compativel com PowerPoint/Impress)."""
+    slides = deck.slides or [{"layout": "cover", "title": deck.title, "subtitle": "", "bullets": []}]
+    sld_ids_xml = []
+    pres_rels_xml = []
+    ct_overrides = [
+        "<Override PartName='/ppt/presentation.xml' ContentType='application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml'/>"
+    ]
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, sl in enumerate(slides, 1):
+            rid = "rId%d" % idx
+            sld_ids_xml.append("<p:sldId id='%d' r:id='%s'/>" % (255 + idx, rid))
+            pres_rels_xml.append(
+                "<Relationship Id='%s' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide' Target='slides/slide%d.xml'/>"
+                % (rid, idx)
+            )
+            ct_overrides.append(
+                "<Override PartName='/ppt/slides/slide%d.xml' ContentType='application/vnd.openxmlformats-officedocument.presentationml.slide+xml'/>"
+                % idx
+            )
+            paras = []
+            if sl.get("subtitle"):
+                paras.append("<a:p><a:r><a:rPr lang='pt-BR' sz='2000'/><a:t>%s</a:t></a:r></a:p>" % xml_escape(str(sl["subtitle"])))
+            for b in sl.get("bullets", []):
+                if str(b).strip():
+                    paras.append("<a:p><a:r><a:rPr lang='pt-BR' sz='1800'/><a:t>* %s</a:t></a:r></a:p>" % xml_escape(str(b)))
+            if not paras:
+                paras.append("<a:p><a:endParaRPr lang='pt-BR'/></a:p>")
+
+            slide_xml = (
+                "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+                "<p:sld xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' "
+                "xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships' "
+                "xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main'>"
+                "<p:cSld><p:spTree>"
+                "<p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
+                "<p:grpSpPr><a:xfrm/></p:grpSpPr>"
+                "<p:sp><p:nvSpPr><p:cNvPr id='2' name='Title'/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
+                "<p:spPr><a:xfrm><a:off x='457200' y='365760'/><a:ext cx='8229600' cy='1143000'/></a:xfrm></p:spPr>"
+                "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang='pt-BR' sz='3600' b='1'/>"
+                "<a:t>%s</a:t></a:r></a:p></p:txBody></p:sp>"
+                "<p:sp><p:nvSpPr><p:cNvPr id='3' name='Body'/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
+                "<p:spPr><a:xfrm><a:off x='457200' y='1600200'/><a:ext cx='8229600' cy='4572000'/></a:xfrm></p:spPr>"
+                "<p:txBody><a:bodyPr/><a:lstStyle/>%s</p:txBody></p:sp>"
+                "</p:spTree></p:cSld></p:sld>"
+            ) % (xml_escape(str(sl.get("title", "Slide %d" % idx))), "".join(paras))
+            zf.writestr("ppt/slides/slide%d.xml" % idx, slide_xml.encode("utf-8"))
+
+        pres_xml = (
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+            "<p:presentation xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' "
+            "xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships' "
+            "xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main'>"
+            "<p:sldIdLst>%s</p:sldIdLst>"
+            "<p:sldSz cx='9144000' cy='6858000' type='screen4x3'/>"
+            "<p:notesSz cx='6858000' cy='9144000'/></p:presentation>"
+        ) % "".join(sld_ids_xml)
+
+        pres_rels = (
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+            "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>%s</Relationships>"
+        ) % "".join(pres_rels_xml)
+
+        root_rels = (
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+            "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
+            "<Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' Target='ppt/presentation.xml'/>"
+            "</Relationships>"
+        )
+        content_types = (
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+            "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"
+            "<Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/>"
+            "<Default Extension='xml' ContentType='application/xml'/>%s</Types>"
+        ) % "".join(ct_overrides)
+
+        zf.writestr("[Content_Types].xml", content_types.encode("utf-8"))
+        zf.writestr("_rels/.rels", root_rels.encode("utf-8"))
+        zf.writestr("ppt/presentation.xml", pres_xml.encode("utf-8"))
+        zf.writestr("ppt/_rels/presentation.xml.rels", pres_rels.encode("utf-8"))
+    return atomic_write_bytes(out_path, buf.getvalue())
+
+
+def import_pptx(path: str) -> OnixSlidesDeck:
+    """Importa arquivo .pptx OpenXML real para OnixSlidesDeck."""
+    a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    slides = []
+    with zipfile.ZipFile(path, "r") as zf:
+        slide_files = sorted(
+            (n for n in zf.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")),
+            key=lambda s: int(re.search(r"(\d+)\.xml$", s).group(1)) if re.search(r"(\d+)\.xml$", s) else 0,
+        )
+        for sf in slide_files:
+            root = ET.fromstring(zf.read(sf))
+            texts = []
+            for p_el in root.iter(a_ns + "p"):
+                ln = "".join(t.text or "" for t in p_el.iter(a_ns + "t")).strip()
+                if ln:
+                    texts.append(ln)
+            title = texts[0] if texts else "Slide"
+            subtitle = texts[1] if len(texts) > 1 and not texts[1].startswith("*") else ""
+            bullets = [t.lstrip("* ").strip() for t in texts[(2 if subtitle else 1):]]
+            slides.append({
+                "layout": "cover" if (not bullets and len(slides) == 0) else "bullets",
+                "title": title,
+                "subtitle": subtitle,
+                "bullets": bullets,
+            })
+    return OnixSlidesDeck(title=os.path.splitext(os.path.basename(path))[0], slides=slides or None)
+
+
+def export_deck_pdf(deck: OnixSlidesDeck, out_path: str) -> int:
+    lines = []
+    for idx, sl in enumerate(deck.slides, 1):
+        lines.append("# Slide %d: %s" % (idx, sl.get("title", "")))
+        if sl.get("subtitle"):
+            lines.append("## " + str(sl["subtitle"]))
+        for b in sl.get("bullets", []):
+            if str(b).strip():
+                lines.append("  * " + str(b))
+        if sl.get("notes"):
+            lines.append("  [Notas] " + str(sl["notes"]))
+        lines.append("")
+    return export_pdf_lines(deck.title, lines, out_path, footer_seal="Onix Office Slides PDF | %d slide(s)" % len(deck.slides))
