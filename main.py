@@ -795,11 +795,57 @@ def run_selftest() -> int:
                 and "0 FAIL" in doc_out
             )
 
+        def t_vault_agent_and_v12_upgrades():
+            v_cfg = Config(
+                audit_log_path=os.path.join(tmpdir_root, "v12_audit.jsonl"),
+                vault_path=os.path.join(tmpdir_root, "v12_vault.json"),
+            )
+            v_pol = PermissionPolicy(domain="work", role="operator")
+            v_router = Router(build_agents(v_cfg, audit_log=audit_log, policy=v_pol), v_pol, dry_run=False)
+
+            st0 = v_router.execute(Intent("x", "", [Action("vault", "status", {})]))
+            # Seal exige confirmacao s/N
+            s_cancel = v_router.execute(
+                Intent("x", "", [Action("vault", "seal", {"key": "k1", "value": "val1", "passphrase": "pw1"})]),
+                confirm_fn=lambda _a: False,
+            )
+            s_ok = v_router.execute(
+                Intent("x", "", [Action("vault", "seal", {"key": "k1", "value": "val1", "passphrase": "pw1"})]),
+                confirm_fn=lambda _a: True,
+            )
+            lst = v_router.execute(Intent("x", "", [Action("vault", "list", {})]))
+            uns = v_router.execute(Intent("x", "", [Action("vault", "unseal", {"key": "k1", "passphrase": "pw1"})]))
+
+            # Auditor/untrusted nao podem abrir segredos do cofre
+            aud_pol = PermissionPolicy(domain="work", role="auditor")
+            aud_router = Router(build_agents(v_cfg, audit_log=audit_log, policy=aud_pol), aud_pol, dry_run=False)
+            aud_deny = aud_router.execute(Intent("x", "", [Action("vault", "unseal", {"key": "k1", "passphrase": "pw1"})]))
+
+            # PromptEngine redige cofre selar/abrir no historico e interpreta @diagnostico-enterprise
+            pe = PromptEngine()
+            pe.record("cofre selar k1 MeuSegredo99 MinhaSenha99")
+            pe.record("cofre abrir k1 MinhaSenha99")
+            redacted_ok = not any("MeuSegredo99" in h or "MinhaSenha99" in h for h in pe.history)
+            diag_intent = pe.interpret(StubCore(), "@diagnostico-enterprise")
+
+            return (
+                "Cofre Criptografico" in st0
+                and "[CANCELADO]" in s_cancel
+                and "selado com Encrypt-then-MAC" in s_ok
+                and "k1" in lst
+                and "val1" not in lst
+                and "val1" in uns
+                and "[NEGADO]" in aud_deny
+                and redacted_ok
+                and len(diag_intent.actions) == 4
+            )
+
         check("copiar e recortar/mover arquivos Zero-Trust (s/N e protecoes)", t_files_copy_move_zero_trust)
         check("Onix Office Suite (Writer DOCX, Calc XLSX/Formulas e Slides HTML)", t_onix_office_suite)
         check("dominios de seguranca (Qubes/OpenBSD) e snapshot declarativo (NixOS)", t_security_domains_and_snapshot)
         check("Onix Calc avancado (SOMASE/CONTSE/PROCV/PROCX/SEERRO/ordenacao/benchmark_so)", t_calc_advanced_formulas_and_benchmark)
         check("enterprise RBAC cofre criptografico HMAC SIEM-CEF e System Doctor", t_enterprise_rbac_vault_siem_doctor)
+        check("VaultAgent (11o agente fechado) redacao de segredos e @diagnostico-enterprise", t_vault_agent_and_v12_upgrades)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

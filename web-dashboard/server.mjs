@@ -74,13 +74,17 @@ function timingSafeCompare(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function runOnix(command, { mode = 'defesa', dryRun = false, domain = '' } = {}) {
+function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role = '' } = {}) {
   return new Promise((resolve, reject) => {
     const safeMode = ['padrao', 'defesa', 'linux', 'conciso'].includes(mode) ? mode : 'defesa';
     const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
+    const rawRole = String(role || process.env.ONIX_ROLE || '').trim().toLowerCase();
     const args = [...PYTHON_CMD.prefixArgs, MAIN_PY, '--mode', safeMode];
     if (['work', 'vault', 'untrusted', 'soc'].includes(rawDom)) {
       args.push('--domain', rawDom);
+    }
+    if (['viewer', 'auditor', 'operator', 'admin'].includes(rawRole)) {
+      args.push('--role', rawRole);
     }
     args.push('--exec', String(command || ''), '--json');
     if (dryRun) args.push('--dry-run');
@@ -259,6 +263,7 @@ function createServer() {
             mode: body.mode || 'defesa',
             dryRun: Boolean(body.dryRun),
             domain: body.domain || '',
+            role: body.role || '',
           });
           sendJson(res, 200, result);
         } catch (err) {

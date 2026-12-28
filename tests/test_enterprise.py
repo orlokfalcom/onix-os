@@ -106,6 +106,24 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertEqual(eng.evaluate_formula('=SEERRO(A1/0,"SAFE")'), "SAFE")
         self.assertEqual(eng.evaluate_formula('=CONTSE(A1:A2,"=20")'), 1)
 
+    def test_vault_agent_zero_trust_and_redaction(self):
+        from onixos.core.prompt_engine import PromptEngine, is_sensitive_command
+
+        pol = PermissionPolicy(domain="work", role="operator")
+        router = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        res = router.execute(
+            Intent("x", "", [Action("vault", "seal", {"key": "token_ci", "value": "sec-42", "passphrase": "Master!42"})]),
+            confirm_fn=lambda _a: True,
+        )
+        self.assertIn("Encrypt-then-MAC", res)
+        opened = router.execute(Intent("x", "", [Action("vault", "unseal", {"key": "token_ci", "passphrase": "Master!42"})]))
+        self.assertIn("sec-42", opened)
+        self.assertTrue(is_sensitive_command("cofre selar k v p"))
+        self.assertTrue(is_sensitive_command("cofre abrir k p"))
+        pe = PromptEngine()
+        pe.record("cofre selar k segredo senha")
+        self.assertNotIn("segredo", " ".join(pe.history))
+
 
 if __name__ == "__main__":
     unittest.main()

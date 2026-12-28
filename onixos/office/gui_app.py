@@ -290,6 +290,10 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
     f_cb.bind("<<ComboboxSelected>>", update_writer_font)
     s_cb.bind("<<ComboboxSelected>>", update_writer_font)
 
+    def insert_table_md():
+        w_text.insert(tk.INSERT, "\n| Coluna 1 | Coluna 2 | Status |\n| --- | --- | --- |\n| Item A | 100 | OK |\n")
+        sync_writer_stats()
+
     for lbl, fn in (
         ("B", lambda: toggle_tag("bold")),
         ("I", lambda: toggle_tag("italic")),
@@ -297,6 +301,8 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
         ("H1", lambda: insert_prefix("# ")),
         ("H2", lambda: insert_prefix("## ")),
         ("Lista", lambda: insert_prefix("- ")),
+        ("Check", lambda: insert_prefix("- [ ] ")),
+        ("Tabela", insert_table_md),
         ("Esq", lambda: apply_align("align_left")),
         ("Centro", lambda: apply_align("align_center")),
         ("Dir", lambda: apply_align("align_right")),
@@ -327,6 +333,32 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
 
     c_fxbar = tk.Frame(tab_calc, bg=p["card"])
     c_fxbar.pack(fill=tk.X)
+
+    c_quickfx = tk.Frame(tab_calc, bg=p["surface"])
+    c_quickfx.pack(fill=tk.X)
+    tk.Label(c_quickfx, text="Formulas rapidas:", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(side=tk.LEFT, padx=(8, 4), pady=2)
+    for flbl, ftpl in (
+        ("SOMA", "=SOMA(B2:B11)"),
+        ("MEDIA", "=ARRED(MEDIA(B2:F2),1)"),
+        ("SE", '=SE(G2>=9,"ELITE","ALTO")'),
+        ("CONTSE", '=CONTSE(H2:H11,"ELITE")'),
+        ("SOMASE", '=SOMASE(H2:H11,"ELITE",G2:G11)'),
+        ("PROCV", '=PROCV("Onix OS",A2:G11,7)'),
+        ("PROCX", '=PROCX(MAX(G2:G11),G2:G11,A2:A11,"N/D")'),
+        ("SEERRO", '=SEERRO(B2/C2,0)'),
+    ):
+        tk.Button(
+            c_quickfx,
+            text=flbl,
+            command=lambda t=ftpl: (fx_var.set(t), fx_entry.focus_set()),
+            bg=p["card"],
+            fg=p["cyan"],
+            font=("Consolas", 7, "bold"),
+            relief=tk.FLAT,
+            padx=6,
+            pady=1,
+            cursor="hand2",
+        ).pack(side=tk.LEFT, padx=2, pady=2)
 
     active_ref_lbl = tk.Label(c_fxbar, text="A1", bg=p["title_active"], fg=p["cyan"], font=("Consolas", 9, "bold"), width=5, pady=4)
     active_ref_lbl.pack(side=tk.LEFT, padx=(8, 4), pady=4)
@@ -724,6 +756,15 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
         deck_state["idx"] = max(0, deck_state["idx"] - 1)
         sync_slide_list()
 
+    def slide_move(delta: int):
+        slides = deck_state["deck"].slides
+        idx = deck_state["idx"]
+        tgt = idx + delta
+        if 0 <= tgt < len(slides):
+            slides[idx], slides[tgt] = slides[tgt], slides[idx]
+            deck_state["idx"] = tgt
+            sync_slide_list()
+
     def slide_present():
         apply_slide_edits()
         pres = tk.Toplevel(root)
@@ -772,6 +813,8 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
     tk.Button(s_bar, text="Novo", command=lambda: (deck_state.__setitem__("deck", OnixSlidesDeck.from_template(dtpl_var.get())), deck_state.__setitem__("idx", 0), sync_slide_list()), bg=p["card"], fg=p["cyan"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
     tk.Button(s_bar, text="+ Slide", command=slide_add, bg=p["card"], fg=p["text"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=2)
     tk.Button(s_bar, text="Duplicar", command=slide_dup, bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=2)
+    tk.Button(s_bar, text="Subir", command=lambda: slide_move(-1), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=6, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=1)
+    tk.Button(s_bar, text="Descer", command=lambda: slide_move(1), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=6, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=1)
     tk.Button(s_bar, text="Excluir", command=slide_del, bg=p["card"], fg=p["crimson"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=2)
     tk.Button(s_bar, text="Salvar", command=lambda: slide_save("native"), bg=p["emerald"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
     tk.Button(s_bar, text="Exportar .HTML", command=lambda: slide_save("html"), bg=p["violet"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=2)

@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] — Release Completo Multi-Camadas (11 Agentes)
+### Adicionado
+- **VaultAgent (`cofre status|listar|selar|abrir`):** 11o agente fechado expondo o cofre criptográfico PBKDF2 + Encrypt-then-MAC com confirmação `s/N`, bloqueio por RBAC/domínio (`viewer`/`auditor`/`untrusted`) e redação automática de credenciais no histórico do `PromptEngine`.
+- **Templates Enterprise no PromptEngine:** `@diagnostico-enterprise` e `@office-benchmark`; atalhos `/doctor`, `/siem` e `/vault` no Console REPL.
+- **Onix Desktop Concept OS v1.2:** integração direta de *System Doctor* (`Ctrl+Shift+D`), *SIEM CEF*, *Snapshot NixOS* e *Cofre Criptográfico* no Centro de Segurança, Control Center e Spotlight; exibição do papel RBAC nas Configurações.
+- **Onix Office Suite v1.2:** barra de fórmulas rápidas em 1 clique no Calc, botões *Checklist* e *Tabela* no Writer, e reordenação *Subir/Descer* de slides no Impress.
+- **Web Spatial Shell v1.2:** seletor ao vivo de **Papel RBAC (`ROLE: OPERATOR|AUDITOR|VIEWER|ADMIN`)** na Dynamic Island junto ao domínio, propagado para `server.mjs`, com botões rápidos `DOC`, `CEF` e `VAULT` no Dock.
+
 ## [1.1.0] — Release Profissional / Enterprise
 ### Adicionado
 - **RBAC Zero-Trust (`--role viewer|auditor|operator|admin`):** defesa em profundidade combinada com os domínios de segurança (`--domain work|vault|untrusted|soc`).

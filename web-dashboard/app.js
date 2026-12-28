@@ -7,6 +7,7 @@
   const inputEl = document.getElementById('cmd-input');
   const modeEl = document.getElementById('sel-mode');
   const domainEl = document.getElementById('sel-domain');
+  const roleEl = document.getElementById('sel-role');
   const dryEl = document.getElementById('chk-dryrun');
   const pulseEl = document.getElementById('core-pulse');
   const clockEl = document.getElementById('island-clock');
@@ -39,6 +40,12 @@
     domainEl.addEventListener('change', () => {
       domainEl.dataset.dom = domainEl.value;
       append(`\n[DOMINIO] Alternado para '${domainEl.value.toUpperCase()}' (politica Qubes/OpenBSD aplicada aos proximos comandos).\n`);
+    });
+  }
+
+  if (roleEl) {
+    roleEl.addEventListener('change', () => {
+      append(`\n[RBAC] Papel alterado para '${roleEl.value.toUpperCase()}' nos proximos comandos.\n`);
     });
   }
 
@@ -98,8 +105,9 @@
     const cmd = String(command || '').trim();
     if (!cmd) return;
     const dom = domainEl ? domainEl.value : 'work';
+    const role = roleEl ? roleEl.value : 'operator';
     if (pulseEl) pulseEl.classList.add('busy');
-    append(`\nonix[${dom}]> ${cmd}${dryEl.checked ? '  [DRY-RUN]' : ''}\n`);
+    append(`\nonix[${role}@${dom}]> ${cmd}${dryEl.checked ? '  [DRY-RUN]' : ''}\n`);
     try {
       const res = await fetch('/api/exec', {
         method: 'POST',
@@ -111,6 +119,7 @@
           command: cmd,
           mode: modeEl.value,
           domain: dom,
+          role: role,
           dryRun: dryEl.checked,
         }),
       });
@@ -120,7 +129,7 @@
       }
       append(`${data.output || data.error || '(sem saida)'}\n`);
       if (typeof data.elapsed_ms === 'number') {
-        append(`--- concluido em ${data.elapsed_ms} ms | dom=${data.security_domain || dom} | SHA-256: ${data.audit_chain_ok ? 'OK' : 'ALERTA'} ---\n`);
+        append(`--- concluido em ${data.elapsed_ms} ms | role=${data.role || role} dom=${data.security_domain || dom} | SHA-256: ${data.audit_chain_ok ? 'OK' : 'ALERTA'} ---\n`);
       }
       refreshReport();
     } catch (err) {
@@ -197,7 +206,11 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
+    { label: 'System Doctor — Diagnóstico Profissional (8 Pilares)', cmd: 'sistema doctor' },
+    { label: 'Plano: Diagnóstico Enterprise Completo', cmd: '@diagnostico-enterprise' },
     { label: 'Snapshot Declarativo de Estado (NixOS SHA-256)', cmd: 'sistema snapshot' },
+    { label: 'Exportar Trilha de Auditoria SIEM CEF', cmd: 'auditoria siem 15' },
+    { label: 'Cofre Criptográfico Local (Status HMAC)', cmd: 'cofre status' },
     { label: 'Planilha Benchmark dos Melhores SOs do Mundo', cmd: 'office calc docs/benchmark_sistemas_operacionais.onixsheet' },
     { label: 'Relatório Executivo de Segurança', cmd: 'relatorio' },
     { label: 'Plano: Auditoria Completa Multi-Agente', cmd: '@auditoria-completa' },

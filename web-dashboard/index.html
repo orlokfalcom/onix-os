@@ -37,6 +37,12 @@
         <option value="untrusted">DOM: UNTRUSTED</option>
         <option value="soc">DOM: SOC</option>
       </select>
+      <select id="sel-role" class="domain-select" title="Papel RBAC Zero-Trust">
+        <option value="operator">ROLE: OPERATOR</option>
+        <option value="auditor">ROLE: AUDITOR</option>
+        <option value="viewer">ROLE: VIEWER</option>
+        <option value="admin">ROLE: ADMIN</option>
+      </select>
       <button id="btn-palette" class="btn-island" type="button" title="Abrir Command Palette (Ctrl+K)">
         AI Command <kbd>Ctrl+K</kbd>
       </button>
@@ -112,21 +118,22 @@
       <aside class="glass-card rail">
         <div class="section-head">
           <h2>Módulos &amp; Planos</h2>
-          <span class="tag-micro">10 AGENTES</span>
+          <span class="tag-micro">11 AGENTES</span>
         </div>
         <div class="rail-list">
+          <button class="rail-btn" data-cmd="sistema doctor">System Doctor (8 Pilares)</button>
           <button class="rail-btn" data-cmd="relatorio">Relatório Executivo</button>
           <button class="rail-btn" data-cmd="sistema snapshot">Snapshot Declarativo (NixOS)</button>
+          <button class="rail-btn" data-cmd="auditoria siem 10">Exportar SIEM CEF</button>
+          <button class="rail-btn" data-cmd="cofre status">Cofre Criptográfico (HMAC)</button>
           <button class="rail-btn" data-cmd="office calc docs/benchmark_sistemas_operacionais.onixsheet">Planilha: Benchmark SOs</button>
           <button class="rail-btn" data-cmd="nativos">Motores Poliglotas (FFI)</button>
           <button class="rail-btn" data-cmd="hardening">Postura &amp; Hardening</button>
-          <button class="rail-btn" data-cmd="auditoria">Verificar Cadeia SHA-256</button>
           <button class="rail-btn" data-cmd="escudo matriz">Escudo: Matriz de Ameaças</button>
-          <button class="rail-btn" data-cmd="escudo persistencia">Escudo: Persistência &amp; Hijack</button>
           <button class="rail-btn" data-cmd="processos">Processos &amp; Memória</button>
           <button class="rail-btn" data-cmd="hardware inventario">Hardware &amp; Discos</button>
           <button class="rail-btn" data-cmd="rede firewall">Rede &amp; Firewall</button>
-          <button class="rail-btn" data-cmd="@auditoria-so">Plano: Auditoria de SO</button>
+          <button class="rail-btn" data-cmd="@diagnostico-enterprise">Plano: Diagnóstico Enterprise</button>
           <button class="rail-btn" data-cmd="@auditoria-completa">Plano: Auditoria Completa</button>
           <button class="rail-btn" data-cmd="@contra-espionagem">Plano: Contra-Espionagem</button>
         </div>
@@ -172,12 +179,13 @@
   </main>
 
   <nav class="floating-dock" aria-label="Concept OS Dock">
-    <button class="dock-pill-btn" data-cmd="sistema" title="Sistema">SYS</button>
+    <button class="dock-pill-btn" data-cmd="sistema doctor" title="System Doctor">DOC</button>
     <button class="dock-pill-btn" data-cmd="sistema snapshot" title="Snapshot Declarativo NixOS">SNAP</button>
+    <button class="dock-pill-btn" data-cmd="auditoria siem 10" title="SIEM CEF Export">CEF</button>
+    <button class="dock-pill-btn" data-cmd="cofre status" title="Cofre Criptografico">VAULT</button>
     <button class="dock-pill-btn" data-cmd="office calc docs/benchmark_sistemas_operacionais.onixsheet" title="Onix Calc Benchmark SOs">CALC</button>
     <button class="dock-pill-btn" data-cmd="relatorio" title="Relatorio Executivo">SEC</button>
     <button class="dock-pill-btn" data-cmd="processos" title="Monitor de Processos">PROC</button>
-    <button class="dock-pill-btn" data-cmd="hardware inventario" title="Inventario Hardware">HW</button>
     <button class="dock-pill-btn" data-cmd="rede firewall" title="Rede & Firewall">NET</button>
     <span class="dock-sep"></span>
     <button class="dock-pill-btn dock-accent" id="btn-dock-ai" type="button" title="Spotlight AI (Ctrl+K)">AI</button>

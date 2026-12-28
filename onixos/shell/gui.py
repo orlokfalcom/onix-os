@@ -1746,18 +1746,19 @@ class OnixDesktop:
 
             for lbl, fn in (
                 ("Relatorio Executivo", lambda: run_sec("defense", "security_report", {"fmt": "text"}, "Relatorio Executivo")),
+                ("System Doctor (8 Pilares)", lambda: run_sec("system", "doctor", {}, "System Doctor")),
+                ("Snapshot NixOS (SHA-256)", lambda: run_sec("system", "state_snapshot", {}, "Snapshot Declarativo")),
+                ("Exportar SIEM CEF", lambda: run_sec("defense", "siem_export", {"limit": 20}, "SIEM CEF")),
+                ("Cofre Criptografico", lambda: run_sec("vault", "status", {}, "Cofre Criptografico")),
                 ("Postura & Hardening", lambda: run_sec("defense", "hardening_check", {}, "Postura Defensiva")),
                 ("Motores Nativos (FFI)", lambda: run_sec("defense", "native_status", {}, "Motores Poliglotas")),
                 ("Hardening de Kernel", lambda: run_sec("linux", "kernel_hardening", {}, "Kernel Hardening")),
                 ("Auditoria SHA-256", lambda: run_sec("defense", "audit_verify", {}, "Cadeia SHA-256")),
-                ("Ultimos Eventos Log", lambda: run_sec("defense", "audit_tail", {"limit": 20}, "Ultimos 20 Eventos")),
                 ("FIM: Criar Baseline (s/N)", lambda: run_sec("defense", "fim_baseline", {"path": "."}, "FIM Baseline")),
                 ("FIM: Verificar Integridade", lambda: run_sec("defense", "fim_verify", {}, "FIM Verificacao")),
                 ("Scanner de Segredos", lambda: run_sec("defense", "secret_scan", {"path": "."}, "Scanner de Segredos")),
-                ("Analise de Entropia", lambda: run_sec("defense", "entropy_scan", {"path": "."}, "Entropia de Shannon")),
                 ("Escudo: Matriz Ameacas", lambda: run_sec("shield", "threat_matrix", {}, "Matriz de Contra-Medidas")),
                 ("Escudo: Persistencia", lambda: run_sec("shield", "persistence_audit", {}, "Auditoria Persistencia")),
-                ("Escudo: Exfiltracao", lambda: run_sec("shield", "net_exfil_audit", {}, "Auditoria Exfiltracao")),
                 ("Escudo: Verificar Canarios", lambda: run_sec("shield", "canary_check", {}, "Verificacao Canarios")),
                 ("Escudo: Prompt Shield...", run_prompt_shield),
             ):
@@ -1932,6 +1933,7 @@ class OnixDesktop:
                 tk.Button(act_row, text=al, command=afn, bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=6, pady=5, cursor="hand2").pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
 
             tk.Label(body, text="ACOES RAPIDAS ZERO-TRUST", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(10, 4))
+            tk.Button(body, text="Executar System Doctor (Ctrl+Shift+D)", command=lambda: (close_popups(), open_terminal("sistema doctor")), bg=p["card"], fg=p["cyan"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
             tk.Button(body, text="Gerar Snapshot Declarativo (NixOS SHA-256)", command=lambda: (close_popups(), open_terminal("sistema snapshot")), bg=p["card"], fg=p["emerald"], font=("Segoe UI", 8, "bold"), relief=tk.FLAT, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
             tk.Button(body, text="Abrir Onix Office (Planilha Benchmark SOs)", command=lambda: (close_popups(), launch_app("office")), bg=p["cyan"], fg="#05070E", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, pady=6, cursor="hand2").pack(fill=tk.X, pady=2)
 
@@ -1972,6 +1974,7 @@ class OnixDesktop:
             sec_info = [
                 "=== Politica Zero-Trust Ativa ===",
                 "  Dominio Seguranca : %s (%s)" % (dom_meta["label"], dom_meta["desc"]),
+                "  Papel RBAC        : %s" % str(getattr(self.router.policy, "role", pub.get("role", "operator"))).upper(),
                 "  Agentes fechados  : %d (%s)" % (len(self.router.agents), ", ".join(sorted(self.router.agents))),
                 "  Verbos proibidos  : %s" % ", ".join(sorted(self.router.policy.denied_verbs)),
                 "  Bloq. por dominio : %s" % (", ".join(sorted(self.router.policy.domain_denied_verbs)) or "nenhum"),
@@ -2004,6 +2007,7 @@ class OnixDesktop:
                 "  Ctrl + Tab           : Alternar foco entre janelas\n"
                 "  Ctrl + W             : Fechar janela ativa\n"
                 "  Ctrl + Shift + T     : Abrir Terminal Onix\n"
+                "  Ctrl + Shift + D     : Executar System Doctor\n"
                 % (self.config.version, self.core.name, self.origin),
             )
             ab_txt.configure(state=tk.DISABLED)
@@ -2121,6 +2125,9 @@ class OnixDesktop:
                 ("[APP] Central de Ajuda & Guias", lambda: launch_app("help")),
                 ("[WM]  Organizar Janelas em Cascata", lambda: (close_popups(), wm.arrange_cascade())),
                 ("[WM]  Organizar Janelas Lado a Lado (Tile)", lambda: (close_popups(), wm.arrange_tile())),
+                ("[DOCTOR] Executar System Doctor (8 Pilares)", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("[SIEM]   Exportar Trilha Auditoria CEF", lambda: (close_popups(), open_terminal("auditoria siem 10"))),
+                ("[COFRE]  Status do Cofre Criptografico", lambda: (close_popups(), open_terminal("cofre status"))),
             ]
             for tname, tmeta in sorted(PROMPT_TEMPLATES.items()):
                 catalog.append(("[PLANO] @%s - %s" % (tname, tmeta["description"][:44]), lambda tn=tname: (close_popups(), open_terminal("@" + tn))))
@@ -2315,6 +2322,7 @@ class OnixDesktop:
         root.bind("<Control-Tab>", lambda _e: (wm.cycle_focus(), "break")[1])
         root.bind("<Control-w>", lambda _e: (wm.close_focused(), "break")[1])
         root.bind("<Control-Shift-T>", lambda _e: launch_app("terminal"))
+        root.bind("<Control-Shift-D>", lambda _e: open_terminal("sistema doctor"))
         root.bind("<Alt-Left>", lambda _e: (snap_active("left"), "break")[1])
         root.bind("<Alt-Right>", lambda _e: (snap_active("right"), "break")[1])
         root.bind("<Alt-Up>", lambda _e: (snap_active("up"), "break")[1])
