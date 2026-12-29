@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -72,6 +72,7 @@ class Plan9VirtualFS:
             "/onix/timeline": self._read_timeline,
             "/onix/mcp": self._read_mcp,
             "/onix/compliance": self._read_compliance,
+            "/onix/ips": self._read_ips,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -198,6 +199,14 @@ class Plan9VirtualFS:
         hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
         res = evaluate_compliance(hub=hub, config=self.config, router=self.router_ref, audit_log=self.audit_log)
         return format_compliance_report(res, fmt="text")
+
+    def _read_ips(self) -> str:
+        ips = getattr(self.router_ref, "active_defense", None) if self.router_ref is not None else None
+        if ips is not None:
+            return ips.format_status()
+        from onixos.security.active_defense import ActiveDefenseEngine
+
+        return ActiveDefenseEngine().format_status()
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

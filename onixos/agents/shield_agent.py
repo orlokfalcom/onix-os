@@ -59,6 +59,10 @@ THREAT_COUNTERMEASURES = [
     ("Adulteracao de logs de auditoria", "Trilha SHA-256 encadeada + fsync + bloqueio de escrita em arquivos protegidos"),
     ("Execucao arbitraria / Escalacao", "Negar por padrao + lista negra absoluta + confirmacao s/N + systemd NoNewPrivileges"),
     ("Falha em cascata / DoS em agentes", "Supervisor + Circuit Breaker (/health) + EventBus (/events)"),
+    ("Reverse Shell / Command Injection / SSTI", "Anti-Evasao D8+ (Bidi/NFKC/URL/Base64) + 10 familias de deteccao"),
+    ("Ataque SSRF / Cloud Metadata (169.254.169.254)", "Guarda anti-SSRF + NoRedirectHandler em kali http/tls"),
+    ("Forca Bruta / Downgrade PBKDF2 no Cofre", "Lockout exponencial anti-brute-force + MIN_ITERATIONS + FileLock"),
+    ("Ataques Repetidos / Escalacao Continua", "ActiveDefenseEngine IDS/IPS (DEFCON 5..1 + Auto-Lockdown no Router)"),
 ]
 
 
@@ -87,6 +91,9 @@ class ShieldAgent(BaseAgent):
         "persistence_audit",
         "net_exfil_audit",
         "threat_matrix",
+        "ips_status",
+        "ips_lockdown",
+        "ips_release",
     }
 
     def __init__(self, config=None):
@@ -224,6 +231,8 @@ class ShieldAgent(BaseAgent):
         return "\n".join(lines)
 
     def do_prompt_shield(self, text="") -> str:
+        from onixos.security.active_defense import deep_threat_scan
+
         sample = str(text or "")
         if not sample:
             return "[ERRO] informe um texto para analisar (ex.: escudo analisar <texto>)"
@@ -235,20 +244,32 @@ class ShieldAgent(BaseAgent):
         if (tflags & 0x4) or "\x00" in sample:
             findings.append(("null_byte", "ALTO", "byte nulo embutido"))
 
+        seen = {f[0] for f in findings}
         for rule_id, sev, regex in INJECTION_RULES:
-            if regex.search(sample):
+            if regex.search(sample) and rule_id not in seen:
                 findings.append((rule_id, sev, "padrao suspeito identificado"))
+                seen.add(rule_id)
+
+        deep = deep_threat_scan(sample)
+        sev_pt = {"CRITICAL": "CRITICO", "HIGH": "ALTO", "MEDIUM": "MEDIO", "LOW": "MEDIO"}
+        for item in deep["findings"]:
+            rid = item["rule"]
+            if rid not in seen and not (rid == "trojan_source_bidi" and "trojan_source_unicode" in seen):
+                extra = " (evasao decodificada)" if deep["evasion_detected"] else ""
+                findings.append((rid, sev_pt.get(item["severity"], "ALTO"), "detector profundo anti-hacker" + extra))
+                seen.add(rid)
 
         if not findings:
-            return "[OK] Prompt Shield: texto LIMPO (nenhum indicador de injection, Trojan Source ou exfiltracao)."
+            return "[OK] Prompt Shield: texto LIMPO (nenhum indicador de injection, reverse shell, SSRF, SQLi ou Trojan Source)."
 
         rank = {"MEDIO": 1, "ALTO": 2, "CRITICO": 3}
         worst = max(findings, key=lambda x: rank.get(x[1], 0))[1]
         lines = [
-            "[ALERTA] Prompt Shield - Nivel de ameaca: %s (%d indicador(es)):" % (worst, len(findings))
+            "[ALERTA] Prompt Shield - Nivel de ameaca: %s (%d indicador(es)%s):"
+            % (worst, len(findings), ", evasao detectada" if deep["evasion_detected"] else "")
         ]
         for rid, sev, desc in findings:
-            lines.append("  [%-7s] %-22s %s" % (sev, rid, desc))
+            lines.append("  [%-7s] %-24s %s" % (sev, rid, desc))
         lines.append("Contra-medida: entrada bloqueada/sanitizada antes de alcancar agentes.")
         return "\n".join(lines)
 
@@ -364,5 +385,29 @@ class ShieldAgent(BaseAgent):
     def do_threat_matrix(self) -> str:
         lines = ["=== Matriz de Contra-Medidas Ativas do Onix OS ==="]
         for threat, defense in THREAT_COUNTERMEASURES:
-            lines.append("  %-38s -> %s" % (threat, defense))
+            lines.append("  %-46s -> %s" % (threat, defense))
         return "\n".join(lines)
+
+    def _get_ips(self):
+        rref = getattr(self, "_router_ref", None)
+        ips = getattr(rref, "active_defense", None)
+        if ips is not None:
+            return ips
+        from onixos.security.active_defense import ActiveDefenseEngine
+
+        return ActiveDefenseEngine()
+
+    def do_ips_status(self) -> str:
+        return self._get_ips().format_status()
+
+    def do_ips_lockdown(self, reason: str = "lockdown manual solicitado pelo operador") -> str:
+        rref = getattr(self, "_router_ref", None)
+        eb = getattr(rref, "event_bus", None)
+        self._get_ips().trigger_lockdown(reason=reason, event_bus=eb)
+        return "[LOCKDOWN-IPS] Contencao ativa DEFCON 1 acionada: %s" % reason
+
+    def do_ips_release(self) -> str:
+        rref = getattr(self, "_router_ref", None)
+        eb = getattr(rref, "event_bus", None)
+        self._get_ips().release_lockdown(event_bus=eb)
+        return "[OK] Modo Lockdown IPS desativado (DEFCON 5 - NORMAL)."

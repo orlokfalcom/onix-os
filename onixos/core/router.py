@@ -15,6 +15,7 @@ from onixos.core.event_bus import EventBus
 from onixos.core.logging_core import log_recoverable
 from onixos.core.smf_reincarnator import ServiceGraphManager
 from onixos.core.supervisor import AgentSupervisor
+from onixos.security.active_defense import ActiveDefenseEngine
 from onixos.security.capabilities import CapabilityBroker
 from onixos.security.permissions import PermissionPolicy
 from onixos.security.unix_pledge import PledgeUnveilGuard
@@ -25,6 +26,27 @@ AGENT_FMRI_MAP = {
     "secops": "svc:/onix/agent-secops:default",
     "office": "svc:/onix/office-engine:default",
 }
+
+
+LOCKDOWN_SAFE_VERBS = frozenset({
+    "ips_status",
+    "ips_release",
+    "audit_verify",
+    "audit_tail",
+    "canary_check",
+    "threat_matrix",
+    "compliance_audit",
+    "doctor",
+    "watchdog",
+    "timeline",
+    "time_diff",
+    "time_proof",
+    "hub_status",
+    "mcp_status",
+    "pledge_status",
+    "veriexec_audit",
+    "plan9_read",
+})
 
 
 class Router:
@@ -40,6 +62,7 @@ class Router:
         smf=None,
         cap_broker=None,
         time_travel=None,
+        active_defense=None,
     ):
         if isinstance(agents, dict):
             self.agents = dict(agents)
@@ -54,6 +77,7 @@ class Router:
         self.smf = smf or ServiceGraphManager(max_reincarnations=3)
         self.cap_broker = cap_broker or CapabilityBroker()
         self.time_travel = time_travel
+        self.active_defense = active_defense or ActiveDefenseEngine()
         for ag in self.agents.values():
             try:
                 setattr(ag, "_router_ref", self)
@@ -119,6 +143,18 @@ class Router:
                 get_dtrace_engine().fire("onix:policy:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
                 self._audit(action, "DENY", reason)
                 self._record_tt(action, "DENY", 0.0, None, reason)
+                if str(action.verb).lower() in getattr(self.policy, "denied_verbs", set()):
+                    self.active_defense.record_incident(
+                        "denied_destructive_verb", "CRITICAL", "%s.%s" % (action.agent, action.verb), "router", self.event_bus
+                    )
+                results.append(msg)
+                continue
+
+            # Enforcement IPS Auto-Lockdown (bloqueia operacoes nao-essenciais durante contencao ativa)
+            if self.active_defense.lockdown_active and str(action.verb).lower() not in LOCKDOWN_SAFE_VERBS:
+                msg = "[LOCKDOWN-IPS] %s bloqueado: sistema em contencao ativa DEFCON 1 (use 'escudo liberar' com s/N)." % desc
+                self._audit(action, "DENY", "ips_lockdown")
+                self._record_tt(action, "DENY", 0.0, None, "ips_lockdown")
                 results.append(msg)
                 continue
 
@@ -128,6 +164,7 @@ class Router:
                 get_dtrace_engine().fire("onix:pledge:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
                 self._audit(action, "DENY", pl_reason)
                 self._record_tt(action, "DENY", 0.0, None, pl_reason)
+                self.active_defense.record_incident("pledge_violation", "HIGH", pl_reason, "router", self.event_bus)
                 results.append(pl_reason)
                 continue
 
@@ -141,6 +178,7 @@ class Router:
                     msg = "[NEGADO] seL4 capability - %s" % cap_reason
                     get_dtrace_engine().fire("onix:sel4:cap:deny", 0.0, cap_reason)
                     self._audit(action, "DENY", cap_reason)
+                    self.active_defense.record_incident("sel4_cap_violation", "HIGH", cap_reason, "router", self.event_bus)
                     results.append(msg)
                     continue
 

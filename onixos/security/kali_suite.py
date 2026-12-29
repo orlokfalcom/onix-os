@@ -7,6 +7,7 @@ deteccao nativa de Kali Linux / Win-KeX / metapackages) sob politica Zero-Trust.
 """
 
 import hashlib
+import ipaddress
 import math
 import os
 import platform
@@ -17,6 +18,7 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from onixos.security.native_bridge import get_native_bridge
@@ -242,14 +244,55 @@ def local_port_audit(host: str = "127.0.0.1", ports: list = None, timeout: float
     return {"host": h, "scanned": len(port_list[:40]), "open_ports": open_ports}
 
 
+CLOUD_METADATA_HOSTS = frozenset({
+    "169.254.169.254",
+    "169.254.170.2",
+    "metadata.google.internal",
+    "metadata.goog",
+    "fd00:ec2::254",
+})
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def validate_safe_audit_url(url: str) -> str:
+    """Protecao anti-SSRF: bloqueia file://, gopher://, Cloud Metadata e IPs privados nao-loopback."""
+    raw = str(url or "").strip()
+    if "://" in raw:
+        scheme = raw.split("://", 1)[0].lower()
+        if scheme not in ("http", "https"):
+            raise PermissionError("esquema URL bloqueado por protecao anti-SSRF: %s://" % scheme)
+        u = raw
+    else:
+        u = "https://" + raw
+
+    parsed = urllib.parse.urlparse(u)
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("host invalido na URL: %s" % raw)
+    if host in CLOUD_METADATA_HOSTS:
+        raise PermissionError("alvo bloqueado por protecao anti-SSRF (Cloud Metadata): %s" % host)
+
+    if host not in LOOPBACK_HOSTS:
+        try:
+            ip_obj = ipaddress.ip_address(host)
+            if ip_obj.is_private or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved:
+                raise PermissionError("IP interno/privado bloqueado por protecao anti-SSRF: %s" % host)
+        except ValueError:
+            pass
+    return u
+
+
 def http_headers_audit(url: str, timeout: float = 5.0) -> dict:
-    """Audita cabecalhos HTTP defensivos (HSTS, CSP, X-Frame-Options, etc.)."""
-    u = str(url or "").strip()
-    if not u.startswith(("http://", "https://")):
-        u = "https://" + u
-    req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "OnixOS-SecOps-Audit/2.2"})
+    """Audita cabecalhos HTTP defensivos (HSTS, CSP, X-Frame-Options, etc.) sob guarda anti-SSRF."""
+    u = validate_safe_audit_url(url)
+    req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "OnixOS-SecOps-Audit/5.4"})
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = opener.open(req, timeout=timeout)
     except urllib.error.HTTPError as he:
         resp = he
     try:
@@ -281,11 +324,12 @@ def http_headers_audit(url: str, timeout: float = 5.0) -> dict:
 
 
 def tls_cert_audit(host: str, port: int = 443, timeout: float = 5.0) -> dict:
-    """Audita versao TLS, cifra negociada e certificado X.509 de um endpoint."""
+    """Audita versao TLS, cifra negociada e certificado X.509 de um endpoint sob guarda anti-SSRF."""
     h = str(host or "").strip()
     if "://" in h:
         h = h.split("://", 1)[1]
     h = h.split("/", 1)[0].split(":", 1)[0]
+    validate_safe_audit_url("https://%s:%d/" % (h, int(port or 443)))
     ctx = ssl.create_default_context()
     with socket.create_connection((h, int(port)), timeout=timeout) as sock:
         with ctx.wrap_socket(sock, server_hostname=h) as ssock:

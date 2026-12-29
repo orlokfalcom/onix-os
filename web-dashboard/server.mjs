@@ -485,7 +485,7 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/5.3.0 (node-esm)',
+        gateway: 'onix-web-dashboard/5.4.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
         mcp_persistent_worker: true,
@@ -691,7 +691,7 @@ async function runSelftest() {
     });
     const mcpWarmMs = Date.now() - tMcp2;
     const mcpTools = await mcpToolsRes.json();
-    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 17) {
+    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 18) {
       throw new Error('MCP tools/list falhou em /mcp');
     }
 

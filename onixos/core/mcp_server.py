@@ -154,6 +154,13 @@ MCP_TOOLS_SPEC = (
         "verb": "compliance_audit",
         "inputSchema": {"type": "object", "properties": {"fmt": {"type": "string", "enum": ["text", "json"]}}},
     },
+    {
+        "name": "onix_ips_status",
+        "description": "Consulta o motor IDS/IPS ativo (nivel DEFCON 5..1, incidentes recentes e modo Auto-Lockdown).",
+        "agent": "shield",
+        "verb": "ips_status",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 )
 
 MCP_RESOURCES_SPEC = (
@@ -161,6 +168,7 @@ MCP_RESOURCES_SPEC = (
     ("onix:///onix/brain", "Onix IA 16D Brain", "Status do Connectoma 16D e memoria"),
     ("onix:///onix/timeline", "Time-Travel Timeline", "Linha do tempo de checkpoints e rollbacks"),
     ("onix:///onix/compliance", "Compliance Audit", "Score executivo NIST/OWASP/ISO27001/CIS"),
+    ("onix:///onix/ips", "Active Defense IDS/IPS", "Nivel DEFCON, ataques bloqueados e Auto-Lockdown"),
     ("onix:///onix/pledge", "OpenBSD Pledge/Unveil", "Promessas ativas no Router"),
     ("onix:///onix/watchdog", "SystemWatchdog", "Saude e auto-cura SMF/Veriexec/Time-Travel"),
     ("onix:///onix/ecosystem", "20-Tool Ecosystem", "Inventario NATIVE_BIN + STDLIB_BUILTIN"),
@@ -296,6 +304,15 @@ class OnixMCPServer:
             d8 = scan_d8_cyber_immunity(joined)
             if d8["threats_count"] > 0:
                 self.stats["blocked_d8"] += 1
+                ips = getattr(self.hub.router, "active_defense", None)
+                if ips is not None:
+                    ips.record_incident(
+                        "mcp_d8_attack",
+                        "CRITICAL" if d8["risk_level"] == "CRITICO" else "HIGH",
+                        "%s -> %s" % (tname, ", ".join(d8["threats"])),
+                        source="mcp",
+                        event_bus=getattr(self.hub.router, "event_bus", None),
+                    )
                 return self._ok(req_id, {
                     "isError": True,
                     "content": [{

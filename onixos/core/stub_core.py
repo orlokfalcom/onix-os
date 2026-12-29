@@ -43,7 +43,7 @@ HELP_TEXT = (
     "  hexdump <arquivo> [bytes]\n"
     "  cabecalho <arquivo>\n"
     "Contra-espionagem e contra-medidas:\n"
-    "  escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz\n"
+    "  escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz | ips | lockdown | liberar\n"
     "Base Linux / hardening / forense:\n"
     "  linux info | servicos | kernel | forense | privacidade | recursos | systemd | compat\n"
     "Prompts avancados:\n"
@@ -813,13 +813,25 @@ class StubCore(AICore):
                 intent.actions.append(
                     Action("shield", "net_exfil_audit", {}, description="auditoria anti-exfiltracao")
                 )
+            elif sub in ("ips", "ids", "defcon"):
+                intent.reply = "Consultando Motor IDS/IPS Ativo (DEFCON / Auto-Lockdown)..."
+                intent.actions.append(Action("shield", "ips_status", {}, description="status IPS ativo"))
+            elif sub == "lockdown":
+                intent.reply = "Acionando Contencao Ativa DEFCON 1 (IPS Lockdown)..."
+                intent.actions.append(Action("shield", "ips_lockdown", {"reason": arg or "lockdown manual"}, description="ativar lockdown IPS"))
+            elif sub in ("liberar", "release", "desbloquear"):
+                intent.reply = "Desativando Modo Lockdown IPS (requer s/N)..."
+                intent.actions.append(Action("shield", "ips_release", {}, description="liberar lockdown IPS"))
             elif sub in ("matriz", "matrix"):
                 intent.reply = "Carregando matriz de contra-medidas ativas..."
                 intent.actions.append(
                     Action("shield", "threat_matrix", {}, description="matriz de contra-medidas")
                 )
             else:
-                intent.reply = "Uso: escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz"
+                intent.reply = "Uso: escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz | ips | lockdown | liberar"
+        elif cmd in ("ips", "defcon"):
+            intent.reply = "Consultando Motor IDS/IPS Ativo (DEFCON / Auto-Lockdown)..."
+            intent.actions.append(Action("shield", "ips_status", {}, description="status IPS ativo"))
         elif cmd == "linux":
             sub = rest.split()[0].lower() if rest else "info"
             mapping = {

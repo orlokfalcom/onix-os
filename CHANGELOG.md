@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [5.4.0] — Defesa Ativa IDS/IPS (DEFCON + Auto-Lockdown), Anti-Evasão (10 Famílias), Anti-SSRF, Fix Canários eBPF & Anti-Brute-Force no Cofre
+### Corrigido (Bugs de Segurança)
+- **Bug de Detecção de Canários no Runtime Watch (`onixos/security/ebpf_watch.py`):** corrigido mismatch `dict` vs `list` em `db["canaries"]` e adicionada validação SHA-256 para detectar tanto remoção quanto adulteração de honeytokens.
+- **Proteção Anti-SSRF & Anti-Redirect (`onixos/security/kali_suite.py`):** `http_headers_audit` e `tls_cert_audit` agora bloqueiam esquemas não-HTTP (`file://`, `gopher://`), Cloud Metadata (`169.254.169.254`, `metadata.google.internal`), IPs privados RFC1918 não-loopback e redirecionamentos SSRF (`_NoRedirectHandler`).
+- **Anti-Brute-Force & Anti-Downgrade PBKDF2 no Cofre (`onixos/security/vault.py`):** lockout exponencial após 5 falhas em `unseal()`, `InterProcessFileLock` no `_save()` e verificação mínima de iterações PBKDF2.
+### Adicionado
+- **Motor de Defesa Ativa IDS/IPS (`onixos/security/active_defense.py`):**
+  - Camada **Anti-Evasão** (remove Zero-Width/Bidi, normaliza NFKC, decodifica URL-encoding e inspeciona Base64) + detecção de **10 famílias de ataques hackers** (Reverse Shell, RCE, SQLi, XSS, SSRF, Path Traversal, SSTI, Credential Exfil, Prompt Injection, Trojan Source).
+  - Escala **DEFCON 5 → 1** e **Auto-Lockdown** automático no `Router` e `OnixMCPServer` (18ª ferramenta `onix_ips_status`, nó `9p /onix/ips`, comandos `escudo ips` / `escudo lockdown` / `escudo liberar` sob `s/N`).
+  - Suíte Red-Team dedicada `tests/test_cyber_defense_redteam.py` e 53º selftest em `onixos/selftest.py`.
+
 ## [5.3.0] — Endurecimento de Produção: Ed25519 Persistente, Worker MCP `< 5ms`, Memória Híbrida 64D, Modularização GUI & Smoke Test 11 Apps
 ### Adicionado & Aprimorado
 - **Time-Travel Ed25519 Persistente & GC de Blobs (`onixos/core/time_travel.py`):**

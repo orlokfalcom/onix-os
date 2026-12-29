@@ -276,7 +276,9 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v5.3 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Hub Unificado v5.4 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Active Defense IDS/IPS — Nível DEFCON & Auto-Lockdown', cmd: 'escudo ips' },
+    { label: 'Plan 9 9P: /onix/ips (Estado IDS/IPS)', cmd: '9p /onix/ips' },
     { label: 'Conformidade Internacional — NIST SP 800-207 / OWASP / ISO 27001 / CIS v8', cmd: 'compliance' },
     { label: 'Plano Executivo CISO — @auditoria-executiva', cmd: '@auditoria-executiva' },
     { label: 'Time-Travel Engine — Linha do Tempo (Diff / Proof / Rollback)', cmd: 'timeline' },
@@ -490,7 +492,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v5.3.0 // PERSISTENT MCP (<5ms), HYBRID 64D IA & COMPLIANCE\n' +
+    '  ONIX OS v5.4.0 // ACTIVE CYBER DEFENSE IPS, TIME-TRAVEL & MCP (18)\n' +
     '  Dica: Ctrl+K Command Palette | COMP, TIME ou MCP no Dock | OFFICE.\n' +
     '====================================================================\n'
   );
