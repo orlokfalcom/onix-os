@@ -237,7 +237,10 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v4.0 — Mapa dos 8 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Hub Unificado v5.0 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Time-Travel Engine — Linha do Tempo de Checkpoints & Rollback', cmd: 'timeline' },
+    { label: 'MCP Zero-Trust Kernel — Status, Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'Plan 9 9P: /onix/timeline (Checkpoints Reversíveis)', cmd: '9p /onix/timeline' },
     { label: 'Ecossistema Universal das 20 Ferramentas (NATIVE + STDLIB)', cmd: 'ferramentas' },
     { label: 'Portabilidade Universal Multi-SO & Standalone', cmd: 'plataforma' },
     { label: 'Trivy: Auditoria Supply-Chain, SBOM & Containerfile', cmd: 'trivy' },
@@ -444,8 +447,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v4.0.0 // UNIVERSAL STANDALONE AI-NATIVE OS (20 TOOLS + 16D)\n' +
-    '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
+    '  ONIX OS v5.0.0 // TIME-TRAVEL & MCP ZERO-TRUST AI-NATIVE OS\n' +
+    '  Dica: Ctrl+K para Command Palette | timeline | mcp | OFFICE Web.\n' +
     '====================================================================\n'
   );
   refreshReport();

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Orquestrador Windows -> WSL2/WSLg v4.1.0 para instalar, diagnosticar, abrir e gerenciar o Onix OS.
+    Orquestrador Windows -> WSL2/WSLg v5.0.0 para instalar, diagnosticar, abrir e gerenciar o Onix OS.
 .EXAMPLE
     .\scripts\setup_onix_wsl.ps1
     .\scripts\setup_onix_wsl.ps1 -CheckOnly

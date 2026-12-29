@@ -1,11 +1,13 @@
-# ONIX OS v4.1.0
+# ONIX OS v5.0.0
 
-### A Plataforma Operacional AI-Native, Local-First e Zero-Trust para Computação Soberana e Corporativa
+### A Plataforma Operacional AI-Native, Reversível, Local-First e Zero-Trust para Computação Soberana e Corporativa
 
-> **"A IA Decide. A Política Governa. O Sistema Executa com Prova Criptográfica."**
+> **"A IA Decide. A Política Governa. O Sistema Executa com Prova Criptográfica — e Reverte em 1 Comando."**
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-4.1.0-0ea5e9?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-5.0.0-0ea5e9?style=flat-square)
 ![Arquitetura](https://img.shields.io/badge/arquitetura-AI--Native%20Zero--Trust-8b5cf6?style=flat-square)
+![Time-Travel](https://img.shields.io/badge/execu%C3%A7%C3%A3o-Time--Travel%20Undo%20%26%20Replay-f59e0b?style=flat-square)
+![Protocolo](https://img.shields.io/badge/protocolo-MCP%20Zero--Trust%20Nativo-ec4899?style=flat-square)
 ![Dependências](https://img.shields.io/badge/depend%C3%AAncias%20externas-ZERO-10b981?style=flat-square)
 ![Operação](https://img.shields.io/badge/opera%C3%A7%C3%A3o-100%25%20Local--First%20%7C%20Offline-22c55e?style=flat-square)
 ![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20BSD%20%7C%20Standalone-334155?style=flat-square)
@@ -14,59 +16,61 @@
 
 ## Visão Executiva
 
-O **Onix OS** nasce para resolver o maior obstáculo da próxima década na computação empresarial: **como colocar Inteligência Artificial para operar estações de trabalho, documentos, redes e ambientes críticos sem perder controle, sem vazar dados para nuvens de terceiros e sem criar custos imprevisíveis por token**.
+O **Onix OS** nasce para resolver o maior obstáculo da próxima década na computação empresarial: **como colocar Inteligência Artificial para operar estações de trabalho, documentos, redes e ambientes críticos sem perder controle, sem risco de ações irreversíveis, sem vazar dados para nuvens de terceiros e sem criar custos imprevisíveis por token**.
 
-Enquanto soluções tradicionais conectam agentes de IA diretamente ao sistema operacional — expondo empresas a comandos destrutivos, *prompt injection* e perda de soberania — o **Onix OS** entrega um **ecossistema operacional unificado, local-first e governado por Zero-Trust**, pronto para rodar de forma independente em praticamente qualquer hardware ou sistema hospedeiro.
+Enquanto soluções tradicionais conectam agentes de IA diretamente ao sistema operacional — expondo empresas a comandos destrutivos, *prompt injection* e perda de soberania — o **Onix OS v5.0.0** entrega um **ecossistema operacional unificado, local-first, governado por Zero-Trust, equipado com Execução Reversível (*Time-Travel Undo & Replay*) e compatível nativamente com o padrão global MCP (*Model Context Protocol*)**.
 
 ---
 
 ## O Problema de Mercado & Nossa Proposta de Valor
 
-| Dor Crítica do Mercado | Como o Onix OS Resolve |
+| Dor Crítica do Mercado | Como o Onix OS v5.0.0 Resolve |
 | :--- | :--- |
-| **Risco inaceitável em agentes autônomos** | Separação estrita entre decisão cognitiva e execução operacional: nenhuma ação crítica ocorre sem política central, isolamento por domínio e confirmação humana verificável. |
+| **Medo de agentes autônomos causarem danos irreversíveis** | **Execução Reversível (*Time-Travel*):** toda operação crítica gera automaticamente um ponto de restauração verificado, permitindo desfazer mudanças atomicamente em 1 comando e simular cenários (*Replay Determinístico*) para auditoria. |
+| **Insegurança ao conectar agentes externos (IDEs, copilotos, agentes corporativos)** | **Kernel MCP Zero-Trust Nativo:** transforma o Onix OS em uma camada de execução blindada para qualquer cliente compatível com *Model Context Protocol*, operando em modo somente-leitura por padrão e protegido contra *prompt injection*. |
 | **Vazamento de dados e *vendor lock-in* em nuvem** | Operação **100% local-first e offline**, com inteligência proprietária embarcada e suporte opcional a motores locais — preservando conformidade com **LGPD, GDPR, ISO 27001 e ambientes *air-gapped***. |
 | **Explosão de OpEx em APIs e licenças fragmentadas** | Unifica em uma única plataforma leve o ambiente operacional, suíte Office completa, inteligência artificial local, defesa cibernética e governança — com **zero dependências externas obrigatórias**. |
 | **Complexidade de implantação em parques heterogêneos** | Empacotamento **standalone independente** e portável: instala e executa em Windows, Linux, macOS, BSD, WSL2/Kali e ambientes corporativos sem exigir infraestrutura pesada. |
 
 ---
 
-## Pilares da Plataforma
+## Recursos Implantados
 
-### 1. Inteligência Artificial Local-First Embarcada
-- Compreensão de linguagem natural, raciocínio estruturado, memória semântica local persistente e assistente de produtividade operando diretamente no dispositivo com latência de milissegundos.
-- Arquitetura modular preparada para operar totalmente offline ou acoplar modelos locais/corporativos sob demanda, sem dependência de APIs pagas.
+### Novidades da Versão `v5.0.0`
+- [x] **Execução Reversível (*Agentic Time-Travel*):** captura automática de pontos de restauração antes de modificações críticas, linha do tempo encadeada criptograficamente e **Rollback Atômico** em 1 comando sob confirmação humana e confinamento de diretórios.
+- [x] **Replay Determinístico & Prova Criptográfica:** reexecução simulada de passos históricos sob diferentes políticas/domínios de segurança para auditoria forense, com emissão de recibos assinados digitalmente.
+- [x] **Protocolo Universal MCP Zero-Trust Nativo (*Model Context Protocol*):** servidor e sandbox padrão da indústria (via fluxo local e gateway HTTP loopback autenticado) permitindo que copilotos, IDEs e agentes externos operem ferramentas do Onix OS com proteção anti-injeção, modo somente-leitura por padrão e reversão automática.
 
-### 2. Segurança Zero-Trust, Integridade & Auto-Cura
-- **Governança determinística *deny-by-default*:** controle de acesso por papéis (RBAC), compartimentação por domínios de segurança, confinamento de arquivos e bloqueio absoluto de operações destrutivas não autorizadas.
-- **Rastreabilidade verificável:** trilha de auditoria encadeada criptograficamente contra adulteração, verificação de integridade de execução, assinatura digital de artefatos e *watchdog* contínuo com auto-recuperação de serviços.
-- **Prontidão SecOps & DFIR:** conjunto nativo de defesa ativa, triagem forense, auditoria de postura, firewall aplicacional de saída e compatibilidade com fluxos profissionais de cibersegurança.
+### Inteligência Artificial Local-First & Automação
+- [x] **Núcleo Cognitivo Embarcado 100% Local:** compreensão de linguagem natural, raciocínio estruturado, memória semântica persistente, contexto conversacional multi-turno e busca semântica vetorial operando totalmente offline em milissegundos.
+- [x] **Camada de Voz & Síntese Offline:** suporte híbrido a síntese de voz local sem dependência de serviços em nuvem.
+- [x] **Planos Multi-Ação e Encadeamento Seguro:** execução orquestrada de diagnósticos, auditorias e fluxos corporativos com validação centralizada.
 
-### 3. Experiência Completa: Desktop, Spatial Web Shell & Onix Office Pro
-- **Ambiente Desktop Moderno:** área de trabalho completa com múltiplas janelas, alternância de temas e **11 aplicativos nativos integrados** (Terminal Zero-Trust, Estúdio Neural, Explorador de Arquivos, Monitor em Tempo Real, Centro de Segurança, Laboratório SecOps, Loja/Permissões de Apps e mais).
-- **Onix Office Pro Integrado:** criação e leitura nativa de documentos, planilhas avançadas (fórmulas, tabelas dinâmicas e gráficos) e apresentações em formatos padrão de mercado — com assistente de IA 100% local.
-- **Painel Executivo Web (Loopback Seguro):** interface moderna em navegador para telemetria em tempo real, relatórios executivos e automação corporativa.
+### Segurança Zero-Trust, Integridade & Cibersegurança
+- [x] **Governança *Deny-by-Default* & RBAC:** controle granular por papéis, compartimentação em múltiplos domínios de segurança, restrição monotônica de privilégios e bloqueio absoluto de operações destrutivas não autorizadas.
+- [x] **Confinamento de Arquivos & Proteção contra Payloads Maliciosos:** isolamento estrito de diretórios (*File Jail*) e proteção nativa contra ataques de *Prompt Injection*, *Zip Bomb*, *Zip Slip* e *XXE*.
+- [x] **Auditoria Criptográfica & Auto-Cura Contínua:** trilha de auditoria à prova de adulteração segura para acesso concorrente, verificação de integridade de execução, assinatura digital de artefatos, SBOM verificável e *watchdog* contínuo com auto-recuperação de serviços.
+- [x] **Suíte SecOps, DFIR & Contra-Espionagem:** triagem forense, detecção por regras defensivas, auditoria de cadeia de suprimentos, firewall aplicacional de saída, detecção de segredos/entropia, canários (*honeytokens*), exportação SIEM/OpenTelemetry e relatórios executivos HTML offline.
+- [x] **Cofre Criptográfico & Sincronização E2EE:** armazenamento cifrado e autenticado de segredos locais com proteção contra adulteração.
 
-### 4. Independência Tecnológica & Portabilidade Universal
-- **Zero dependências externas obrigatórias:** elimina riscos clássicos de cadeia de suprimentos (*supply-chain attacks*) e simplifica auditorias de segurança.
-- **Implantação flexível:** disponível como instalação standalone portátil, executável único, ambiente integrado em Linux/WSL2, imagem imutável de contêiner bootável ou mídia dedicada.
+### Experiência Desktop, Spatial Web Shell & Onix Office Pro
+- [x] **Ambiente Desktop Completo:** gerenciador de janelas moderno com temas selecionáveis, busca instantânea (*Spotlight*) e **11 aplicativos nativos integrados** (Terminal Zero-Trust, Estúdio Neural, Explorador de Arquivos, Monitor de Memória/Disco em Tempo Real, Centro de Segurança, Laboratório SecOps, Gerenciador de Permissões e mais).
+- [x] **Onix Office Pro Integrado com IA Local:** editor de documentos, planilhas profissionais (fórmulas, tabelas dinâmicas e gráficos) e apresentações com leitura/exportação em formatos padrão de mercado (incluindo DOCX, XLSX, PPTX e PDF).
+- [x] **Painel Executivo Web (Loopback Seguro):** interface moderna em navegador com telemetria ao vivo, alternância dinâmica de domínios/papéis, console protegido por token efêmero e gateway MCP local.
+
+### Independência Tecnológica, Confiabilidade & Implantação
+- [x] **Ecossistema Universal Híbrido (20+ Capacidades):** integração transparente com ferramentas modernas de IA, segurança e produtividade com fallback 100% embutido quando executadas em ambientes sem binários extras.
+- [x] **Zero Dependências Externas Obrigatórias:** operação limpa em Windows, Linux, macOS, BSD e WSL2/Kali sem exigir pacotes externos para iniciar ou validar o sistema.
+- [x] **Implantação Standalone, Pacote Portável Único & Imutabilidade A/B:** instalador independente multi-SO, geração de executável único portável, gerações imutáveis com rollback e instalador corporativo com atualização limpa para WSL2/WSLg.
 
 ---
 
 ## Mercados-Alvo & Modelos de Adoção
 
-- **Empresas B2B & Setores Regulados:** bancos, jurídico, saúde, energia, defesa e setor público que precisam de produtividade assistida por IA sob soberania total de dados.
-- **Equipes de Cibersegurança (SOC / Blue Team / DFIR):** estação padronizada com auditoria criptográfica, triagem local, relatórios executivos e integração pronta para SIEM/OpenTelemetry.
+- **Empresas B2B & Setores Regulados:** bancos, jurídico, saúde, energia, defesa e setor público que precisam de produtividade assistida por IA sob soberania total de dados e reversibilidade auditável.
+- **Equipes de Cibersegurança (SOC / Blue Team / DFIR):** estação padronizada com auditoria criptográfica, triagem local, replay forense, relatórios executivos e integração pronta para SIEM/OpenTelemetry.
+- **Infraestrutura para Agentes de IA (AI Governance & MCP Gateway):** camada segura para empresas conectarem agentes de mercado aos seus ambientes sem expor o sistema operacional a execuções descontroladas.
 - **Edge AI & Ambientes Isolados (*Air-Gapped*):** operação contínua em campo, indústrias ou redes restritas sem conexão obrigatória à internet.
-- **Licenciamento Corporativo, Appliance & White-Label:** base pronta para distribuição gerenciada em frotas, estações seguras e ofertas SaaS/On-Premise privadas.
-
----
-
-## Diferenciais Competitivos (*Moat*)
-
-1. **Unificação Real (SO + IA + Office + SecOps):** reduz o custo e a complexidade de contratar, integrar e auditar quatro categorias distintas de software.
-2. **Soberania com Zero Dependência de Terceiros:** opera integralmente sem nuvem obrigatória, sem bibliotecas externas críticas e sem exposição de propriedade intelectual.
-3. **Qualidade Verificável de Engenharia:** validação automatizada multiplataforma (Windows, Linux e macOS), testes de concorrência, defesa contra payloads maliciosos (*Zip Bomb*, *XXE*, *Prompt Injection*) e diagnóstico de prontidão em 1 comando.
 
 ---
 
@@ -84,10 +88,13 @@ python3 main.py --selftest
 # Abrir o Ambiente Desktop completo
 python3 main.py --gui
 
-# Abrir o Painel Executivo Web local (127.0.0.1)
+# Iniciar o Kernel MCP Zero-Trust nativo (Model Context Protocol)
+python3 main.py --mcp
+
+# Abrir o Painel Executivo Web local (127.0.0.1 + gateway MCP)
 node web-dashboard/server.mjs
 
-# Instalação standalone independente em qualquer sistema operacional
+# Verificar instalação standalone independente em qualquer sistema operacional
 python3 install_onix_standalone.py --check
 ```
 
@@ -101,4 +108,4 @@ Materiais executivos completos — incluindo **demonstração guiada ao vivo, ar
 
 ---
 
-© **ONIX OS v4.1.0**. Todos os direitos reservados.
+© **ONIX OS v5.0.0**. Todos os direitos reservados.

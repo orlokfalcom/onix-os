@@ -105,7 +105,13 @@ class StubCore(AICore):
                 Action("files", "meta_query", {"expr": rest, "path": "."}, description="buscar-meta %s" % (rest or "*"))
             )
         elif cmd == "escrever" and ":" in rest:
-            path, content = rest.split(":", 1)
+            if " : " in rest:
+                path, content = rest.split(" : ", 1)
+            elif len(rest) >= 3 and rest[1] == ":" and ":" in rest[2:]:
+                sep_i = rest.find(":", 2)
+                path, content = rest[:sep_i], rest[sep_i + 1 :]
+            else:
+                path, content = rest.split(":", 1)
             path, content = path.strip(), content.strip()
             if not path:
                 intent.reply = "Uso: escrever <arquivo> : <conteudo>"

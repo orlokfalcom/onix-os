@@ -545,7 +545,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         try:
             _, o_js = hub.run("hub json")
             hm = json.loads(o_js)
-            self.assertEqual(hm["schema"], "onix-system-hub/3.0")
+            self.assertEqual(hm["schema"], "onix-system-hub/5.0")
             self.assertEqual(hm["core"]["origin"], "onix")
             self.assertEqual(hm["subsystems"]["brain_16d"]["layers"], 512)
             self.assertEqual(hm["subsystems"]["agents_router"]["count"], 13)

@@ -141,6 +141,64 @@ function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role =
   });
 }
 
+function runMcpOnce(rpcPayload, { domain = '', role = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
+    const rawRole = String(role || process.env.ONIX_ROLE || '').trim().toLowerCase();
+    const args = [...PYTHON_CMD.prefixArgs, MAIN_PY];
+
+    const cfgPath =
+      process.env.ONIX_CONFIG ||
+      (process.platform !== 'win32' && PROJECT_ROOT.startsWith('/opt/') && fs.existsSync('/etc/onix/onix.json')
+        ? '/etc/onix/onix.json'
+        : '');
+    if (cfgPath && fs.existsSync(cfgPath)) {
+      args.push('--config', cfgPath);
+    }
+    if (['work', 'vault', 'untrusted', 'soc', 'gaming'].includes(rawDom)) {
+      args.push('--domain', rawDom);
+    }
+    if (['viewer', 'auditor', 'operator', 'admin'].includes(rawRole)) {
+      args.push('--role', rawRole);
+    }
+    args.push('--mcp-once');
+
+    const childEnv = { ...process.env };
+    if (!cfgPath && !childEnv.ONIX_AUDIT_LOG) {
+      try {
+        fs.accessSync(PROJECT_ROOT, fs.constants.W_OK);
+      } catch {
+        childEnv.ONIX_AUDIT_LOG = path.join(os.tmpdir(), 'onix_web_audit.jsonl');
+      }
+    }
+
+    const child = execFile(
+      PYTHON_CMD.bin,
+      args,
+      {
+        cwd: PROJECT_ROOT,
+        env: childEnv,
+        timeout: 20000,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        if (err && !stdout) {
+          return reject(new Error(stderr?.trim() || err.message));
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          reject(new Error((stdout || stderr || 'Resposta MCP invalida').trim()));
+        }
+      }
+    );
+    if (child.stdin) {
+      child.stdin.end(JSON.stringify(rpcPayload) + '\n');
+    }
+  });
+}
+
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
@@ -257,10 +315,38 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/1.0.0 (node-esm)',
+        gateway: 'onix-web-dashboard/5.0.0 (node-esm)',
         loopback_only: true,
+        mcp_endpoint: '/mcp',
         node_version: process.version,
       });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/mcp') {
+      const token = req.headers['x-onix-token'];
+      if (!timingSafeCompare(token, SESSION_TOKEN)) {
+        sendJson(res, 403, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32001, message: 'Token Zero-Trust ausente ou invalido.' },
+        });
+        return;
+      }
+      try {
+        const rpcBody = await readJsonBody(req, 32768);
+        const resp = await runMcpOnce(rpcBody, {
+          domain: req.headers['x-onix-domain'] || '',
+          role: req.headers['x-onix-role'] || '',
+        });
+        sendJson(res, 200, resp);
+      } catch (err) {
+        sendJson(res, 400, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32603, message: err.message },
+        });
+      }
       return;
     }
 
@@ -367,8 +453,36 @@ async function runSelftest() {
       headers: { 'X-Onix-Token': SESSION_TOKEN },
     });
     const hubJson = await hubRes.json();
-    if (hubRes.status !== 200 || !hubJson.ok || hubJson.hub?.schema !== 'onix-system-hub/3.0') {
+    if (hubRes.status !== 200 || !hubJson.ok || hubJson.hub?.schema !== 'onix-system-hub/5.0') {
       throw new Error('rota /api/hub falhou');
+    }
+
+    // 3c. Native Zero-Trust MCP HTTP Gateway (POST /mcp)
+    const mcpUnauth = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    if (mcpUnauth.status !== 403) throw new Error('esperado 403 em /mcp sem token');
+
+    const mcpInitRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    const mcpInit = await mcpInitRes.json();
+    if (mcpInitRes.status !== 200 || mcpInit.result?.protocolVersion !== '2024-11-05') {
+      throw new Error('MCP initialize falhou em /mcp');
+    }
+
+    const mcpToolsRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    const mcpTools = await mcpToolsRes.json();
+    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 14) {
+      throw new Error('MCP tools/list falhou em /mcp');
     }
 
     // 4. Dry-run exec via POST
@@ -402,7 +516,7 @@ async function runSelftest() {
     }
 
     console.log(
-      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L)`
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length})`
     );
     return 0;
   } finally {

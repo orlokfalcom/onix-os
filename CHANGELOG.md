@@ -2,6 +2,20 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [5.0.0] — Execução Reversível (*Time-Travel Checkpoint, Rollback & Replay*) & Kernel MCP Zero-Trust Nativo
+### Adicionado
+- **Agentic Time-Travel & Deterministic Replay (`onixos/core/time_travel.py`):**
+  - Captura automática de *snapshots* delta atômicos (blobs deduplicados por SHA-256 sob `InterProcessFileLock`) antes de qualquer operação mutável de arquivo no `Router`.
+  - Linha do tempo encadeada criptograficamente (`timeline [n]`, `9p /onix/timeline`), reversão atômica (`rollback <step_id>` protegida por `s/N`, `File Jail`, `RBAC` e `pledge`), simulação determinística sob outras políticas/domínios (`replay <step_id> [dominio] [papel]`) e recibo criptográfico verificável em **Ed25519**.
+- **Servidor & Sandbox MCP Zero-Trust Nativo (`onixos/core/mcp_server.py` + `main.py --mcp` + `POST /mcp`):**
+  - Implementação nativa **JSON-RPC 2.0 / Model Context Protocol (`2024-11-05`)** com zero dependências externas, compatível com Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI e agentes locais/corporativos.
+  - Expõe **14 ferramentas Zero-Trust**, recursos virtuais 9P (`onix:///onix/*`) e planos multi-ação, operando em modo **somente-leitura por padrão** (mutações apenas com `--mcp-allow-write` e auto-checkpoint Time-Travel) e blindado por varredura anti-injeção D8 + `Router` Zero-Trust + `AuditLog` SHA-256.
+  - Gateway HTTP autenticado `POST /mcp` adicionado ao Spatial Web Shell (`web-dashboard/server.mjs`) e validado no `--selftest`.
+- **Hub Unificado Expandido para 10 Subsistemas (`onix-system-hub/5.0`), Desktop GUI & Testes:**
+  - Atalhos nativos para **Time-Travel Timeline** e **MCP Zero-Trust** no Centro de Segurança, Neural Studio, Spotlight e Web Dashboard.
+  - Nova suíte modular `tests/test_time_travel_and_mcp.py` e 48º teste de integração em `onixos/selftest.py`.
+  - `README.md` atualizado para `v5.0.0` com seção dedicada de **Recursos Implantados**.
+
 ## [4.1.0] — Endurecimento de Produção, Concorrência Segura, Anti-ZipBomb/XXE, Fuzzing & STRIDE
 ### Aprimorado & Endurecido
 - **Concorrência Segura Multi-Processo (`onixos/core/file_lock.py` + `onixos/security/audit.py`):**
