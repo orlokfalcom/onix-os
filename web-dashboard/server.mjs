@@ -315,7 +315,7 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/5.1.0 (node-esm)',
+        gateway: 'onix-web-dashboard/5.2.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
         node_version: process.version,
@@ -389,6 +389,22 @@ function createServer() {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/compliance') {
+        try {
+          const data = await runOnix('compliance json', { mode: 'defesa' });
+          let compObj = null;
+          try {
+            compObj = JSON.parse(data.output);
+          } catch {
+            compObj = { raw: data.output };
+          }
+          sendJson(res, 200, { ok: true, meta: data, compliance: compObj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/exec') {
         try {
           const body = await readJsonBody(req);
@@ -448,13 +464,21 @@ async function runSelftest() {
       throw new Error('relatorio autenticado falhou');
     }
 
-    // 3b. Unified Hub API (/api/hub)
+    // 3b. Unified Hub API (/api/hub) & Compliance API (/api/compliance)
     const hubRes = await fetch(`${base}/api/hub`, {
       headers: { 'X-Onix-Token': SESSION_TOKEN },
     });
     const hubJson = await hubRes.json();
     if (hubRes.status !== 200 || !hubJson.ok || hubJson.hub?.schema !== 'onix-system-hub/5.0') {
       throw new Error('rota /api/hub falhou');
+    }
+
+    const compRes = await fetch(`${base}/api/compliance`, {
+      headers: { 'X-Onix-Token': SESSION_TOKEN },
+    });
+    const compJson = await compRes.json();
+    if (compRes.status !== 200 || !compJson.ok || compJson.compliance?.schema !== 'onix-compliance/1.0' || compJson.compliance?.overall_score_pct < 90) {
+      throw new Error('rota /api/compliance falhou');
     }
 
     // 3c. Native Zero-Trust MCP HTTP Gateway (POST /mcp)
@@ -481,7 +505,7 @@ async function runSelftest() {
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
     });
     const mcpTools = await mcpToolsRes.json();
-    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 16) {
+    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 17) {
       throw new Error('MCP tools/list falhou em /mcp');
     }
 
@@ -526,7 +550,7 @@ async function runSelftest() {
     }
 
     console.log(
-      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length})`
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length})`
     );
     return 0;
   } finally {

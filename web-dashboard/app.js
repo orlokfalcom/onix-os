@@ -276,10 +276,13 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v5.1 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Hub Unificado v5.2 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Conformidade Internacional — NIST SP 800-207 / OWASP / ISO 27001 / CIS v8', cmd: 'compliance' },
+    { label: 'Plano Executivo CISO — @auditoria-executiva', cmd: '@auditoria-executiva' },
     { label: 'Time-Travel Engine — Linha do Tempo (Diff / Proof / Rollback)', cmd: 'timeline' },
-    { label: 'MCP Zero-Trust Kernel — 16 Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'MCP Zero-Trust Kernel — 17 Ferramentas & Snippet Cliente', cmd: 'mcp' },
     { label: 'SystemWatchdog — 6 Invariantes (Audit + SMF + Veriexec + Time-Travel)', cmd: 'watchdog' },
+    { label: 'Plan 9 9P: /onix/compliance (Score Frameworks)', cmd: '9p /onix/compliance' },
     { label: 'Plan 9 9P: /onix/timeline (Checkpoints Reversíveis)', cmd: '9p /onix/timeline' },
     { label: 'Ecossistema Universal das 20 Ferramentas (NATIVE + STDLIB)', cmd: 'ferramentas' },
     { label: 'Portabilidade Universal Multi-SO & Standalone', cmd: 'plataforma' },
@@ -487,8 +490,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v5.1.0 // TIME-TRAVEL DIFF/PROOF & MCP ZERO-TRUST (16 TOOLS)\n' +
-    '  Dica: Ctrl+K Command Palette | TIME ou MCP no Dock | OFFICE Web.\n' +
+    '  ONIX OS v5.2.0 // TIME-TRAVEL, MCP (17 TOOLS) & COMPLIANCE NIST/ISO\n' +
+    '  Dica: Ctrl+K Command Palette | COMP, TIME ou MCP no Dock | OFFICE.\n' +
     '====================================================================\n'
   );
   refreshReport();

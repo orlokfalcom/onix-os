@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Orquestrador Windows -> WSL2/WSLg v5.1.0 para instalar, diagnosticar, abrir e gerenciar o Onix OS.
+    Orquestrador Windows -> WSL2/WSLg v5.2.0 para instalar, diagnosticar, abrir e gerenciar o Onix OS.
 .EXAMPLE
     .\scripts\setup_onix_wsl.ps1
     .\scripts\setup_onix_wsl.ps1 -CheckOnly
@@ -128,7 +128,7 @@ function New-OnixWslShortcuts([string]$TargetDistro) {
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  ONIX OS v5.1.0 - Instalador, Rollback & WSLg Start Menu" -ForegroundColor Cyan
+Write-Host "  ONIX OS v5.2.0 - Instalador, Rollback & WSLg Start Menu" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $osVer = [System.Environment]::OSVersion.Version

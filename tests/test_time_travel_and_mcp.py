@@ -207,6 +207,46 @@ class TestTimeTravelAndMCP(unittest.TestCase):
         self.assertFalse(ok_post)
         self.assertIn("adulteracao", msg_post)
 
+    def test_v52_compliance_engine_calc_finance_ner_and_mcp17(self):
+        from onixos.office.engine import FormulaEngine
+
+        _, comp_js = self.hub.run("compliance json")
+        data = json.loads(comp_js)
+        self.assertEqual(data["schema"], "onix-compliance/1.0")
+        self.assertGreaterEqual(data["overall_score_pct"], 95.0)
+        self.assertEqual(data["grade"], "A+")
+        self.assertEqual(len(data["frameworks"]), 4)
+
+        _, exec_out = self.hub.run("@auditoria-executiva")
+        self.assertIn("NIST SP 800-207", exec_out)
+        self.assertIn("SystemWatchdog", exec_out)
+
+        mcp = OnixMCPServer(self.hub, allow_mutations=False)
+        tools = mcp.handle_request({"jsonrpc": "2.0", "id": 40, "method": "tools/list"})["result"]["tools"]
+        self.assertGreaterEqual(len(tools), 17)
+        c_call = mcp.handle_request({
+            "jsonrpc": "2.0", "id": 41, "method": "tools/call",
+            "params": {"name": "onix_compliance_audit", "arguments": {"fmt": "json"}},
+        })
+        self.assertFalse(c_call["result"]["isError"])
+        self.assertIn("onix-compliance/1.0", c_call["result"]["content"][0]["text"])
+
+        # Brain NER para Time-Travel & Compliance
+        it1 = self.hub.core.interpret("desfazer passo step-0007")
+        it2 = self.hub.core.interpret("mostrar diff do step-0008")
+        it3 = self.hub.core.interpret("prova ed25519 do step-0009")
+        self.assertEqual((it1.actions[0].verb, it1.actions[0].args["step_id"]), ("time_rollback", "step-0007"))
+        self.assertEqual((it2.actions[0].verb, it2.actions[0].args["step_id"]), ("time_diff", "step-0008"))
+        self.assertEqual((it3.actions[0].verb, it3.actions[0].args["step_id"]), ("time_proof", "step-0009"))
+
+        # Funcoes financeiras enterprise do Onix Calc
+        fe = FormulaEngine({})
+        self.assertAlmostEqual(fe.evaluate_formula("=VPL(0.1, 110, 121)"), 200.0, places=2)
+        self.assertAlmostEqual(fe.evaluate_formula("=VF(0.1, 2, 0, -100)"), 121.0, places=2)
+        self.assertAlmostEqual(fe.evaluate_formula("=VP(0.1, 2, 0, -121)"), 100.0, places=2)
+        self.assertAlmostEqual(abs(fe.evaluate_formula("=PGTO(0.01, 12, 1000)")), 88.85, places=2)
+        self.assertAlmostEqual(fe.evaluate_formula("=CAGR(100, 144, 2)"), 0.2, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

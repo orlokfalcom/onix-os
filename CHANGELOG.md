@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [5.2.0] — Motor de Conformidade Internacional (NIST/OWASP/ISO/CIS), Calc Financeiro, Brain NER v5.2 & Plano `@auditoria-executiva`
+### Adicionado & Aprimorado
+- **Motor de Conformidade Internacional (`onixos/security/compliance_engine.py`):**
+  - Avaliação ao vivo contra **NIST SP 800-207 (Zero-Trust)**, **OWASP Top 10 for LLM/Agentic AI**, **ISO/IEC 27001:2022 Annex A** e **CIS Controls v8**, com score global e nota (`A+`..`D`) em texto/JSON (`compliance [json]`, `9p /onix/compliance`, Web API `GET /api/compliance` e 17ª ferramenta MCP `onix_compliance_audit`).
+- **Cérebro Onix IA 16D v5.2 (`semantic_router.py` + `offline_cortex.py`):**
+  - Roteamento semântico e extração NER local de `step-XXXX` em linguagem natural para **Time-Travel** (`desfazer`, `diff`, `prova`, `replay`), **MCP** e **Conformidade**, além de expansão da base nativa de conhecimento.
+- **Onix Office Calc Financeiro Enterprise (`onixos/office/engine.py`):**
+  - Novas funções financeiras nativas: **`VPL`/`NPV`**, **`VF`/`FV`**, **`VP`/`PV`**, **`PGTO`/`PMT`** (Tabela Price) e **`CAGR`**.
+- **Plano Executivo `@auditoria-executiva`, GUI/Web v5.2 & 50º Selftest:**
+  - Novo plano multi-ação `@auditoria-executiva` (Compliance + Doctor 11 + Watchdog 6 + Timeline + MCP), atalhos `COMP` no Dock/Rail/GUI e 50ª verificação automatizada em `onixos/selftest.py`.
+
 ## [5.1.0] — Time-Travel Integrity/Diff/Proof, MCP 16 Tools, Watchdog 6 Invariantes, Identidade Onix Prism & Dual License
 ### Adicionado & Aprimorado
 - **Time-Travel v5.1 (`verify_chain()`, `diff <step_id>`, `proof <step_id>`):**

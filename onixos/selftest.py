@@ -2027,7 +2027,75 @@ def run_selftest() -> int:
                 hub.shutdown()
 
         check("v5.0 Agentic Time-Travel (Checkpoint, Atomic Rollback, Deterministic Replay, Ed25519 Proof) & Native MCP Zero-Trust Server", t_v50_time_travel_rollback_replay_and_mcp_zero_trust)
+        def t_v52_compliance_nist_owasp_iso_calc_finance_ner_and_mcp17():
+            from onixos.core.mcp_server import OnixMCPServer
+            from onixos.core.system_hub import OnixSystemHub
+            from onixos.office.engine import FormulaEngine
+
+            td_52 = os.path.join(tmpdir_root, "v52_all")
+            os.makedirs(td_52, exist_ok=True)
+            c52 = Config(
+                audit_log_path=os.path.join(td_52, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_52, "f.json"),
+                canary_db_path=os.path.join(td_52, "c.json"),
+                file_jail_roots=[td_52],
+            )
+            hub = OnixSystemHub.boot(c52)
+            try:
+                # 1) Motor de Conformidade (NIST/OWASP/ISO27001/CIS) texto, JSON e 9P
+                _, o_comp_txt = hub.run("compliance")
+                _, o_comp_js = hub.run("compliance json")
+                cm = json.loads(o_comp_js)
+                _, o_9p_comp = hub.run("9p /onix/compliance")
+
+                # 2) Plano @auditoria-executiva + MCP 17 tools
+                _, o_exec = hub.run("@auditoria-executiva")
+                mcp = OnixMCPServer(hub, allow_mutations=False)
+                tools = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+                r_mcomp = mcp.handle_request({
+                    "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "onix_compliance_audit", "arguments": {"fmt": "json"}},
+                })
+
+                # 3) Brain 16D NER para Time-Travel (step-XXXX) & Compliance
+                it_rb = hub.core.interpret("desfazer passo step-0001")
+                it_df = hub.core.interpret("mostrar diff do passo step-0002")
+                it_pr = hub.core.interpret("emitir prova ed25519 do step-0003")
+                it_cp = hub.core.interpret("executar auditoria de conformidade nist owasp iso 27001")
+
+                # 4) Onix Calc Financeiro Enterprise (VPL, VF, VP, PGTO, CAGR)
+                fe = FormulaEngine({})
+                vpl = round(fe.evaluate_formula("=VPL(0.1, 110, 121)"), 2)
+                vf = round(fe.evaluate_formula("=VF(0.1, 2, 0, -100)"), 2)
+                vp = round(fe.evaluate_formula("=VP(0.1, 2, 0, -121)"), 2)
+                pgto = round(abs(fe.evaluate_formula("=PGTO(0.01, 12, 1000)")), 2)
+                cagr = round(fe.evaluate_formula("=CAGR(100, 144, 2)"), 4)
+
+                return (
+                    cm["schema"] == "onix-compliance/1.0"
+                    and cm["overall_score_pct"] >= 95.0
+                    and cm["grade"] == "A+"
+                    and len(cm["frameworks"]) == 4
+                    and "NIST SP 800-207" in o_comp_txt
+                    and "AUDITORIA DE CONFORMIDADE" in o_9p_comp
+                    and "AUDITORIA DE CONFORMIDADE" in o_exec
+                    and len(tools) >= 17
+                    and "onix-compliance/1.0" in r_mcomp["result"]["content"][0]["text"]
+                    and len(it_rb.actions) == 1 and it_rb.actions[0].verb == "time_rollback" and it_rb.actions[0].args.get("step_id") == "step-0001"
+                    and len(it_df.actions) == 1 and it_df.actions[0].verb == "time_diff" and it_df.actions[0].args.get("step_id") == "step-0002"
+                    and len(it_pr.actions) == 1 and it_pr.actions[0].verb == "time_proof" and it_pr.actions[0].args.get("step_id") == "step-0003"
+                    and len(it_cp.actions) == 1 and it_cp.actions[0].verb == "compliance_audit"
+                    and vpl == 200.0
+                    and vf == 121.0
+                    and vp == 100.0
+                    and 88.8 <= pgto <= 88.9
+                    and cagr == 0.2
+                )
+            finally:
+                hub.shutdown()
+
         check("v5.1 Time-Travel Chain Verify/Diff/Proof, Watchdog 6 Invariants, Doctor 11 Pillars & MCP 16 Tools", t_v51_timetravel_chain_verify_diff_proof_watchdog6_and_mcp16)
+        check("v5.2 Compliance (NIST/OWASP/ISO/CIS), Office Finance (VPL/VF/VP/PGTO/CAGR), Brain NER & MCP 17 Tools", t_v52_compliance_nist_owasp_iso_calc_finance_ner_and_mcp17)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
