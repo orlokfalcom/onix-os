@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -64,6 +64,7 @@ class Plan9VirtualFS:
             "/onix/pledge": self._read_pledge,
             "/onix/caps": self._read_caps,
             "/onix/dtrace": self._read_dtrace,
+            "/onix/brain": self._read_brain,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -133,6 +134,11 @@ class Plan9VirtualFS:
         from onixos.core.dtrace_probes import get_dtrace_engine
 
         return get_dtrace_engine().format_report()
+
+    def _read_brain(self) -> str:
+        from onixos.brain import OnixBrain
+
+        return OnixBrain().format_status()
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

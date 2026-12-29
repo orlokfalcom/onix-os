@@ -219,6 +219,7 @@ class SystemAgent(BaseAgent):
         "smf_status",
         "dtrace_summary",
         "unix_audit",
+        "brain_status",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -338,8 +339,9 @@ class SystemAgent(BaseAgent):
         except Exception as exc:
             checks.append(("FAIL", "Veriexec / SSV SHA-256", str(exc)))
 
-        # Pilar 10: TCB Memory-Safe (Asterinas) + SMF (illumos/MINIX) + Pledge (OpenBSD)
+        # Pilar 10: TCB Memory-Safe (Asterinas) + SMF (illumos/MINIX) + Pledge (OpenBSD) + Cerebro 16D
         try:
+            from onixos.brain import OnixBrain
             from onixos.core.smf_reincarnator import ServiceGraphManager
             from onixos.security.attestation import compute_tcb_metrics
 
@@ -350,14 +352,16 @@ class SystemAgent(BaseAgent):
             smf_on = sum(1 for s in smf_m._services.values() if s["state"] == "online")
             smf_tot = len(smf_m._services)
             pg = getattr(rref, "pledge_guard", None)
-            pl_tag = "Pledge=%d promessas" % len(pg.promises) if pg else "Pledge=pronto"
+            pl_tag = "Pledge=%d" % len(pg.promises) if pg else "Pledge=OK"
+            bst = OnixBrain().status()
             checks.append((
                 "PASS" if (tcb_m["memory_safe_pct"] >= 90.0 and smf_on == smf_tot) else "WARN",
-                "TCB / SMF / Pledge",
-                "Memory-Safe=%.1f%% | SMF=%d/%d ONLINE | %s" % (tcb_m["memory_safe_pct"], smf_on, smf_tot, pl_tag),
+                "TCB / SMF / Brain 16D",
+                "Safe=%.1f%% | SMF=%d/%d | %s | OnixIA=%dD/%dL"
+                % (tcb_m["memory_safe_pct"], smf_on, smf_tot, pl_tag, bst["dimensions_count"], bst["total_layers"]),
             ))
         except Exception as exc:
-            checks.append(("FAIL", "TCB / SMF / Pledge", str(exc)))
+            checks.append(("FAIL", "TCB / SMF / Brain 16D", str(exc)))
 
         passed = sum(1 for st, _, _ in checks if st == "PASS")
         failed = sum(1 for st, _, _ in checks if st == "FAIL")
@@ -526,3 +530,8 @@ class SystemAgent(BaseAgent):
             "  Modulos Unix Onix   : pledge/unveil (OpenBSD), Veriexec (NetBSD), SMF+Reincarnator (illumos/MINIX), 9P VFS (Plan 9), DTrace quantize()",
         ]
         return "\n".join(lines)
+
+    def do_brain_status(self) -> str:
+        from onixos.brain import OnixBrain
+
+        return OnixBrain().format_status()

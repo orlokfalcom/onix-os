@@ -1,0 +1,52 @@
+{
+  "trained_at": "2026-12-23T13:34:59",
+  "root_scanned": "D:\\Nova pasta\\GitHub\\onix-ia\\onix",
+  "files_new_or_updated": 5,
+  "files_unchanged": 115,
+  "files_total_indexed": 301,
+  "chunks_total_indexed": 4710,
+  "dataset_examples": 284,
+  "extensions_distribution": {
+    ".py": 65,
+    ".json": 27,
+    ".md": 18,
+    ".yaml": 2,
+    ".html": 2,
+    ".toml": 1,
+    ".bat": 1,
+    ".sh": 1,
+    ".js": 1,
+    ".css": 1,
+    ".txt": 1
+  },
+  "top_domain_terms": [
+    "reason",
+    "from_idx",
+    "to_idx",
+    "https",
+    "github",
+    "agents",
+    "agent",
+    "llm",
+    "python",
+    "url",
+    "language",
+    "deepseek",
+    "browser",
+    "onix",
+    "text",
+    "huggingface",
+    "license",
+    "fetched_live",
+    "description",
+    "topics",
+    "feature_for_onix",
+    "stars",
+    "mit",
+    "descrição",
+    "tópicos"
+  ],
+  "suggested_improvements": [
+    "Revisar e expandir os testes das skills atuais em `./skills/`, registrando as melhorias em linguagem humana no diário."
+  ]
+}

@@ -227,6 +227,9 @@
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
     { label: 'System Doctor — Diagnóstico Profissional (10 Pilares)', cmd: 'sistema doctor' },
+    { label: 'Cérebro Onix IA 16D / 512 Camadas (Status & Memória)', cmd: 'cerebro' },
+    { label: 'Onix IA: Perguntar ao Córtex 16D (O que é Linux?)', cmd: 'pensar O que e Linux?' },
+    { label: 'Onix IA: Memória Semântica D10 (lembrar onix)', cmd: 'lembrar onix' },
     { label: 'Leitura de Memória RAM, Swap & Armazenamento em Disco', cmd: 'memoria' },
     { label: 'Kali Linux SecOps & DFIR Suite (8 Categorias + Ferramentas)', cmd: 'kali' },
     { label: 'Kali: Auditoria de Portas Loopback (127.0.0.1)', cmd: 'kali ports 127.0.0.1' },
@@ -419,7 +422,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.5.0 // CONCEPT SPATIAL SHELL + UNIX/BSD LIVE ENFORCEMENT\n' +
+    '  ONIX OS v2.6.0 // ONIX IA 16D BRAIN INSIDE (512 CAMADAS + ZERO-TRUST)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );

@@ -35,6 +35,7 @@ HELP_TEXT = (
     "  hardening | postura\n"
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
+    "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -473,6 +474,9 @@ class StubCore(AICore):
         elif cmd in ("unix", "bsd"):
             intent.reply = "Auditando compatibilidade e arquitetura Unix/BSD/POSIX..."
             intent.actions.append(Action("system", "unix_audit", {}, description="auditoria arquitetura Unix/BSD"))
+        elif cmd in ("cerebro", "brain", "connectoma", "16d"):
+            intent.reply = "Consultando Cerebro Onix IA 16D / 512 camadas..."
+            intent.actions.append(Action("system", "brain_status", {}, description="status Cerebro Onix IA 16D"))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))

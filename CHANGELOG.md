@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] — Importação Oficial do Cérebro Onix IA v6.0 (Connectoma 16D / 512 Camadas) como `OnixCore`
+### Adicionado
+- **Pacote Cerebral Autocontido (`onixos/brain/`):**
+  - Importação dos bancos cognitivos reais do **Onix IA v6.0** (`neural_100_state.json`, `semantic_memory.db` com 22 memórias, `wikipedia_knowledge.db` FTS5 com 55 artigos e `learned_patterns.json`) em `onixos/brain/memory/` (sem credenciais sensíveis).
+  - **`Connectome16D` (`onixos/brain/connectome_16d.py`):** 16 dimensões cerebrais D0..D15, 512 camadas Hiper-Tesseracto 4D, neuromoduladores DA/ACh/NE, vigilância imunológica D8 e mielinização P-FIT.
+  - **`SemanticIntentRouter` (`onixos/brain/semantic_router.py`):** roteador vetorial IDF-cosseno convertendo linguagem natural em português diretamente em `Intent`/`Action` Zero-Trust para os 13 agentes fechados do Onix OS.
+  - **`OfflineCortex` (`onixos/brain/offline_cortex.py`):** avaliador matemático AST seguro, resolvedor determinístico de sequências lógicas (PA/PG/Fibonacci/2ª ordem), detector de falácias, resumidor extrativo TF-IDF, Memória Semântica SQLite D10, Enciclopédia FTS5 e Ciber-Imunidade D8.
+- **Núcleo Oficial `OnixCore` (`integrations/onix_core.py`):**
+  - Detectado automaticamente pelo `core_loader.py` no boot (`origin = 'onix'`), preservando 100% dos comandos determinísticos + adicionando `cerebro`, `pensar <q>`, `calcular <expr>`, `memorizar <fato>`, `lembrar <q>`, nó Plan 9 `9p /onix/brain` e interpretação em linguagem natural sob Zero-Trust.
+
 ## [2.5.0] — Enforcement Real Unificado no Router (Pledge/Capsicum + seL4 + SMF/MINIX) & Doctor 10 Pilares
 ### Adicionado
 - **Enforcement Real em Tempo de Execução no `Router` (`onixos/core/router.py`):**
