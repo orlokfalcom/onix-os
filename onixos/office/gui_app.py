@@ -1205,9 +1205,9 @@ def build_office_suite(parent, root, config, palette=None, on_status=None, on_to
                 return
             res = nl_to_calc_formula(q)
             if res["formula"]:
-                ref = calc_state["selected"]
+                ref = calc_state["active_ref"]
                 calc_state["sheet"].set_cell(ref, res["formula"], record_undo=True)
-                formula_var.set(res["formula"])
+                fx_var.set(res["formula"])
                 refresh_calc_grid()
                 toast("IA Calc", "Inserido em %s: %s (%s)" % (ref, res["formula"], res["explanation"]), "ok")
             else:

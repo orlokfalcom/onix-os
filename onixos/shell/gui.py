@@ -34,7 +34,7 @@ DESKTOP_ICONS = [
     ("MON", "Monitor\nSistema", "monitor"),
     ("SEC", "Centro\nSeguranca", "security"),
     ("KALI", "Kali\nSecOps", "kali"),
-    ("BRAIN", "Cerebro\nIA 16D", "brain"),
+    ("BRAIN", "Onix IA", "brain"),
     ("PKG", "Pacotes &\nTCC", "packages"),
     ("EDIT", "Bloco de\nNotas", "editor"),
     ("CFG", "Configu-\nracoes", "settings"),
@@ -1928,7 +1928,7 @@ class OnixDesktop:
                 ("SMF & Reincarnator (MINIX)", lambda: run_sec("system", "smf_status", {}, "SMF & Reincarnation Server")),
                 ("DTrace Probes (illumos)", lambda: run_sec("system", "dtrace_summary", {}, "DTrace Dynamic Probes")),
                 ("Arquitetura Unix / BSD", lambda: run_sec("system", "unix_audit", {}, "Auditoria Unix/BSD")),
-                ("Cerebro Onix IA 16D", lambda: run_sec("system", "brain_status", {}, "Cerebro Onix IA 16D")),
+                ("Onix IA (16D / 512L)", lambda: run_sec("system", "brain_status", {}, "Onix IA (16D / 512L)")),
                 ("Hub Unificado v5.2", lambda: run_sec("system", "hub_status", {"fmt": "text"}, "Hub Unificado v5.2")),
                 ("Conformidade NIST/OWASP/ISO", lambda: run_sec("defense", "compliance_audit", {"fmt": "text"}, "Conformidade Internacional")),
                 ("Time-Travel Timeline", lambda: run_sec("system", "timeline", {"limit": 15}, "Time-Travel Timeline")),
@@ -2444,12 +2444,12 @@ class OnixDesktop:
             return win
 
         # =====================================================================
-        # APP 11: ONIX IA 16D NEURAL STUDIO (CEREBRO + WATCHDOG + HUB)
+        # APP 11: ONIX IA (16D / 512 CAMADAS + WATCHDOG + HUB)
         # =====================================================================
         def open_brain_studio():
             from tkinter import filedialog
 
-            win = wm.open_window("Onix IA 16D Neural Studio (512 Camadas)", icon_tag="BRAIN", width=940, height=580, singleton_key="app_brain")
+            win = wm.open_window("Onix IA (16D / 512 Camadas)", icon_tag="BRAIN", width=940, height=580, singleton_key="app_brain")
             if getattr(win, "_initialized", False):
                 return win
             win._initialized = True
@@ -2462,7 +2462,7 @@ class OnixDesktop:
 
             ask_bar = tk.Frame(win.content, bg=p["surface"])
             ask_bar.pack(fill=tk.X, padx=6, pady=(0, 6))
-            tk.Label(ask_bar, text="Pergunte ao Cerebro 16D:", bg=p["surface"], fg=p["violet"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(6, 4))
+            tk.Label(ask_bar, text="Pergunte a Onix IA:", bg=p["surface"], fg=p["violet"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(6, 4))
             q_var = tk.StringVar()
             q_ent = tk.Entry(ask_bar, textvariable=q_var, bg=p["card"], fg=p["text"], insertbackground=p["cyan"], font=("Consolas", 10), relief=tk.FLAT)
             q_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=5, ipady=3)
@@ -2472,13 +2472,13 @@ class OnixDesktop:
                 txt = str(cmd_str or "").strip()
                 if not txt:
                     return
-                win.set_status("Cerebro 16D: %s..." % (title or txt[:36]))
+                win.set_status("Onix IA: %s..." % (title or txt[:36]))
 
                 def _worker():
                     try:
                         intent = self.prompt_engine.interpret(self.core, txt)
                         if intent.actions:
-                            res = self.router.execute(intent, confirm_fn=confirm_modal)
+                            res = self.router.execute(intent, confirm_fn=modal_confirm)
                             full_out = ((intent.reply + "\n") if intent.reply else "") + res
                         else:
                             full_out = intent.reply or "(sem resposta)"
@@ -2592,7 +2592,7 @@ class OnixDesktop:
                 ("[APP] Monitor do Sistema & Processos", lambda: launch_app("monitor")),
                 ("[APP] Centro de Seguranca & Defesa", lambda: launch_app("security")),
                 ("[APP] Kali SecOps & DFIR Lab (hashid / TLS / HTTP / Undercover)", lambda: launch_app("kali")),
-                ("[APP] Onix IA 16D Neural Studio (512L / REM / Watchdog)", lambda: launch_app("brain")),
+                ("[APP] Onix IA (16D / 512L / REM / Watchdog)", lambda: launch_app("brain")),
                 ("[APP] Onix Sandbox Store & Permissoes TCC", lambda: launch_app("packages")),
                 ("[APP] Bloco de Notas Seguro", lambda: launch_app("editor")),
                 ("[APP] Configuracoes & Temas", lambda: launch_app("settings")),
@@ -2618,14 +2618,14 @@ class OnixDesktop:
                 ("[9P]     Plan 9 Virtual Namespace (/onix)", lambda: (close_popups(), open_terminal("9p /onix"))),
                 ("[DTRACE] Sondas Dinamicas & quantize() DTrace", lambda: (close_popups(), open_terminal("dtrace"))),
                 ("[UNIX]   Auditoria Compatibilidade Unix / BSD", lambda: (close_popups(), open_terminal("unix"))),
-                ("[BRAIN]  Cerebro Onix IA 16D / 512 Camadas", lambda: (close_popups(), open_terminal("cerebro"))),
+                ("[IA]     Onix IA (16D / 512 Camadas)", lambda: (close_popups(), open_terminal("cerebro"))),
                 ("[HUB]    Hub Unificado v5.2 (10 Subsistemas)", lambda: (close_popups(), open_terminal("hub"))),
                 ("[COMP]   Conformidade Internacional (NIST/OWASP/ISO/CIS)", lambda: (close_popups(), open_terminal("compliance"))),
                 ("[EXEC]   Plano Executivo: @auditoria-executiva", lambda: (close_popups(), open_terminal("@auditoria-executiva"))),
                 ("[TIME]   Time-Travel Timeline (Diff / Proof / Rollback)", lambda: (close_popups(), open_terminal("timeline"))),
                 ("[MCP]    Servidor & Sandbox MCP Zero-Trust (17 Tools)", lambda: (close_popups(), open_terminal("mcp"))),
                 ("[WATCH]  SystemWatchdog (Integridade & Auto-Cura SMF)", lambda: (close_popups(), open_terminal("watchdog"))),
-                ("[REM]    Consolidar Sinapses REM do Cerebro 16D", lambda: (close_popups(), open_terminal("consolidar"))),
+                ("[REM]    Consolidar Sinapses REM (Onix IA)", lambda: (close_popups(), open_terminal("consolidar"))),
                 ("[TOOLS]  Ecossistema 20 Ferramentas (NATIVE + STDLIB)", lambda: (close_popups(), open_terminal("ferramentas"))),
                 ("[OS]     Portabilidade Universal Multi-SO", lambda: (close_popups(), open_terminal("plataforma"))),
                 ("[TRIVY]  Auditoria Supply-Chain & IaC (Trivy)", lambda: (close_popups(), open_terminal("trivy"))),
@@ -2779,6 +2779,7 @@ class OnixDesktop:
                 ("Explorador de Arquivos", "files"),
                 ("Kali SecOps & DFIR Lab", "kali"),
                 ("Monitor do Sistema", "monitor"),
+                ("Onix IA", "brain"),
                 ("Onix Office Pro", "office"),
                 ("Onix Sandbox Store (TCC)", "packages"),
                 ("Terminal Onix (Zero-Trust)", "terminal"),

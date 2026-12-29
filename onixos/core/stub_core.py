@@ -486,9 +486,9 @@ class StubCore(AICore):
         elif cmd in ("unix", "bsd"):
             intent.reply = "Auditando compatibilidade e arquitetura Unix/BSD/POSIX..."
             intent.actions.append(Action("system", "unix_audit", {}, description="auditoria arquitetura Unix/BSD"))
-        elif cmd in ("cerebro", "brain", "connectoma", "16d"):
-            intent.reply = "Consultando Cerebro Onix IA 16D / 512 camadas..."
-            intent.actions.append(Action("system", "brain_status", {}, description="status Cerebro Onix IA 16D"))
+        elif cmd in ("cerebro", "brain", "onix-ia", "onixia", "connectoma", "16d"):
+            intent.reply = "Consultando Onix IA (16D / 512 camadas)..."
+            intent.actions.append(Action("system", "brain_status", {}, description="status Onix IA 16D"))
         elif cmd in ("hub", "integracao", "ecossistema"):
             fmt = "json" if rest.strip().lower() == "json" else "text"
             intent.reply = "Consultando Hub Unificado do Onix OS (%s)..." % fmt
