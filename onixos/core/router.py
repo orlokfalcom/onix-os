@@ -12,6 +12,7 @@ import time
 
 from onixos.core.dtrace_probes import get_dtrace_engine
 from onixos.core.event_bus import EventBus
+from onixos.core.logging_core import log_recoverable
 from onixos.core.smf_reincarnator import ServiceGraphManager
 from onixos.core.supervisor import AgentSupervisor
 from onixos.security.capabilities import CapabilityBroker
@@ -54,8 +55,8 @@ class Router:
         for ag in self.agents.values():
             try:
                 setattr(ag, "_router_ref", self)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_recoverable("router", "falha ao anexar _router_ref", exc)
 
     def pledge(self, promises) -> frozenset:
         """Aplica restricao estritamente monotonica de promessas estilo OpenBSD pledge(2)."""
@@ -74,8 +75,8 @@ class Router:
             return
         try:
             self.audit_log.record(action.agent, action.verb, status, detail)
-        except Exception:
-            pass
+        except Exception as exc:
+            log_recoverable("router", "falha ao gravar AuditLog", exc)
 
     def execute(self, intent, confirm_fn=None) -> str:
         if not intent.actions:
@@ -178,8 +179,8 @@ class Router:
                         "smf.%s" % svc_res["state"],
                         {"fmri": fmri, "reincarnations": svc_res["reincarnations"], "agent": agent.name},
                     )
-                except Exception:
-                    pass
+                except Exception as exc_smf:
+                    log_recoverable("router.smf", "falha ao reportar erro ao SMF", exc_smf)
                 msg = "[ERRO] %s" % err_txt
                 self._audit(action, "ERROR", err_txt)
                 results.append(msg)

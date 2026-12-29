@@ -2,6 +2,20 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [4.1.0] — Endurecimento de Produção, Concorrência Segura, Anti-ZipBomb/XXE, Fuzzing & STRIDE
+### Aprimorado & Endurecido
+- **Concorrência Segura Multi-Processo (`onixos/core/file_lock.py` + `onixos/security/audit.py`):**
+  - `InterProcessFileLock` (`fcntl.flock` POSIX + `msvcrt.locking` Windows + `RLock`) integrado ao `AuditLog`, eliminando *race conditions* na cadeia SHA-256 sob acesso simultâneo.
+- **Logger Estruturado com Redação de Segredos (`onixos/core/logging_core.py`):**
+  - `OnixStructuredLogger` e `log_recoverable()` substituindo blocos silenciosos `except Exception: pass` no núcleo (`router.py`, `system_hub.py`, `audit.py`), redigindo automaticamente tokens, senhas e chaves privadas.
+- **Hardening Anti-ZipBomb / Anti-ZipSlip / Anti-XXE (`onixos/office/engine.py`):**
+  - Limites rígidos (`<= 20 MB`, `<= 200` entradas, bloqueio de `../` e `<!DOCTYPE`/`<!ENTITY`) em `import_docx`, `import_xlsx` e `import_pptx`.
+- **Refatoração Estrutural & Governança Internacional:**
+  - `main.py` reduzido de `2.100` linhas para **`~235` linhas** extraindo os 47 selftests para `onixos/selftest.py`.
+  - Adicionados `docs/THREAT_MODEL.md` (STRIDE formal + transparência arquitetural), `CONTRIBUTING.md`, configuração `[tool.ruff]`/`[tool.mypy]` em `pyproject.toml` e matriz CI multi-SO (`Linux + Windows + macOS + Rust + Standalone .pyz`).
+- **Novas Suítes Modulares de Testes (`tests/test_security_hardening.py` + `tests/test_standalone_and_c11.py`):**
+  - Concorrência multi-thread no `AuditLog`, ataques simulados ZipBomb/XXE/ZipSlip, fuzzing de 100+ entradas hostis e benchmark quantitativo de acurácia do Cérebro 16D (`>= 95%`).
+
 ## [4.0.0] — Onix OS Universal & Independente (Ecossistema de 20 Ferramentas + Multi-SO + Instalador Standalone `.pyz`)
 ### Adicionado
 - **Camada de Portabilidade Universal Multi-SO (`onixos/core/platform_compat.py`):**

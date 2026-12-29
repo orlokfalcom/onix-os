@@ -21,6 +21,7 @@ import time
 from onixos import __version__
 from onixos.agents import build_agents
 from onixos.core.dtrace_probes import get_dtrace_engine
+from onixos.core.logging_core import log_recoverable
 from onixos.core.prompt_engine import PromptEngine
 from onixos.core.router import Router
 from onixos.core.watchdog import SystemWatchdog
@@ -50,8 +51,8 @@ class OnixSystemHub:
         for ag in self.router.agents.values():
             try:
                 setattr(ag, "_hub_ref", self)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_recoverable("system_hub", "falha ao anexar _hub_ref", exc)
 
         # Ponte EventBus -> Telemetria central de alertas (D8 / SMF / DENY)
         self.router.event_bus.subscribe("action.deny", self._on_security_event)

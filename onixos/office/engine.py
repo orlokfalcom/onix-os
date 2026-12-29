@@ -346,13 +346,46 @@ def export_docx(doc: OnixWriterDoc, out_path: str) -> int:
     return atomic_write_bytes(out_path, buf.getvalue())
 
 
+MAX_OOXML_ENTRIES = 200
+MAX_OOXML_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
+MAX_OOXML_MEMBER_BYTES = 8 * 1024 * 1024
+
+
+def _validate_ooxml_zip(zf: zipfile.ZipFile) -> None:
+    """Protecao Anti-ZipBomb e Anti-ZipSlip antes de ler qualquer arquivo OOXML."""
+    infos = zf.infolist()
+    if len(infos) > MAX_OOXML_ENTRIES:
+        raise ValueError("OOXML rejeitado: excesso de entradas ZIP (%d > %d)" % (len(infos), MAX_OOXML_ENTRIES))
+    total_size = 0
+    for info in infos:
+        norm = info.filename.replace("\\", "/")
+        if norm.startswith("/") or ".." in norm.split("/"):
+            raise ValueError("OOXML rejeitado: caminho malicioso no ZIP (%s)" % info.filename)
+        if info.file_size > MAX_OOXML_MEMBER_BYTES:
+            raise ValueError("OOXML rejeitado: membro excede limite de seguranca (%d bytes)" % info.file_size)
+        total_size += info.file_size
+        if total_size > MAX_OOXML_UNCOMPRESSED_BYTES:
+            raise ValueError("OOXML rejeitado: possivel Zip Bomb (> %d bytes descomprimidos)" % MAX_OOXML_UNCOMPRESSED_BYTES)
+
+
+def _safe_read_xml(zf: zipfile.ZipFile, member: str):
+    """Le membro XML validando tamanho real e bloqueando declaracoes DOCTYPE/ENTITY (anti-XXE)."""
+    raw = zf.read(member)
+    if len(raw) > MAX_OOXML_MEMBER_BYTES:
+        raise ValueError("OOXML rejeitado: XML excede limite de seguranca (%d bytes)" % len(raw))
+    head = raw[:4096].upper()
+    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+        raise ValueError("OOXML rejeitado: declaracao DOCTYPE/ENTITY bloqueada (protecao anti-XXE)")
+    return ET.fromstring(raw)
+
+
 def import_docx(path: str) -> OnixWriterDoc:
-    """Importa arquivo .docx OpenXML real para OnixWriterDoc (stdlib zipfile + ElementTree)."""
+    """Importa arquivo .docx OpenXML real para OnixWriterDoc (com protecao anti-ZipBomb/XXE)."""
     w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     lines = []
     with zipfile.ZipFile(path, "r") as zf:
-        xml_data = zf.read("word/document.xml")
-    root = ET.fromstring(xml_data)
+        _validate_ooxml_zip(zf)
+        root = _safe_read_xml(zf, "word/document.xml")
     for p_el in root.iter(w_ns + "p"):
         texts = [t.text or "" for t in p_el.iter(w_ns + "t")]
         line = "".join(texts).rstrip()
@@ -1463,27 +1496,28 @@ def export_xlsx(sheet: OnixCalcSheet, out_path: str) -> int:
 
 
 def import_xlsx(path: str) -> OnixCalcSheet:
-    """Importa arquivo .xlsx OpenXML real (sharedStrings, inlineStr, formulas e multiplas abas)."""
+    """Importa arquivo .xlsx OpenXML real (com protecao anti-ZipBomb/XXE)."""
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     sheets_out = {}
     with zipfile.ZipFile(path, "r") as zf:
+        _validate_ooxml_zip(zf)
         names = zf.namelist()
         shared = []
         if "xl/sharedStrings.xml" in names:
-            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            ss_root = _safe_read_xml(zf, "xl/sharedStrings.xml")
             for si in ss_root.iter(ns + "si"):
                 shared.append("".join(t.text or "" for t in si.iter(ns + "t")))
 
         sheet_titles = []
         if "xl/workbook.xml" in names:
-            wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+            wb_root = _safe_read_xml(zf, "xl/workbook.xml")
             for sh in wb_root.iter(ns + "sheet"):
                 sheet_titles.append(sh.attrib.get("name", "Planilha"))
 
         ws_files = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
         for idx, ws_name in enumerate(ws_files):
             tab_name = sheet_titles[idx] if idx < len(sheet_titles) else ("Planilha%d" % (idx + 1))
-            ws_root = ET.fromstring(zf.read(ws_name))
+            ws_root = _safe_read_xml(zf, ws_name)
             cells = {}
             for c_el in ws_root.iter(ns + "c"):
                 ref = c_el.attrib.get("r", "").upper()
@@ -1796,16 +1830,17 @@ def export_pptx(deck: OnixSlidesDeck, out_path: str) -> int:
 
 
 def import_pptx(path: str) -> OnixSlidesDeck:
-    """Importa arquivo .pptx OpenXML real para OnixSlidesDeck."""
+    """Importa arquivo .pptx OpenXML real para OnixSlidesDeck (com protecao anti-ZipBomb/XXE)."""
     a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
     slides = []
     with zipfile.ZipFile(path, "r") as zf:
+        _validate_ooxml_zip(zf)
         slide_files = sorted(
             (n for n in zf.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")),
             key=lambda s: int(re.search(r"(\d+)\.xml$", s).group(1)) if re.search(r"(\d+)\.xml$", s) else 0,
         )
         for sf in slide_files:
-            root = ET.fromstring(zf.read(sf))
+            root = _safe_read_xml(zf, sf)
             texts = []
             for p_el in root.iter(a_ns + "p"):
                 ln = "".join(t.text or "" for t in p_el.iter(a_ns + "t")).strip()

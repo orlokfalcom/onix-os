@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onix-os"
-version = "4.0.0"
-description = "AI-Native Zero-Trust Operating System Layer with Concept Desktop, Office Suite, RBAC, Cryptographic Vault, and Polyglot FFI Sandbox"
+version = "4.1.0"
+description = "AI-Native Zero-Trust Operating System Layer with 16D Brain, Office Pro, Unix/BSD Runtime, 20-Tool Ecosystem and Standalone Installer"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -19,6 +19,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -35,3 +36,16 @@ onix = "main:main"
 
 [tool.setuptools.packages.find]
 include = ["onixos*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S"]
+ignore = ["E501", "S101", "S603"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+ignore_missing_imports = true

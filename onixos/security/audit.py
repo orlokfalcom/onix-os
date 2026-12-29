@@ -10,6 +10,9 @@ import os
 import threading
 import time
 
+from onixos.core.file_lock import InterProcessFileLock
+from onixos.core.logging_core import log_recoverable
+
 GENESIS_HASH = "0" * 64
 
 
@@ -54,7 +57,7 @@ class AuditLog:
         return int(data.get("seq", 0)), str(data.get("hash", GENESIS_HASH))
 
     def record(self, agent: str, verb: str, status: str, detail: str = "") -> dict:
-        with self._lock:
+        with self._lock, InterProcessFileLock(self.path):
             seq, prev_hash = self._last_state()
             entry = {
                 "seq": seq + 1,
@@ -75,13 +78,13 @@ class AuditLog:
                 fh.flush()
                 try:
                     os.fsync(fh.fileno())
-                except OSError:
-                    pass
+                except OSError as exc:
+                    log_recoverable("audit", "fsync indisponivel", exc)
             if is_new and os.name == "posix":
                 try:
                     os.chmod(self.path, 0o600)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    log_recoverable("audit", "chmod 0600 falhou", exc)
             return entry
 
     def summary(self) -> dict:
@@ -120,7 +123,7 @@ class AuditLog:
 
     def verify_chain(self):
         """Valida toda a cadeia de hashes. Retorna (integro, total, mensagem)."""
-        with self._lock:
+        with self._lock, InterProcessFileLock(self.path):
             if not os.path.isfile(self.path):
                 return True, 0, "nenhum evento registrado ainda"
             expected_prev = GENESIS_HASH
