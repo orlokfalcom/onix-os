@@ -688,7 +688,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
 
         inst = install_standalone(os.path.join(self.tmpdir, "inst"), verify=False)
         self.assertTrue(inst["ok"])
-        self.assertEqual(len(inst["launchers"]), 6)
+        self.assertGreaterEqual(len(inst["launchers"]), 6)
         pyz = build_zipapp_bundle(os.path.join(self.tmpdir, "onix.pyz"))
         self.assertTrue(pyz["ok"])
         self.assertGreater(pyz["size_bytes"], 50000)

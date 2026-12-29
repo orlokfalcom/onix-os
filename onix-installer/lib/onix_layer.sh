@@ -25,7 +25,12 @@ onix_layer_install() {
         --exclude '*.pyc' \
         --exclude 'onix-installer' \
         --exclude 'onix-os.zip' \
+        --exclude '.onix_timetravel' \
         --exclude '.onix_audit.jsonl' \
+        --exclude '.onix_audit.jsonl.lock' \
+        --exclude '.onix_semantic_memory.db' \
+        --exclude '.onix_brain_plasticity.json' \
+        --exclude '.onix_vault.json' \
         --exclude '.onix_fim_baseline.json' \
         "${onix_src}/" "${MOUNT_ROOT}${ONIX_TARGET_DIR}/"
 
@@ -215,10 +220,10 @@ onix_layer_apply_branding() {
 
     # 1. /etc/os-release com identidade Onix OS (base Debian)
     cat > "${MOUNT_ROOT}/etc/os-release" <<'EOF'
-PRETTY_NAME="Onix OS 1.0 (Defensive Edition)"
+PRETTY_NAME="Onix OS 6.0.0 (AI-Native Zero-Trust Edition)"
 NAME="Onix OS"
-VERSION_ID="1.0"
-VERSION="1.0 (Defensive Edition)"
+VERSION_ID="6.0.0"
+VERSION="6.0.0 (AI-Native Zero-Trust Edition)"
 ID=onix
 ID_LIKE=debian
 HOME_URL="https://onix-os.local"
@@ -234,19 +239,20 @@ EOF
  | |__| | |\  |_| |_  / . \  | |__| |____) |
   \____/|_| \_|_____|/_/ \_\  \____/|_____/
 
-  Onix OS 1.0 - Sistema Orientado a IA & Defesa Local
-  Digite 'onix' para abrir o console interativo.
+  Onix OS 6.0.0 - AI-Native, Zero-Trust & Time-Travel
+  Digite 'onix', 'onix-mcp' ou 'onix-amnesic' para iniciar.
 ======================================================
 EOF
     cp "${MOUNT_ROOT}/etc/motd" "${MOUNT_ROOT}/etc/issue"
 
-    # 3. Padrao FHS: /etc/onix/ e atalho executavel /usr/local/bin/onix
+    # 3. Padrao FHS: /etc/onix/ e atalhos executaveis /usr/local/bin/onix*
     mkdir -p "${MOUNT_ROOT}/etc/onix" "${MOUNT_ROOT}/usr/local/bin"
     cat > "${MOUNT_ROOT}/etc/onix/onix.conf" <<EOF
-# Configuracao de sistema do Onix OS
+# Configuracao de sistema do Onix OS v6.0.0
 ONIX_DIR=${ONIX_TARGET_DIR}
 ONIX_DATA_DIR=${ONIX_DATA_DIR}
 ONIX_USER=${ONIX_USER}
+ONIX_POLICY_PATH=/etc/onix/policies.json
 EOF
     chmod 644 "${MOUNT_ROOT}/etc/onix/onix.conf"
 
@@ -255,6 +261,18 @@ EOF
 exec /usr/bin/python3 ${ONIX_TARGET_DIR}/main.py "\$@"
 EOF
     chmod 755 "${MOUNT_ROOT}/usr/local/bin/onix"
+
+    cat > "${MOUNT_ROOT}/usr/local/bin/onix-mcp" <<EOF
+#!/usr/bin/env bash
+exec /usr/bin/python3 ${ONIX_TARGET_DIR}/main.py --mcp "\$@"
+EOF
+    chmod 755 "${MOUNT_ROOT}/usr/local/bin/onix-mcp"
+
+    cat > "${MOUNT_ROOT}/usr/local/bin/onix-amnesic" <<EOF
+#!/usr/bin/env bash
+exec /usr/bin/python3 ${ONIX_TARGET_DIR}/main.py --amnesic "\$@"
+EOF
+    chmod 755 "${MOUNT_ROOT}/usr/local/bin/onix-amnesic"
 
     # 4. Prompt customizado em /etc/skel/.bashrc e /home/<onix>/.bashrc
     mkdir -p "${MOUNT_ROOT}/etc/skel"

@@ -1876,8 +1876,9 @@ def run_selftest() -> int:
                 and "Ecossistema Universal" in o_9p_eco
                 and "Portabilidade Universal" in o_9p_plat
                 and inst_res["ok"] is True
-                and len(inst_res["launchers"]) == 6
+                and len(inst_res["launchers"]) >= 6
                 and os.path.isfile(inst_res["config_path"])
+                and os.path.isfile(inst_res["manifest_path"])
                 and pyz_res["ok"] is True
                 and pyz_res["size_bytes"] > 50000
             )

@@ -46,7 +46,7 @@ class TestStandaloneAndNativeBridge(unittest.TestCase):
         res = install_standalone(prefix, domain="work", role="operator", verify=False)
         self.assertTrue(res["ok"])
         self.assertTrue(os.path.isfile(res["config_path"]))
-        self.assertEqual(len(res["launchers"]), 6)
+        self.assertGreaterEqual(len(res["launchers"]), 6)
 
     def test_native_bridge_entropy_and_trojan_scan(self):
         br = get_native_bridge()

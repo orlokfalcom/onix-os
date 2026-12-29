@@ -26,16 +26,22 @@ import threading
 import time
 import zipfile
 
-VERSION = "1.1.0"
+VERSION = "6.0.0"
 
-SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "dist", "build", "target", "node_modules"}
+SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "dist", "build", "target", "node_modules", ".onix_timetravel"}
 SKIP_FILES = {
     "onix-os.zip",
     "onix-disk-creator.pyz",
     ".onix_audit.jsonl",
+    ".onix_audit.jsonl.lock",
     ".onix_fim_baseline.json",
     ".onix_canaries.json",
     ".onix_history",
+    ".onix_semantic_memory.db",
+    ".onix_brain_plasticity.json",
+    ".onix_vault.json",
+    ".onix_app_perms.json",
+    ".onix_firewall_l7.json",
 }
 
 
@@ -248,8 +254,10 @@ def _readme_boot_text(
         "     sudo bash onix-installer/onix-install.sh --disk /dev/sdX%s\n"
         "6. Dual-Boot com Windows/Linux (sem apagar o sistema atual):\n"
         "     sudo bash onix-installer/onix-install.sh --dual-boot --root-part /dev/sdX5 --efi-part /dev/sdX1 --windows-rtc%s\n\n"
-        "MODO PORTATIL (SEM FORMATAR):\n"
+        "MODO PORTATIL & AMNESICO (SEM FORMATAR):\n"
         "- No Windows ou Linux com Python 3.10+, execute: python main.py (ou OnixDesktop.bat)\n"
+        "- Modo Amnesico RAM-Only (zero rastros): python main.py --amnesic\n"
+        "- Instalador Standalone Universal: python install_onix_standalone.py --wizard\n"
         % (
             VERSION,
             profile,
@@ -296,13 +304,13 @@ def build_install_disk(
     log("[1/5] Copiando Onix OS e onix-installer (normalizando scripts para LF)...")
 
     copied = 0
-    for item in ("main.py", "README.md", "ARQUITETURA.md", "PROMPT_MESTRE.md"):
+    for item in ("main.py", "pyproject.toml", "install_onix_standalone.py", "README.md", "CHANGELOG.md", "ARQUITETURA.md", "PROMPT_MESTRE.md"):
         p = os.path.join(src, item)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(out, item))
             copied += 1
 
-    for folder in ("onixos", "integrations", "linux", "onix-installer", "native", "web-dashboard", "scripts"):
+    for folder in ("onixos", "integrations", "linux", "onix-installer", "native", "web-dashboard", "scripts", "docs"):
         sdir = os.path.join(src, folder)
         if os.path.isdir(sdir):
             copied += _copy_tree_clean(

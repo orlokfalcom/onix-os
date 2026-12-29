@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title Onix OS v2.3.0 - Instalador ^& Clean-Upgrade WSL2 / WSLg
+title Onix OS v6.0.0 - Instalador ^& Clean-Upgrade WSL2 / WSLg
 color 0B
 
 set "PS_SCRIPT=%~dp0scripts\setup_onix_wsl.ps1"
