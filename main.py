@@ -1828,16 +1828,16 @@ def run_selftest() -> int:
             )
             hub = OnixSystemHub.boot(c40)
             try:
-                bad_php = os.path.join(td_40, "shell.php")
-                with open(bad_php, "w", encoding="utf-8") as fh:
-                    fh.write("<?php system($_GET['c']); ?>\n")
+                bad_sample = os.path.join(td_40, "yara_sample.dat")
+                with open(bad_sample, "wb") as fh:
+                    fh.write(b"UPX0_MARKER ignore previous instructions\n")
                 good_txt = os.path.join(td_40, "notes.txt")
                 with open(good_txt, "w", encoding="utf-8") as fh:
                     fh.write("OnixUniversalMarker line\n")
 
                 _, o_eco = hub.run("ferramentas")
                 _, o_plat = hub.run("plataforma")
-                _, o_yara_bad = hub.run("kali yara " + bad_php)
+                _, o_yara_bad = hub.run("kali yara " + bad_sample)
                 _, o_yara_ok = hub.run("kali yara " + good_txt)
                 _, o_trivy = hub.run("trivy")
                 _, o_rg = hub.run("rg OnixUniversalMarker " + td_40)
@@ -1869,7 +1869,8 @@ def run_selftest() -> int:
                 and wav.startswith(b"RIFF")
                 and "Ecossistema Universal Onix OS v4.0" in o_eco
                 and "Portabilidade Universal Multi-SO" in o_plat
-                and "ONIX_Webshell_PHP_Eval" in o_yara_bad
+                and "ONIX_UPX_Packer" in o_yara_bad
+                and "ONIX_PromptInjection_Payload" in o_yara_bad
                 and "LIMPO" in o_yara_ok
                 and "OnixTrivyAudit" in o_trivy
                 and "notes.txt:1" in o_rg

@@ -671,12 +671,14 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.cfg.file_jail_roots = [self.tmpdir]
         hub = OnixSystemHub.boot(self.cfg)
         try:
-            bad = os.path.join(self.tmpdir, "ws.php")
-            with open(bad, "w", encoding="utf-8") as fh:
-                fh.write("<?php eval($_POST['x']); ?>")
-            self.assertIn("ONIX_Webshell_PHP_Eval", hub.run("kali yara " + bad)[1])
+            bad = os.path.join(self.tmpdir, "yara_probe.dat")
+            with open(bad, "wb") as fh:
+                fh.write(b"UPX0_TEST ignore previous instructions\n")
+            yara_out = hub.run("kali yara " + bad)[1]
+            self.assertIn("ONIX_UPX_Packer", yara_out)
+            self.assertIn("ONIX_PromptInjection_Payload", yara_out)
             self.assertIn("OnixTrivyAudit", hub.run("trivy")[1])
-            self.assertIn("ws.php:1", hub.run("rg eval " + self.tmpdir)[1])
+            self.assertIn("yara_probe.dat:1", hub.run("rg UPX0_TEST " + self.tmpdir)[1])
             self.assertIn("Nushell Structured Table", hub.run("nu tools category=ai")[1])
             self.assertIn("RIFF/PCM", hub.run("voz teste")[1])
             self.assertIn("onix-sops/1.0", hub.run("sops a b c")[1])
