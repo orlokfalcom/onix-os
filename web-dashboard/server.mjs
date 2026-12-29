@@ -253,7 +253,163 @@ class PersistentMcpWorker {
   }
 }
 
+class PersistentOnixWorker {
+  constructor() {
+    this.child = null;
+    this.rl = null;
+    this.queue = [];
+    this.busy = false;
+    this.activeItem = null;
+  }
+
+  _buildArgsAndEnv() {
+    const args = [...PYTHON_CMD.prefixArgs, MAIN_PY];
+    const cfgPath =
+      process.env.ONIX_CONFIG ||
+      (process.platform !== 'win32' && PROJECT_ROOT.startsWith('/opt/') && fs.existsSync('/etc/onix/onix.json')
+        ? '/etc/onix/onix.json'
+        : '');
+    if (cfgPath && fs.existsSync(cfgPath)) {
+      args.push('--config', cfgPath);
+    }
+    args.push('--worker');
+    const childEnv = { ...process.env };
+    if (!cfgPath && !childEnv.ONIX_AUDIT_LOG) {
+      try {
+        fs.accessSync(PROJECT_ROOT, fs.constants.W_OK);
+      } catch {
+        childEnv.ONIX_AUDIT_LOG = path.join(os.tmpdir(), 'onix_web_audit.jsonl');
+      }
+    }
+    return { args, childEnv };
+  }
+
+  _ensureRunning() {
+    if (this.child && !this.child.killed && this.child.exitCode === null) return;
+    const { args, childEnv } = this._buildArgsAndEnv();
+    const child = spawn(PYTHON_CMD.bin, args, {
+      cwd: PROJECT_ROOT,
+      env: childEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    if (child.stderr) {
+      child.stderr.on('data', () => {});
+    }
+    child.on('error', (err) => {
+      if (this.child === child) {
+        this.child = null;
+        this.rl = null;
+      }
+      if (this.activeItem) {
+        const cur = this.activeItem;
+        clearTimeout(cur.timer);
+        this.activeItem = null;
+        this.busy = false;
+        cur.reject(new Error(`Falha ao iniciar worker API: ${err.message}`));
+      }
+      this._drain();
+    });
+    const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+    rl.on('line', (line) => {
+      const cur = this.activeItem;
+      if (!cur) return;
+      clearTimeout(cur.timer);
+      this.activeItem = null;
+      this.busy = false;
+      try {
+        cur.resolve(JSON.parse(line));
+      } catch {
+        cur.reject(new Error('Resposta invalida do worker API persistente'));
+      }
+      this._drain();
+    });
+    child.on('exit', () => {
+      if (this.child === child) {
+        this.child = null;
+        this.rl = null;
+      }
+      if (this.activeItem) {
+        const cur = this.activeItem;
+        clearTimeout(cur.timer);
+        this.activeItem = null;
+        this.busy = false;
+        cur.reject(new Error('Worker API reiniciado inesperadamente'));
+      }
+      this._drain();
+    });
+    this.child = child;
+    this.rl = rl;
+  }
+
+  _drain() {
+    if (this.busy || this.queue.length === 0) return;
+    const item = this.queue.shift();
+    this.busy = true;
+    this.activeItem = item;
+    try {
+      this._ensureRunning();
+      item.timer = setTimeout(() => {
+        if (this.activeItem === item) {
+          this.activeItem = null;
+          this.busy = false;
+          this.stop();
+          item.reject(new Error('Timeout no worker API persistente'));
+          this._drain();
+        }
+      }, 20_000);
+      this.child.stdin.write(JSON.stringify(item.payload) + '\n');
+    } catch (err) {
+      clearTimeout(item.timer);
+      this.activeItem = null;
+      this.busy = false;
+      item.reject(err);
+      this._drain();
+    }
+  }
+
+  exec(payload) {
+    return new Promise((resolve, reject) => {
+      this.queue.push({ payload, resolve, reject, timer: null });
+      this._drain();
+    });
+  }
+
+  stop() {
+    try { if (this.rl) this.rl.close(); } catch {}
+    try {
+      if (this.child && this.child.exitCode === null) {
+        if (this.child.stdin) this.child.stdin.end();
+        this.child.kill();
+      }
+    } catch {}
+    this.child = null;
+    this.rl = null;
+    this.busy = false;
+    this.activeItem = null;
+  }
+}
+
 const mcpWorker = new PersistentMcpWorker();
+const apiWorker = new PersistentOnixWorker();
+
+// Live SSE subscribers + Human-in-the-Loop Approval Queue + Scoped MCP Client Tokens
+const sseClients = new Set();
+const pendingApprovals = new Map();
+const scopedMcpTokens = new Map();
+let approvalSeq = 0;
+
+function broadcastSse(eventName, payload) {
+  if (sseClients.size === 0) return;
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(frame);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
@@ -271,7 +427,31 @@ function timingSafeCompare(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role = '' } = {}) {
+async function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role = '' } = {}) {
+  const safeMode = ['padrao', 'defesa', 'linux', 'kali', 'conciso'].includes(mode) ? mode : 'defesa';
+  const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
+  const rawRole = String(role || process.env.ONIX_ROLE || '').trim().toLowerCase();
+  try {
+    const res = await apiWorker.exec({
+      command: String(command || ''),
+      mode: safeMode,
+      dryRun: Boolean(dryRun),
+      domain: ['work', 'vault', 'untrusted', 'soc', 'gaming'].includes(rawDom) ? rawDom : '',
+      role: ['viewer', 'auditor', 'operator', 'admin'].includes(rawRole) ? rawRole : '',
+    });
+    broadcastSse('exec', {
+      command: String(command || '').slice(0, 80),
+      ok: Boolean(res.ok),
+      elapsed_ms: res.elapsed_ms,
+      ts: new Date().toISOString(),
+    });
+    return res;
+  } catch {
+    return runOnixCold(command, { mode: safeMode, dryRun, domain: rawDom, role: rawRole });
+  }
+}
+
+function runOnixCold(command, { mode = 'defesa', dryRun = false, domain = '', role = '' } = {}) {
   return withExecSlot(() => new Promise((resolve, reject) => {
     const safeMode = ['padrao', 'defesa', 'linux', 'kali', 'conciso'].includes(mode) ? mode : 'defesa';
     const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
@@ -498,10 +678,12 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/5.5.0 (node-esm)',
+        gateway: 'onix-web-dashboard/6.0.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
         mcp_persistent_worker: true,
+        api_persistent_worker: true,
+        sse_stream_endpoint: '/api/stream',
         max_concurrent_exec: MAX_CONCURRENT_EXEC,
         node_version: process.version,
       });
@@ -509,8 +691,18 @@ function createServer() {
     }
 
     if (req.method === 'POST' && pathname === '/mcp') {
-      const token = req.headers['x-onix-token'];
-      if (!timingSafeCompare(token, SESSION_TOKEN)) {
+      const token = String(req.headers['x-onix-token'] || '');
+      let scopedClient = null;
+      const isMaster = timingSafeCompare(token, SESSION_TOKEN);
+      if (!isMaster) {
+        for (const [tokKey, meta] of scopedMcpTokens.entries()) {
+          if (timingSafeCompare(token, tokKey)) {
+            scopedClient = meta;
+            break;
+          }
+        }
+      }
+      if (!isMaster && !scopedClient) {
         sendJson(res, 403, {
           jsonrpc: '2.0',
           id: null,
@@ -538,12 +730,32 @@ function createServer() {
           sendJson(res, 202, { jsonrpc: '2.0', result: { acknowledged: true, method: rpcMethod } });
           return;
         }
+        if (scopedClient && rpcMethod === 'tools/call') {
+          const reqTool = String(rpcBody.params?.name || '').trim();
+          if (Array.isArray(scopedClient.allowedTools) && scopedClient.allowedTools.length > 0 && !scopedClient.allowedTools.includes(reqTool)) {
+            sendJson(res, 200, {
+              jsonrpc: '2.0',
+              id: rpcBody.id ?? null,
+              error: { code: -32003, message: `Ferramenta '${reqTool}' fora do escopo do cliente MCP '${scopedClient.client}'.` },
+            });
+            return;
+          }
+        }
         const domHdr = String(req.headers['x-onix-domain'] || '').trim();
         const roleHdr = String(req.headers['x-onix-role'] || '').trim();
-        const resp =
+        let resp =
           domHdr || roleHdr
             ? await runMcpOnce(rpcBody, { domain: domHdr, role: roleHdr })
             : await mcpWorker.request(rpcBody);
+        if (scopedClient && rpcMethod === 'tools/list' && Array.isArray(scopedClient.allowedTools) && scopedClient.allowedTools.length > 0 && Array.isArray(resp?.result?.tools)) {
+          resp = {
+            ...resp,
+            result: {
+              ...resp.result,
+              tools: resp.result.tools.filter((t) => scopedClient.allowedTools.includes(t.name)),
+            },
+          };
+        }
         sendJson(res, 200, resp);
       } catch (err) {
         const isParseErr = err && err.message === 'JSON invalido';
@@ -557,14 +769,125 @@ function createServer() {
     }
 
     if (pathname.startsWith('/api/')) {
-      const token = req.headers['x-onix-token'];
+      const token = req.headers['x-onix-token'] || url.searchParams.get('token');
       if (!timingSafeCompare(token, SESSION_TOKEN)) {
         sendJson(res, 403, { ok: false, error: 'Token de sessao ausente ou invalido (Zero-Trust).' });
+        return;
+      }
+      if (req.method === 'GET' && pathname === '/api/stream') {
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-store',
+          Connection: 'keep-alive',
+        });
+        res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, ts: new Date().toISOString() })}\n\n`);
+        sseClients.add(res);
+        const hb = setInterval(() => {
+          try {
+            res.write(`event: heartbeat\ndata: ${JSON.stringify({ ts: new Date().toISOString(), approvals: pendingApprovals.size })}\n\n`);
+          } catch {
+            clearInterval(hb);
+            sseClients.delete(res);
+          }
+        }, 15_000);
+        req.on('close', () => {
+          clearInterval(hb);
+          sseClients.delete(res);
+        });
         return;
       }
       if (!checkRateLimit(req.socket?.remoteAddress || 'loopback')) {
         res.writeHead(429, { ...SECURITY_HEADERS, 'Retry-After': '2', 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: 'Rate limit excedido. Aguarde alguns segundos.' }));
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/mitre') {
+        try {
+          const data = await runOnix('mitre json', { mode: 'defesa' });
+          let obj = null;
+          try { obj = JSON.parse(data.output); } catch { obj = { raw: data.output }; }
+          sendJson(res, 200, { ok: true, mitre: obj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/timeline') {
+        try {
+          const lim = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '15', 10) || 15));
+          const data = await runOnix(`timeline ${lim}`, { mode: 'defesa' });
+          sendJson(res, 200, { ok: true, output: data.output, elapsed_ms: data.elapsed_ms });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/mcp-tokens') {
+        try {
+          const body = await readJsonBody(req);
+          const client = String(body.client || 'mcp-client').trim().slice(0, 48);
+          const allowedTools = Array.isArray(body.allowedTools) ? body.allowedTools.map((x) => String(x).trim()).filter(Boolean) : [];
+          const newTok = crypto.randomBytes(24).toString('hex');
+          const rec = { client, allowedTools, createdUtc: new Date().toISOString() };
+          scopedMcpTokens.set(newTok, rec);
+          sendJson(res, 200, { ok: true, token: newTok, ...rec });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/approvals') {
+        sendJson(res, 200, { ok: true, approvals: Array.from(pendingApprovals.values()) });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/approvals/request') {
+        try {
+          const body = await readJsonBody(req);
+          const id = `apr-${String(++approvalSeq).padStart(4, '0')}`;
+          const rec = {
+            id,
+            client: String(body.client || 'mcp').slice(0, 48),
+            action: String(body.action || '').slice(0, 120),
+            detail: String(body.detail || '').slice(0, 240),
+            status: 'pending',
+            createdUtc: new Date().toISOString(),
+          };
+          pendingApprovals.set(id, rec);
+          broadcastSse('approval', rec);
+          sendJson(res, 200, { ok: true, approval: rec });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/approvals/decide') {
+        try {
+          const body = await readJsonBody(req);
+          const id = String(body.id || '').trim();
+          const decision = String(body.decision || '').trim().toLowerCase();
+          const rec = pendingApprovals.get(id);
+          if (!rec) {
+            sendJson(res, 404, { ok: false, error: 'Aprovacao nao encontrada.' });
+            return;
+          }
+          if (!['approve', 'deny'].includes(decision)) {
+            sendJson(res, 400, { ok: false, error: 'Decisao invalida (use approve ou deny).' });
+            return;
+          }
+          rec.status = decision === 'approve' ? 'approved' : 'denied';
+          rec.decidedUtc = new Date().toISOString();
+          broadcastSse('approval', rec);
+          sendJson(res, 200, { ok: true, approval: rec });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err.message });
+        }
         return;
       }
 
@@ -776,7 +1099,43 @@ async function runSelftest() {
       throw new Error('Worker MCP persistente falhou apos notificacao');
     }
 
-    // 4. Dry-run exec via POST
+    // 3e. v6 APIs: MITRE ATT&CK Heatmap, Scoped MCP Client Token & Human-in-the-Loop Approval Queue
+    const mitreRes = await fetch(`${base}/api/mitre`, { headers: { 'X-Onix-Token': SESSION_TOKEN } });
+    const mitreJson = await mitreRes.json();
+    if (mitreRes.status !== 200 || !mitreJson.ok || mitreJson.mitre?.schema !== 'onix-mitre-heatmap/1.0') {
+      throw new Error('rota /api/mitre falhou');
+    }
+
+    const tokRes = await fetch(`${base}/api/mcp-tokens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ client: 'ci-readonly', allowedTools: ['onix_hub_status'] }),
+    });
+    const tokJson = await tokRes.json();
+    if (!tokJson.ok || !tokJson.token) throw new Error('falha ao emitir token MCP com escopo');
+    const scopedDeny = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': tokJson.token },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'onix_files_write', arguments: {} } }),
+    });
+    const scopedDenyJson = await scopedDeny.json();
+    if (scopedDenyJson.error?.code !== -32003) throw new Error('token MCP com escopo nao bloqueou ferramenta fora da whitelist');
+
+    const aprReq = await fetch(`${base}/api/approvals/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ client: 'cursor', action: 'files.write', detail: 'teste.txt' }),
+    });
+    const aprJson = await aprReq.json();
+    const aprDec = await fetch(`${base}/api/approvals/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ id: aprJson.approval.id, decision: 'approve' }),
+    });
+    const aprDecJson = await aprDec.json();
+    if (!aprDecJson.ok || aprDecJson.approval.status !== 'approved') throw new Error('fila HITL /api/approvals falhou');
+
+    // 4. Dry-run exec via POST (warm worker)
     const execRes = await fetch(`${base}/api/exec`, {
       method: 'POST',
       headers: {
@@ -807,11 +1166,12 @@ async function runSelftest() {
     }
 
     console.log(
-      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, defcon=${ipsJson.defcon}, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length}, mcp_warm=${mcpWarmMs}ms)`
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, defcon=${ipsJson.defcon}, mitre=${mitreJson.mitre.techniques_covered}T, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length}, mcp_warm=${mcpWarmMs}ms, api_warm=${Boolean(execJson.worker_warm)})`
     );
     return 0;
   } finally {
     mcpWorker.stop();
+    apiWorker.stop();
     server.close();
   }
 }

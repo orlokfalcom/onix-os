@@ -296,7 +296,14 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v5.5 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'MITRE ATT&CK Heatmap — Correlação em Tempo Real', cmd: 'mitre' },
+    { label: 'Purple Team Chaos Security Drill (MTTD / MTTR)', cmd: 'chaos-drill' },
+    { label: 'Âncora Criptográfica Merkle SHA-256 + Ed25519', cmd: 'merkle' },
+    { label: 'Time-Travel Matrix Replay (5 Domínios x 4 Papéis)', cmd: 'replay-matrix step-0001' },
+    { label: 'Signed Plugin SDK (Ed25519 + Pledge Ceiling)', cmd: 'plugins' },
+    { label: 'Motor de Políticas Declarativas (OPA/Rego-lite)', cmd: 'politicas' },
+    { label: 'Quarentena Cirúrgica IPS (Status)', cmd: 'quarentena' },
+    { label: 'Hub Unificado v6.0 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
     { label: 'Active Defense IDS/IPS — DEFCON, Anti-Ransomware & Auto-Lockdown', cmd: 'escudo ips' },
     { label: 'Pacote Forense IR — Verificar Cadeia de Custódia Ed25519', cmd: 'forense-verificar onix_ir_bundle.zip' },
     { label: 'Plan 9 9P: /onix/ips (Estado IDS/IPS)', cmd: '9p /onix/ips' },
@@ -500,6 +507,99 @@
     runOfficeCmd(`office calc ${safeExpr}`);
   });
 
+  // 16D Connectome & 13-Agent Topology Canvas + SOC Wallboard + Live SSE Stream
+  const connBackdrop = document.getElementById('connectome-backdrop');
+  const connCanvas = document.getElementById('connectome-canvas');
+
+  function renderConnectomeCanvas() {
+    if (!connCanvas || !connCanvas.getContext) return;
+    const ctx = connCanvas.getContext('2d');
+    const w = connCanvas.width;
+    const h = connCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(0, 0, w, h);
+    const cx = w / 2;
+    const cy = h / 2;
+    const agents = ['system', 'files', 'apps', 'defense', 'linux', 'shield', 'process', 'hardware', 'network', 'office', 'vault', 'packages', 'secops'];
+    // Outer ring: 16D Brain dimensions
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
+      const x = cx + Math.cos(a) * 135;
+      const y = cy + Math.sin(a) * 125;
+      ctx.strokeStyle = 'rgba(56,189,248,0.18)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '10px Consolas, monospace';
+      ctx.fillText(`D${i}`, x + (x >= cx ? 7 : -22), y + 3);
+    }
+    // Inner ring: 13 Closed Zero-Trust Agents
+    agents.forEach((ag, i) => {
+      const a = (i / agents.length) * Math.PI * 2 - Math.PI / 2;
+      const x = cx + Math.cos(a) * 78;
+      const y = cy + Math.sin(a) * 74;
+      ctx.strokeStyle = 'rgba(52,211,153,0.28)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '9px Segoe UI, sans-serif';
+      ctx.fillText(ag, x - 14, y - 8);
+    });
+    // Core Hub node
+    ctx.fillStyle = '#a78bfa';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#070b14';
+    ctx.font = 'bold 9px Consolas, monospace';
+    ctx.fillText('HUB', cx - 10, cy + 3);
+  }
+
+  document.getElementById('btn-open-connectome')?.addEventListener('click', () => {
+    if (!connBackdrop) return;
+    connBackdrop.classList.remove('hidden');
+    renderConnectomeCanvas();
+  });
+  document.getElementById('btn-close-connectome')?.addEventListener('click', () => {
+    connBackdrop?.classList.add('hidden');
+  });
+  connBackdrop?.addEventListener('click', (e) => {
+    if (e.target === connBackdrop) connBackdrop.classList.add('hidden');
+  });
+
+  document.getElementById('btn-wallboard')?.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  if (typeof EventSource !== 'undefined' && TOKEN) {
+    try {
+      const es = new EventSource(`/api/stream?token=${encodeURIComponent(TOKEN)}`);
+      es.addEventListener('approval', (ev) => {
+        try {
+          const rec = JSON.parse(ev.data);
+          append(`\n[HITL-MCP] Solicitacao ${rec.id} (${rec.client}: ${rec.action}) -> ${rec.status.toUpperCase()}\n`);
+        } catch {}
+      });
+    } catch {}
+  }
+
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -508,13 +608,14 @@
     } else if (e.key === 'Escape') {
       if (!palBackdrop.classList.contains('hidden')) closePalette();
       if (officeBackdrop && !officeBackdrop.classList.contains('hidden')) closeOfficeModal();
+      if (connBackdrop && !connBackdrop.classList.contains('hidden')) connBackdrop.classList.add('hidden');
     }
   });
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v5.5.0 // ANTI-RANSOMWARE IPS, FORENSIC IR PACK & MCP (19)\n' +
-    '  Dica: Ctrl+K Command Palette | COMP, TIME ou MCP no Dock | OFFICE.\n' +
+    '  ONIX OS v6.0 // WORKER <15ms, SSE, MITRE ATT&CK, MERKLE & MCP (24)\n' +
+    '  Dica: Ctrl+K Command Palette | MITRE | Chaos Drill | 16D Canvas.\n' +
     '====================================================================\n'
   );
   refreshReport();

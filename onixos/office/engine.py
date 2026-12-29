@@ -906,8 +906,8 @@ class FormulaEngine:
                 ),
                 seg,
             )
-            # Preserva literais com aspas simples ao substituir celulas/intervalos locais
-            sub_toks = re.split(r"('[^']*')", seg)
+            # Preserva literais (inclusive os recem-criados em __SCELL/__SRANGE) ao substituir celulas locais
+            sub_toks = re.split(r'("[^"]*"|\'[^\']*\')', seg)
             for j in range(0, len(sub_toks), 2):
                 s2 = sub_toks[j]
                 s2 = RANGE_RE.sub(

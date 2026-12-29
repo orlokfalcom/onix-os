@@ -1,5 +1,5 @@
 // Onix OS Spatial Web Shell - Zero-Trust PWA Service Worker (static shell cache only)
-const CACHE = 'onix-spatial-v5.5';
+const CACHE = 'onix-spatial-v6.0';
 const ASSETS = ['/styles.css', '/app.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

@@ -127,7 +127,15 @@
           <span class="tag-micro">13 AGENTES</span>
         </div>
         <div class="rail-list">
-          <button class="rail-btn" data-cmd="hub">Hub Unificado v5.5 (10 Subsistemas)</button>
+          <button class="rail-btn" data-cmd="hub">Hub Unificado v6.0 (10 Subsistemas)</button>
+          <button class="rail-btn" data-cmd="mitre">MITRE ATT&amp;CK Heatmap (Correlação)</button>
+          <button class="rail-btn" data-cmd="chaos-drill">Purple Team Chaos Drill (MTTD/MTTR)</button>
+          <button class="rail-btn" data-cmd="merkle">Âncora Merkle SHA-256 + Ed25519</button>
+          <button class="rail-btn" data-cmd="plugins">Signed Plugin SDK (Ed25519)</button>
+          <button class="rail-btn" data-cmd="politicas">Políticas Declarativas (OPA-lite)</button>
+          <button class="rail-btn" data-cmd="quarentena">Quarentena Cirúrgica IPS</button>
+          <button class="rail-btn" id="btn-open-connectome" type="button">Visualizador 16D &amp; Mapa de Agentes</button>
+          <button class="rail-btn" id="btn-wallboard" type="button">Modo SOC Wallboard (Tela Cheia)</button>
           <button class="rail-btn" data-cmd="escudo ips">Active Defense IDS/IPS (DEFCON / Anti-Ransomware)</button>
           <button class="rail-btn" data-cmd="compliance">Conformidade (NIST / OWASP / ISO / CIS)</button>
           <button class="rail-btn" data-cmd="@auditoria-executiva">Plano: @auditoria-executiva (CISO)</button>
@@ -283,6 +291,19 @@
         <button type="submit" class="btn-primary">Avaliar Fórmula</button>
       </form>
       <pre id="office-output" class="office-output">Clique em uma ação acima ou avalie qualquer fórmula Onix Calc Pro.</pre>
+    </div>
+  </div>
+
+  <div id="connectome-backdrop" class="palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="Onix 16D Connectome & Agent Graph">
+    <div class="office-modal glass-card">
+      <div class="office-head">
+        <div>
+          <h3>Onix IA 16D // Connectoma &amp; Mapa de Agentes Zero-Trust</h3>
+          <span class="subtitle">Topologia viva dos 13 agentes fechados + 16 dimensões neurais + SSE Live</span>
+        </div>
+        <button id="btn-close-connectome" class="btn-ghost" type="button">Fechar (ESC)</button>
+      </div>
+      <canvas id="connectome-canvas" class="connectome-canvas" width="760" height="320"></canvas>
     </div>
   </div>
 
