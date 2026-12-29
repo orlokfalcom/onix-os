@@ -12,6 +12,7 @@ Reune em 100% Python stdlib (zero API, zero eval, zero dependencias):
 
 import ast
 import datetime as dt
+import json
 import math
 import operator
 import os
