@@ -171,8 +171,8 @@ DEEP_THREAT_RULES = (
         "xss_script",
         "HIGH",
         re.compile(
-            r"(?i)(<\s*(?:script|iframe|object)\b|javascript\s*:|vbscript\s*:|"
-            r"data\s*:\s*text/html|\bon(?:error|load|mouseover|focus|toggle)\s*=)"
+            r"(?i)(<\s*(?:script|iframe|object)\b|\bjavascript\s*:|\bvbscript\s*:|"
+            r"\bdata\s*:\s*text/html|\bon(?:error|load|mouseover|focus|toggle)\s*=)"
         ),
     ),
     (
@@ -194,7 +194,7 @@ DEEP_THREAT_RULES = (
             r"/proc/self/(?:environ|cmdline)|/var/run/secrets/kubernetes\.io/|"
             r"\\windows\\(?:system32\\config\\sam|win\.ini)|\\\\127\.0\.0\.1\\|"
             r"\.ssh/(?:id_rsa|id_ed25519|authorized_keys)|\.aws/credentials|"
-            r"(?:\.\./|\.\.\\)\.(?:env|git/config)|[a-z0-9_.-]+\.[a-z0-9]{1,5}:[a-z0-9_.-]+_stream\b)"
+            r"(?:\.\./|\.\.\\)\.(?:env|git/config)|\b[a-z0-9_.-]{1,64}\.[a-z0-9]{1,5}:[a-z0-9_.-]{1,64}_stream\b)"
         ),
     ),
     (

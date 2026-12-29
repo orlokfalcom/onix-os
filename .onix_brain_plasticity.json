@@ -1,9 +1,9 @@
 {
   "schema": "onix-brain-plasticity/1.0",
-  "consolidated_utc": "2026-12-29T20:59:46Z",
-  "session_passes": 1,
+  "consolidated_utc": "2026-12-29T21:58:54Z",
+  "session_passes": 4,
   "hebbian": {
-    "semantica": 0.0,
+    "semantica": 0.0888,
     "logica_causal": 0.0,
     "temporal_contexto": 0.0,
     "executiva_etica": 0.0,
@@ -11,18 +11,18 @@
     "metacognitiva": 0.0,
     "emocional_social": 0.0,
     "sensorial_vocal": 0.0,
-    "ciber_imunidade": 0.0,
-    "evolucao_quantica": 0.0,
-    "memoria_episodica": 0.0,
-    "motora_procedural": 0.1864,
-    "atencao_saliencia": 0.0,
+    "ciber_imunidade": 0.0888,
+    "evolucao_quantica": 0.0346,
+    "memoria_episodica": 0.0184,
+    "motora_procedural": 0.0672,
+    "atencao_saliencia": 0.0184,
     "motivacao_recompensa": 0.0,
     "interocepcao_homeostase": 0.0,
     "imaginacao_dmn": 0.0
   },
   "neuromodulators": {
-    "DA": 0.955,
-    "ACh": 0.795,
-    "NE": 0.92
+    "DA": 0.96,
+    "ACh": 0.8,
+    "NE": 0.96
   }
 }

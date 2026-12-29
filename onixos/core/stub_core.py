@@ -603,7 +603,7 @@ class StubCore(AICore):
             intent.actions.append(Action("defense", "trivy_audit", {"path": rest}, description="trivy audit"))
         elif cmd in ("voz", "voice", "tts"):
             intent.reply = "Sintetizando voz D7 (Piper/PCM stdlib)..."
-            intent.actions.append(Action("system", "voice_d7", {"text": rest or "Onix OS v4.0 operacional"}, description="sintese voz D7"))
+            intent.actions.append(Action("system", "voice_d7", {"text": rest or "Onix OS v6.0 operacional"}, description="sintese voz D7"))
         elif cmd in ("sops", "age"):
             sp = rest.split()
             k_n = sp[0] if len(sp) >= 1 else "secret_key"

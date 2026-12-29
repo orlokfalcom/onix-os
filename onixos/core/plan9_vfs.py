@@ -39,6 +39,8 @@ class Plan9VirtualFS:
 
     def _normalize(self, vpath: str) -> str:
         raw = str(vpath or "/onix").strip().replace("\\", "/")
+        if "\x00" in raw:
+            raise PermissionError("[NEGADO] null-byte bloqueado no namespace 9P: %r" % vpath)
         if not raw.startswith("/"):
             raw = "/onix/" + raw.lstrip("/")
         parts = []
@@ -48,7 +50,10 @@ class Plan9VirtualFS:
             if seg == "..":
                 raise PermissionError("[NEGADO] traversal bloqueado no namespace 9P: %s" % vpath)
             parts.append(seg)
-        return "/" + "/".join(parts)
+        norm = "/" + "/".join(parts)
+        if norm != "/onix" and not norm.startswith("/onix/"):
+            raise PermissionError("[NEGADO] acesso fora do namespace virtual /onix bloqueado: %s" % vpath)
+        return norm
 
     def _nodes(self) -> dict:
         return {
@@ -66,6 +71,7 @@ class Plan9VirtualFS:
             "/onix/dtrace": self._read_dtrace,
             "/onix/brain": self._read_brain,
             "/onix/hub": self._read_hub,
+            "/onix/status": self._read_hub,
             "/onix/watchdog": self._read_watchdog,
             "/onix/ecosystem": self._read_ecosystem,
             "/onix/platform": self._read_platform,

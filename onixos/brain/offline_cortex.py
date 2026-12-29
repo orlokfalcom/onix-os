@@ -508,6 +508,34 @@ class LocalEncyclopediaStore:
 
     def __init__(self, db_path: str = ""):
         self.db_path = db_path or DEFAULT_WIKI_DB
+        self._cache_sig = None
+        self._cached_rows = []
+
+    def _load_indexed_rows(self) -> list:
+        try:
+            st = os.stat(self.db_path)
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return []
+        if self._cache_sig == sig and self._cached_rows:
+            return self._cached_rows
+        con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
+        try:
+            rows = con.execute("SELECT title, domain, summary FROM wiki_articles").fetchall()
+        except sqlite3.Error:
+            return []
+        finally:
+            con.close()
+        indexed = []
+        for title, dom, summ in rows:
+            t_norm = _strip_accents(title or "").lower()
+            s_norm = _strip_accents(summ or "").lower()
+            t_toks = {t for t in TOKEN_RE.findall(t_norm) if len(t) >= 2 and t not in STOP_WORDS}
+            s_toks = {t for t in TOKEN_RE.findall(s_norm) if len(t) >= 2 and t not in STOP_WORDS}
+            indexed.append((title, dom, summ, t_norm, t_toks, s_toks))
+        self._cache_sig = sig
+        self._cached_rows = indexed
+        return indexed
 
     def count(self) -> int:
         if not os.path.isfile(self.db_path):
@@ -524,31 +552,27 @@ class LocalEncyclopediaStore:
     def search(self, query: str, limit: int = 2) -> list:
         if not os.path.isfile(self.db_path):
             return []
-        toks = [t for t in _tokens(query, drop_stopwords=True) if len(t) >= 3]
+        toks = [t for t in _tokens(query[:2048], drop_stopwords=True) if len(t) >= 3]
         if not toks:
             return []
+        # 1) Busca direta por titulo normalizado + scoring lexical preciso (indice em cache)
+        indexed = self._load_indexed_rows()
+        ranked = []
+        tok_set = set(toks)
+        for title, dom, summ, t_norm, t_toks, s_toks in indexed:
+            title_hits = len(tok_set.intersection(t_toks))
+            sub_title_hits = sum(1 for tk in tok_set if tk in t_norm)
+            body_hits = len(tok_set.intersection(s_toks))
+            score = (title_hits * 6.0) + (sub_title_hits * 3.0) + (body_hits * 1.2)
+            if score >= 2.4:
+                ranked.append((score, {"title": title, "domain": dom, "summary": summ}))
+        if ranked:
+            ranked.sort(key=lambda x: x[0], reverse=True)
+            return [item for _, item in ranked[: int(limit)]]
+
+        # 2) Fallback FTS5 ordenado por BM25 (sem stop-words!)
         con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
         try:
-            # 1) Busca direta por titulo normalizado + scoring lexical preciso
-            rows = con.execute("SELECT title, domain, summary FROM wiki_articles").fetchall()
-            ranked = []
-            tok_set = set(toks)
-            for title, dom, summ in rows:
-                t_norm = _strip_accents(title or "").lower()
-                s_norm = _strip_accents(summ or "").lower()
-                t_toks = set(_tokens(t_norm, drop_stopwords=True))
-                s_toks = set(_tokens(s_norm, drop_stopwords=True))
-                title_hits = len(tok_set.intersection(t_toks))
-                sub_title_hits = sum(1 for tk in tok_set if tk in t_norm)
-                body_hits = len(tok_set.intersection(s_toks))
-                score = (title_hits * 6.0) + (sub_title_hits * 3.0) + (body_hits * 1.2)
-                if score >= 2.4:
-                    ranked.append((score, {"title": title, "domain": dom, "summary": summ}))
-            if ranked:
-                ranked.sort(key=lambda x: x[0], reverse=True)
-                return [item for _, item in ranked[: int(limit)]]
-
-            # 2) Fallback FTS5 ordenado por BM25 (sem stop-words!)
             fts_q = " OR ".join('"%s"' % t.replace('"', "") for t in toks[:5])
             try:
                 frows = con.execute(

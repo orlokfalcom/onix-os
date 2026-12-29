@@ -460,9 +460,13 @@ class ShieldAgent(BaseAgent):
     def do_sigma_scan(self, limit: int = 50, command: str = "") -> str:
         from onixos.security.active_defense import SigmaRuleEngine, deep_threat_scan
 
+        try:
+            lim = max(1, min(500, int(limit if limit not in (None, "") else 50)))
+        except (TypeError, ValueError):
+            lim = 50
         rref = getattr(self, "_router_ref", None)
         al = getattr(rref, "audit_log", None)
-        events = al.tail(int(limit or 50)) if al is not None else []
+        events = al.tail(lim) if al is not None else []
         cmd_sample = str(command or "").strip()
         if cmd_sample:
             scan = deep_threat_scan(cmd_sample)

@@ -673,7 +673,11 @@ class SystemAgent(BaseAgent):
         return TimeTravelEngine(os.path.join(os.path.dirname(os.path.abspath(base)), ".onix_timetravel"))
 
     def do_timeline(self, limit: int = 12) -> str:
-        return self._get_time_travel().format_timeline(limit=int(limit or 12))
+        try:
+            lim = max(1, min(200, int(limit if limit not in (None, "") else 12)))
+        except (TypeError, ValueError):
+            lim = 12
+        return self._get_time_travel().format_timeline(limit=lim)
 
     def do_time_rollback(self, step_id: str = "") -> str:
         if not str(step_id or "").strip():

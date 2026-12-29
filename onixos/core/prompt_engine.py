@@ -121,9 +121,9 @@ PROMPT_TEMPLATES = {
         ],
     },
     "sistema-completo": {
-        "description": "Integracao total v5.2: Hub + Doctor 11 Pilares + Compliance + Cerebro 16D + Unix/BSD + Kali + Office",
+        "description": "Integracao total v6.0: Hub + Doctor 11 Pilares + Compliance + Cerebro 16D + Unix/BSD + Kali + Office",
         "actions": lambda arg: [
-            Action("system", "hub_status", {"fmt": "text"}, description="status Hub Unificado v5.2"),
+            Action("system", "hub_status", {"fmt": "text"}, description="status Hub Unificado v6.0"),
             Action("system", "doctor", {}, description="System Doctor 11 Pilares"),
             Action("defense", "compliance_audit", {"fmt": "text"}, description="auditoria conformidade NIST/OWASP/ISO/CIS"),
             Action("system", "brain_status", {}, description="Cerebro Onix IA 16D"),

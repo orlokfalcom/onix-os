@@ -226,6 +226,56 @@ class TestV6AuditHardening(unittest.TestCase):
         ok_s, _, _ = ca.verify_svid(svid["jwt_svid"])
         self.assertTrue(ok_s)
 
+    def test_redos_fix_calc_ptbr_semicolons_9p_confinement_and_safe_limits(self):
+        from onixos.core.intent import Action, Intent
+        from onixos.core.plan9_vfs import Plan9VirtualFS
+        from onixos.office.engine import FormulaEngine, OnixCalcSheet
+        from onixos.security.active_defense import deep_threat_scan
+
+        # 1) Anti-ReDoS: 10KB repetitive payload must scan in < 200ms (was > 2800ms before fix)
+        t0 = time.monotonic()
+        res_scan = deep_threat_scan("a" * 10000)
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        self.assertEqual(res_scan["threats_count"], 0)
+        self.assertLess(elapsed_ms, 200.0)
+        # ADS stream attack still detected!
+        res_ads = deep_threat_scan("notes.txt:hidden_stream")
+        self.assertIn("path_traversal_sensitive", res_ads["threats"])
+
+        # 2) Office Calc PT-BR semicolon formulas + preserved ';' inside strings + UNIQUE int formatting
+        sh = OnixCalcSheet()
+        sh.set_cell("A1", "10")
+        sh.set_cell("A2", "0")
+        sh.set_cell("A3", "texto")
+        sh.set_cell("B1", '=SE(A1>5; "a;b"; "NO")')
+        sh.set_cell("B2", "=SEERRO(A1/A2; 42)")
+        sh.set_cell("B3", "=PGTO(0; 12; -1200)")
+        sh.set_cell("B4", "=UNIQUE(A1:A3)")
+        eng = FormulaEngine(sh.cells)
+        self.assertEqual(eng.evaluate_cell("B1"), "a;b")
+        self.assertEqual(eng.evaluate_cell("B2"), 42)
+        self.assertEqual(eng.evaluate_cell("B3"), 100)
+        self.assertEqual(eng.evaluate_cell("B4"), "10, 0, texto")
+
+        # 3) Plan 9 9P blocks /etc/passwd and null-byte escapes with PermissionError
+        cfg = Config(audit_log_path=os.path.join(self.tmp, "audit2.jsonl"))
+        hub = OnixSystemHub.boot(cfg)
+        try:
+            vfs = Plan9VirtualFS(config=cfg, router_ref=hub.router)
+            with self.assertRaises(PermissionError):
+                vfs.read("/etc/passwd")
+            with self.assertRaises(PermissionError):
+                vfs.read("/onix/hub\x00.txt")
+            self.assertIn("ONIX OS", vfs.read("/onix/status"))
+
+            # 4) Non-integer limit in timeline and sigma_scan must not raise ValueError
+            out_tl = hub.router.execute(Intent("t", "", [Action("system", "timeline", {"limit": "abc"})]))
+            self.assertIn("Time-Travel Engine v6.0", out_tl)
+            out_sg = hub.router.execute(Intent("s", "", [Action("shield", "sigma_scan", {"limit": "bad"})]))
+            self.assertIn("SigmaHQ Detection Engine", out_sg)
+        finally:
+            hub.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

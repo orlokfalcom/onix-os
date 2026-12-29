@@ -939,11 +939,11 @@ class FormulaEngine:
         if not expr:
             return ""
 
-        # Separa literais de string ANTES de normalizar operadores, intervalos e referencias
+        # Separa literais de string ANTES de normalizar operadores, separador ';' (PT-BR), intervalos e referencias
         tokens = re.split(r'("[^"]*")', expr)
         for i in range(0, len(tokens), 2):
             seg = tokens[i]
-            seg = seg.replace("<>", "!=").replace("^", "**")
+            seg = seg.replace("<>", "!=").replace("^", "**").replace(";", ",")
             seg = re.sub(r"(?<![<>=!])=(?!=)", "==", seg)
             seg = SHEET_RANGE_RE.sub(
                 lambda m: '__SRANGE("%s","%s",%s,"%s",%s)' % (
@@ -1071,7 +1071,7 @@ class FormulaEngine:
                 s = str(v).strip()
                 if s and not any(_values_equal(v, x) for x in seen):
                     seen.append(v)
-            return ", ".join(str(x) for x in seen)
+            return ", ".join(str(int(x)) if isinstance(x, float) and x.is_integer() else str(x) for x in seen)
         if fn in ("DAYS", "DIAS"):
             if len(args) < 2:
                 return 0
