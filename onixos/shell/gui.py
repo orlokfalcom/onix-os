@@ -1045,20 +1045,47 @@ class OnixDesktop:
         # === INFRAESTRUTURA ZERO-TRUST ===
         def modal_confirm(action) -> bool:
             desc = action.description or "%s.%s" % (action.agent, action.verb)
+            prompt_msg = "O sistema exige autorizacao explicita para executar:\n\n%s\n\nPermitir?" % desc
+            # Protecao anti-deadlock: se chamado na main thread, pergunta diretamente sem done.wait()
+            if threading.current_thread() is threading.main_thread():
+                try:
+                    if not root.winfo_exists():
+                        return False
+                    return bool(
+                        messagebox.askyesno(
+                            "Confirmacao Humana - Onix OS Zero-Trust",
+                            prompt_msg,
+                            parent=root,
+                        )
+                    )
+                except tk.TclError:
+                    return False
+
             done = threading.Event()
             holder = [False]
 
             def _ask():
-                holder[0] = bool(
-                    messagebox.askyesno(
-                        "Confirmacao Humana - Onix OS Zero-Trust",
-                        "O sistema exige autorizacao explicita para executar:\n\n%s\n\nPermitir?" % desc,
-                    )
-                )
-                done.set()
+                try:
+                    if root.winfo_exists():
+                        holder[0] = bool(
+                            messagebox.askyesno(
+                                "Confirmacao Humana - Onix OS Zero-Trust",
+                                prompt_msg,
+                                parent=root,
+                            )
+                        )
+                except tk.TclError:
+                    holder[0] = False
+                finally:
+                    done.set()
 
-            root.after(0, _ask)
-            done.wait()
+            try:
+                if not root.winfo_exists():
+                    return False
+                root.after(0, _ask)
+            except tk.TclError:
+                return False
+            done.wait(timeout=120.0)
             return holder[0]
 
         def refresh_tray() -> None:

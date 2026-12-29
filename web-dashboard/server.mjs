@@ -15,7 +15,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import readline from 'node:readline';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,6 +60,175 @@ function resolvePythonCommand() {
 const PYTHON_CMD = resolvePythonCommand();
 const SESSION_TOKEN = crypto.randomBytes(24).toString('hex');
 
+// Controle de carga Zero-Trust: semaforo de subprocessos + rate-limit por janela
+const MAX_CONCURRENT_EXEC = 4;
+let activeExecs = 0;
+const execWaiters = [];
+
+function withExecSlot(fn) {
+  return new Promise((resolve, reject) => {
+    const runNow = () => {
+      activeExecs += 1;
+      Promise.resolve()
+        .then(fn)
+        .then(resolve, reject)
+        .finally(() => {
+          activeExecs -= 1;
+          const next = execWaiters.shift();
+          if (next) next();
+        });
+    };
+    if (activeExecs < MAX_CONCURRENT_EXEC) runNow();
+    else execWaiters.push(runNow);
+  });
+}
+
+const RATE_WINDOW_MS = 10_000;
+const RATE_MAX_REQ = 60;
+const rateBuckets = new Map();
+
+function checkRateLimit(clientKey = 'loopback') {
+  const now = Date.now();
+  const arr = (rateBuckets.get(clientKey) || []).filter((ts) => now - ts < RATE_WINDOW_MS);
+  if (arr.length >= RATE_MAX_REQ) {
+    rateBuckets.set(clientKey, arr);
+    return false;
+  }
+  arr.push(now);
+  rateBuckets.set(clientKey, arr);
+  return true;
+}
+
+class PersistentMcpWorker {
+  constructor() {
+    this.child = null;
+    this.rl = null;
+    this.queue = [];
+    this.busy = false;
+    this.activeItem = null;
+    this.restarts = 0;
+  }
+
+  _buildArgsAndEnv() {
+    const args = [...PYTHON_CMD.prefixArgs, MAIN_PY];
+    const cfgPath =
+      process.env.ONIX_CONFIG ||
+      (process.platform !== 'win32' && PROJECT_ROOT.startsWith('/opt/') && fs.existsSync('/etc/onix/onix.json')
+        ? '/etc/onix/onix.json'
+        : '');
+    if (cfgPath && fs.existsSync(cfgPath)) {
+      args.push('--config', cfgPath);
+    }
+    args.push('--mcp');
+    const childEnv = { ...process.env };
+    if (!cfgPath && !childEnv.ONIX_AUDIT_LOG) {
+      try {
+        fs.accessSync(PROJECT_ROOT, fs.constants.W_OK);
+      } catch {
+        childEnv.ONIX_AUDIT_LOG = path.join(os.tmpdir(), 'onix_web_audit.jsonl');
+      }
+    }
+    return { args, childEnv };
+  }
+
+  _ensureRunning() {
+    if (this.child && !this.child.killed && this.child.exitCode === null) return;
+    const { args, childEnv } = this._buildArgsAndEnv();
+    const child = spawn(PYTHON_CMD.bin, args, {
+      cwd: PROJECT_ROOT,
+      env: childEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+    rl.on('line', (line) => {
+      const cur = this.activeItem;
+      if (!cur) return;
+      clearTimeout(cur.timer);
+      this.activeItem = null;
+      this.busy = false;
+      try {
+        cur.resolve(JSON.parse(line));
+      } catch {
+        cur.reject(new Error('Resposta MCP invalida do worker persistente'));
+      }
+      this._drain();
+    });
+    child.on('exit', () => {
+      if (this.child === child) {
+        this.child = null;
+        this.rl = null;
+      }
+      if (this.activeItem) {
+        const cur = this.activeItem;
+        clearTimeout(cur.timer);
+        this.activeItem = null;
+        this.busy = false;
+        cur.reject(new Error('Worker MCP reiniciado inesperadamente'));
+      }
+      this.restarts += 1;
+      this._drain();
+    });
+    this.child = child;
+    this.rl = rl;
+  }
+
+  _drain() {
+    if (this.busy || this.queue.length === 0) return;
+    const item = this.queue.shift();
+    this.busy = true;
+    this.activeItem = item;
+    try {
+      this._ensureRunning();
+      item.timer = setTimeout(() => {
+        if (this.activeItem === item) {
+          this.activeItem = null;
+          this.busy = false;
+          this.stop();
+          item.reject(new Error('Timeout no worker MCP persistente'));
+          this._drain();
+        }
+      }, 15_000);
+      this.child.stdin.write(JSON.stringify(item.payload) + '\n');
+    } catch (err) {
+      clearTimeout(item.timer);
+      this.activeItem = null;
+      this.busy = false;
+      item.reject(err);
+      this._drain();
+    }
+  }
+
+  request(payload) {
+    return new Promise((resolve, reject) => {
+      this.queue.push({ payload, resolve, reject, timer: null });
+      this._drain();
+    });
+  }
+
+  stop() {
+    try {
+      if (this.rl) this.rl.close();
+    } catch {
+      // ignore
+    }
+    try {
+      if (this.child && this.child.exitCode === null) {
+        if (this.child.stdin) this.child.stdin.end();
+        this.child.kill();
+      }
+    } catch {
+      // ignore
+    }
+    this.child = null;
+    this.rl = null;
+    this.busy = false;
+    this.activeItem = null;
+  }
+}
+
+const mcpWorker = new PersistentMcpWorker();
+
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -76,7 +246,7 @@ function timingSafeCompare(a, b) {
 }
 
 function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role = '' } = {}) {
-  return new Promise((resolve, reject) => {
+  return withExecSlot(() => new Promise((resolve, reject) => {
     const safeMode = ['padrao', 'defesa', 'linux', 'kali', 'conciso'].includes(mode) ? mode : 'defesa';
     const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
     const rawRole = String(role || process.env.ONIX_ROLE || '').trim().toLowerCase();
@@ -138,11 +308,11 @@ function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role =
         }
       }
     );
-  });
+  }));
 }
 
 function runMcpOnce(rpcPayload, { domain = '', role = '' } = {}) {
-  return new Promise((resolve, reject) => {
+  return withExecSlot(() => new Promise((resolve, reject) => {
     const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
     const rawRole = String(role || process.env.ONIX_ROLE || '').trim().toLowerCase();
     const args = [...PYTHON_CMD.prefixArgs, MAIN_PY];
@@ -196,7 +366,7 @@ function runMcpOnce(rpcPayload, { domain = '', role = '' } = {}) {
     if (child.stdin) {
       child.stdin.end(JSON.stringify(rpcPayload) + '\n');
     }
-  });
+  }));
 }
 
 function sendJson(res, statusCode, payload) {
@@ -315,9 +485,11 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/5.2.0 (node-esm)',
+        gateway: 'onix-web-dashboard/5.3.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
+        mcp_persistent_worker: true,
+        max_concurrent_exec: MAX_CONCURRENT_EXEC,
         node_version: process.version,
       });
       return;
@@ -333,12 +505,19 @@ function createServer() {
         });
         return;
       }
+      if (!checkRateLimit(req.socket?.remoteAddress || 'loopback')) {
+        res.writeHead(429, { ...SECURITY_HEADERS, 'Retry-After': '2', 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32002, message: 'Rate limit excedido.' } }));
+        return;
+      }
       try {
         const rpcBody = await readJsonBody(req, 32768);
-        const resp = await runMcpOnce(rpcBody, {
-          domain: req.headers['x-onix-domain'] || '',
-          role: req.headers['x-onix-role'] || '',
-        });
+        const domHdr = String(req.headers['x-onix-domain'] || '').trim();
+        const roleHdr = String(req.headers['x-onix-role'] || '').trim();
+        const resp =
+          domHdr || roleHdr
+            ? await runMcpOnce(rpcBody, { domain: domHdr, role: roleHdr })
+            : await mcpWorker.request(rpcBody);
         sendJson(res, 200, resp);
       } catch (err) {
         sendJson(res, 400, {
@@ -354,6 +533,11 @@ function createServer() {
       const token = req.headers['x-onix-token'];
       if (!timingSafeCompare(token, SESSION_TOKEN)) {
         sendJson(res, 403, { ok: false, error: 'Token de sessao ausente ou invalido (Zero-Trust).' });
+        return;
+      }
+      if (!checkRateLimit(req.socket?.remoteAddress || 'loopback')) {
+        res.writeHead(429, { ...SECURITY_HEADERS, 'Retry-After': '2', 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Rate limit excedido. Aguarde alguns segundos.' }));
         return;
       }
 
@@ -499,11 +683,13 @@ async function runSelftest() {
       throw new Error('MCP initialize falhou em /mcp');
     }
 
+    const tMcp2 = Date.now();
     const mcpToolsRes = await fetch(`${base}/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
     });
+    const mcpWarmMs = Date.now() - tMcp2;
     const mcpTools = await mcpToolsRes.json();
     if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 17) {
       throw new Error('MCP tools/list falhou em /mcp');
@@ -550,10 +736,11 @@ async function runSelftest() {
     }
 
     console.log(
-      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length})`
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length}, mcp_warm=${mcpWarmMs}ms)`
     );
     return 0;
   } finally {
+    mcpWorker.stop();
     server.close();
   }
 }

@@ -21,6 +21,7 @@ import time
 from onixos.core.file_lock import InterProcessFileLock
 from onixos.core.intent import Action, Intent
 from onixos.core.logging_core import log_recoverable
+from onixos.core.platform_compat import safe_chmod
 from onixos.security.ed25519 import generate_keypair, sign_manifest, verify_manifest
 from onixos.security.permissions import PermissionPolicy, check_file_jail
 
@@ -47,7 +48,54 @@ class TimeTravelEngine:
         self.store_dir = os.path.abspath(store_dir)
         self.blobs_dir = os.path.join(self.store_dir, "blobs")
         self.timeline_path = os.path.join(self.store_dir, "timeline.jsonl")
-        self._priv_hex, self._pub_hex = generate_keypair()
+        self.key_path = os.path.join(self.store_dir, "ed25519_key.json")
+        self._priv_hex = ""
+        self._pub_hex = ""
+
+    def _load_or_create_keypair(self) -> tuple:
+        if self._priv_hex and self._pub_hex:
+            return self._priv_hex, self._pub_hex
+        try:
+            self._ensure_dirs()
+            with InterProcessFileLock(self.key_path):
+                if os.path.isfile(self.key_path):
+                    with open(self.key_path, "r", encoding="utf-8") as fh:
+                        data = json.load(fh)
+                    priv = str(data.get("private_key_hex", "")).strip()
+                    pub = str(data.get("public_key_hex", "")).strip()
+                    if len(priv) == 64 and len(pub) == 64:
+                        self._priv_hex, self._pub_hex = priv, pub
+                        return self._priv_hex, self._pub_hex
+                priv, pub = generate_keypair()
+                payload = {
+                    "schema": "onix-ed25519-key/1.0",
+                    "private_key_hex": priv,
+                    "public_key_hex": pub,
+                    "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                }
+                fd, tmp = tempfile.mkstemp(prefix=".tt_key_", dir=self.store_dir)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        json.dump(payload, fh, indent=2, sort_keys=True)
+                        fh.flush()
+                    os.replace(tmp, self.key_path)
+                    safe_chmod(self.key_path, 0o600)
+                except Exception:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
+                self._priv_hex, self._pub_hex = priv, pub
+                return self._priv_hex, self._pub_hex
+        except OSError as exc:
+            log_recoverable("time_travel.keypair", "fallback para chave Ed25519 efemera", exc)
+            self._priv_hex, self._pub_hex = generate_keypair()
+            return self._priv_hex, self._pub_hex
+
+    @property
+    def public_key_hex(self) -> str:
+        return self._load_or_create_keypair()[1]
 
     def _ensure_dirs(self) -> None:
         os.makedirs(self.blobs_dir, exist_ok=True)
@@ -291,9 +339,40 @@ class TimeTravelEngine:
             "prev_hash": step["prev_hash"],
             "ts_utc": step["ts_utc"],
         }
-        signed = sign_manifest(payload, self._priv_hex)
-        ok, msg = verify_manifest(signed, expected_public_key_hex=self._pub_hex)
-        return signed, self._pub_hex, ok, msg
+        priv_hex, pub_hex = self._load_or_create_keypair()
+        signed = sign_manifest(payload, priv_hex)
+        ok, msg = verify_manifest(signed, expected_public_key_hex=pub_hex)
+        return signed, pub_hex, ok, msg
+
+    def prune_orphan_blobs(self) -> dict:
+        """Remove com seguranca blobs em blobs/ nao referenciados por nenhum passo da timeline."""
+        if not os.path.isdir(self.blobs_dir):
+            return {"ok": True, "removed": 0, "freed_bytes": 0, "kept": 0}
+        referenced = set()
+        for row in self.list_steps(limit=100000):
+            for snap in row.get("pre_snapshots") or []:
+                b = str(snap.get("blob", "")).strip()
+                if b:
+                    referenced.add(b)
+        removed = 0
+        freed = 0
+        kept = 0
+        with InterProcessFileLock(self.timeline_path):
+            for name in os.listdir(self.blobs_dir):
+                fpath = os.path.join(self.blobs_dir, name)
+                if not os.path.isfile(fpath):
+                    continue
+                if name in referenced:
+                    kept += 1
+                    continue
+                try:
+                    sz = os.path.getsize(fpath)
+                    os.unlink(fpath)
+                    removed += 1
+                    freed += sz
+                except OSError as exc:
+                    log_recoverable("time_travel.prune", "falha ao remover blob orfao", exc)
+        return {"ok": True, "removed": removed, "freed_bytes": freed, "kept": kept}
 
     def verify_chain(self) -> tuple:
         """Verifica criptograficamente toda a cadeia SHA-256 de timeline.jsonl."""

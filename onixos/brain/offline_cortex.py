@@ -405,17 +405,39 @@ class SemanticMemoryStore:
             con.close()
 
     def add(self, content: str, tags: str = "onix-os", source: str = "user") -> int:
+        from onixos.core.toolchain_ecosystem import VectorMemoryIndex
+
+        vec = VectorMemoryIndex(dim=64).embed(self._expand_semantic(str(content) + " " + str(tags)))
         con = self._connect(readonly=False)
         try:
             ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             cur = con.execute(
                 "INSERT INTO memories (created_at, source, tags, content, embedding_json) VALUES (?, ?, ?, ?, ?)",
-                (ts, str(source), str(tags), str(content).strip(), "[]"),
+                (ts, str(source), str(tags), str(content).strip(), json.dumps([round(x, 4) for x in vec])),
             )
             con.commit()
             return int(cur.lastrowid or 0)
         finally:
             con.close()
+
+    @staticmethod
+    def _expand_semantic(text: str) -> str:
+        syn_groups = (
+            ("seguranca", "protecao", "defesa", "blindagem", "zerotrust", "security"),
+            ("arquivo", "documento", "ficheiro", "pasta", "diretorio", "file"),
+            ("memoria", "ram", "disco", "armazenamento", "storage"),
+            ("reverter", "desfazer", "rollback", "voltar", "restaurar", "undo"),
+            ("criptografia", "cifragem", "chave", "cofre", "vault", "ed25519", "sha256"),
+            ("ia", "inteligencia", "neural", "onix", "connectoma", "agente"),
+            ("auditoria", "compliance", "conformidade", "nist", "owasp", "iso"),
+        )
+        toks = _tokens(text, drop_stopwords=True)
+        extra = []
+        tset = set(toks)
+        for idx, grp in enumerate(syn_groups):
+            if tset.intersection(grp):
+                extra.append("semgrp_%d" % idx)
+        return " ".join(toks + extra)
 
     def search(self, query: str, top_k: int = 3, min_score: float = 0.14) -> list:
         if not os.path.isfile(self.db_path):
@@ -423,9 +445,14 @@ class SemanticMemoryStore:
         q_toks = Counter(_tokens(query, drop_stopwords=True))
         if not q_toks:
             return []
+        from onixos.core.toolchain_ecosystem import VectorMemoryIndex
+
+        vidx = VectorMemoryIndex(dim=64)
+        q_vec = vidx.embed(self._expand_semantic(query))
+
         con = self._connect(readonly=True)
         try:
-            rows = con.execute("SELECT id, created_at, tags, content FROM memories").fetchall()
+            rows = con.execute("SELECT id, created_at, tags, content, embedding_json FROM memories").fetchall()
         except sqlite3.Error:
             return []
         finally:
@@ -433,16 +460,31 @@ class SemanticMemoryStore:
 
         scored = []
         q_norm = math.sqrt(sum(v * v for v in q_toks.values()))
-        for mid, ts, tags, content in rows:
-            d_toks = Counter(_tokens(str(content or "") + " " + str(tags or ""), drop_stopwords=True))
+        for mid, ts, tags, content, emb_raw in rows:
+            doc_str = str(content or "") + " " + str(tags or "")
+            d_toks = Counter(_tokens(doc_str, drop_stopwords=True))
             if not d_toks:
                 continue
             common = set(q_toks).intersection(d_toks)
-            if not common:
-                continue
-            dot = sum(q_toks[k] * d_toks[k] for k in common)
-            d_norm = math.sqrt(sum(v * v for v in d_toks.values()))
-            sim = dot / (q_norm * d_norm) if (q_norm and d_norm) else 0.0
+            lex_sim = 0.0
+            if common:
+                dot = sum(q_toks[k] * d_toks[k] for k in common)
+                d_norm = math.sqrt(sum(v * v for v in d_toks.values()))
+                lex_sim = dot / (q_norm * d_norm) if (q_norm and d_norm) else 0.0
+
+            d_vec = None
+            if emb_raw and emb_raw != "[]":
+                try:
+                    parsed = json.loads(emb_raw)
+                    if isinstance(parsed, list) and len(parsed) == 64:
+                        d_vec = parsed
+                except json.JSONDecodeError:
+                    d_vec = None
+            if d_vec is None:
+                d_vec = vidx.embed(self._expand_semantic(doc_str))
+            vec_sim = max(0.0, sum(a * b for a, b in zip(q_vec, d_vec)))
+
+            sim = (lex_sim * 0.6) + (vec_sim * 0.4) if lex_sim > 0 else (vec_sim * 0.85)
             if sim >= min_score:
                 scored.append((sim, {"id": mid, "created_at": ts, "tags": tags, "content": content, "score": round(sim, 3)}))
         scored.sort(key=lambda x: x[0], reverse=True)
