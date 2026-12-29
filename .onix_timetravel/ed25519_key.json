@@ -1,0 +1,6 @@
+{
+  "created_utc": "2026-12-29T21:30:25Z",
+  "private_key_hex": "9286d6f881fd408aa80b8b4372d5d4c4dbacc6a08c95af54b4b6df58f0d5e9c7",
+  "public_key_hex": "ecb0c66d14974ec9c04f8f1f7d1974c66d518d2233b9ee461624f289bda56c7c",
+  "schema": "onix-ed25519-key/1.0"
+}
