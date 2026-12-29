@@ -1,0 +1,41 @@
+ONIX OS — LEGAL NOTICE, TRADEMARK POLICY & ATTRIBUTION
+======================================================
+
+Copyright (c) 2026 Onix OS Project. All rights reserved.
+
+1. SOFTWARE LICENSING
+---------------------
+Onix OS is dual-licensed under:
+  - GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later), OR
+  - Onix Commercial Enterprise License (see COMMERCIAL-LICENSE.md).
+
+Exception for Linux Kernel eBPF Probes:
+  - Files under `native/onix-ebpf/` are licensed under
+    `GPL-2.0-only OR BSD-2-Clause` ("Dual BSD/GPL") for compatibility
+    with the Linux kernel eBPF verifier.
+
+2. TRADEMARK & BRAND POLICY
+---------------------------
+The names "Onix OS", "Onix Office Pro", "Onix IA", and the exclusive
+hexagonal "Onix Prism" emblem are proprietary brand identifiers of the
+Onix OS Project.
+
+  - Unmodified official builds may retain the Onix OS name and emblem.
+  - Modified forks or third-party redistributions MUST remove or replace
+    the Onix OS name and emblem so they cannot be confused with an
+    official release, unless expressly authorized in writing.
+  - No third-party OS trademarks or logos are endorsed by or affiliated
+    with Onix OS. All third-party product names mentioned strictly for
+    interoperability or technical compatibility remain the property of
+    their respective owners.
+
+3. THIRD-PARTY DEPENDENCIES & DATA ATTRIBUTION
+----------------------------------------------
+  - Runtime Code Dependencies: ZERO mandatory third-party packages
+    (100% Python Standard Library, Node.js built-ins, C11, Rust std, C#).
+  - Local Knowledge Data: Any general encyclopedic summary entries
+    included for offline educational reference that may derive from
+    Wikipedia content are attributed to Wikipedia contributors under the
+    Creative Commons Attribution-ShareAlike 4.0 International License
+    (CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0/).
+    Such data files are separate from the Onix OS source code.

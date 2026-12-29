@@ -7,7 +7,7 @@ name = "onix-os"
 version = "5.0.0"
 description = "AI-Native Zero-Trust Operating System Layer with Time-Travel Rollback/Replay, Native MCP Kernel, 16D Brain, Office Pro and Standalone Installer"
 readme = "README.md"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []
 keywords = ["operating-system", "zero-trust", "security", "sandbox", "office", "ai-agents"]
@@ -17,7 +17,8 @@ classifiers = [
     "Environment :: X11 Applications",
     "Intended Audience :: System Administrators",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "License :: Other/Proprietary License",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",

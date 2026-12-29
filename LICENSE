@@ -1,21 +1,71 @@
-MIT License
+ONIX OS — DUAL LICENSE (GNU AGPLv3 + ONIX COMMERCIAL ENTERPRISE LICENSE)
+========================================================================
 
-Copyright (c) 2026 Onix OS Contributors
+SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Onix-Commercial
+Copyright (c) 2026 Onix OS Project. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This software ("Onix OS") is available under a Dual-Licensing model.
+You must choose and comply with ONE of the two options below:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+------------------------------------------------------------------------
+OPTION 1 — OPEN SOURCE LICENSE (GNU AGPL v3.0 or later)
+------------------------------------------------------------------------
+Onix OS is free software: you may redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version ("AGPL-3.0-or-later").
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Key obligations under Option 1:
+  - Copyleft & Network Use: if you modify Onix OS or make a modified
+    version available over a network (including SaaS, Cloud APIs, MCP
+    hosted gateways, or managed enterprise deployments), you must make
+    the complete Corresponding Source Code available to all users under
+    the GNU AGPL v3.0.
+  - Patent Protection: explicit patent grant and patent retaliation
+    provisions apply as specified in Section 11 of GNU AGPL v3.0.
+  - Preservation of Notices: all copyright, license, and NOTICE files
+    must be preserved intact.
+
+The official full text of the GNU Affero General Public License v3.0 is
+published by the Free Software Foundation at:
+  https://www.gnu.org/licenses/agpl-3.0.txt
+
+------------------------------------------------------------------------
+OPTION 2 — ONIX COMMERCIAL ENTERPRISE LICENSE
+------------------------------------------------------------------------
+If you wish to integrate, embed, redistribute, white-label, or operate
+Onix OS in proprietary products, closed-source appliances, OEM hardware,
+commercial SaaS/MCP services, or regulated corporate environments without
+the copyleft source-disclosure obligations of GNU AGPL v3.0, you MUST
+obtain a separate written Commercial Enterprise License from the Onix OS
+copyright holder.
+
+See COMMERCIAL-LICENSE.md for enterprise licensing scope, SLA options,
+and legal contact terms.
+
+------------------------------------------------------------------------
+KERNEL eBPF MODULE EXCEPTION (native/onix-ebpf/)
+------------------------------------------------------------------------
+To maintain strict technical and legal compliance with the Linux kernel
+eBPF verifier, the eBPF probe source files located strictly under
+`native/onix-ebpf/` are dual-licensed under:
+  SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause ("Dual BSD/GPL")
+
+------------------------------------------------------------------------
+TRADEMARK & BRAND PROTECTION
+------------------------------------------------------------------------
+This license grants NO rights to use the "Onix OS" trade name, trademarks,
+service marks, or the exclusive "Onix Prism" hexagonal emblem in any
+manner that suggests endorsement or official distribution of modified
+versions. See the NOTICE file for full trademark and attribution terms.
+
+------------------------------------------------------------------------
+DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+------------------------------------------------------------------------
+THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

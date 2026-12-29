@@ -3,7 +3,8 @@ name = "onix_guard"
 version = "1.0.0"
 edition = "2021"
 description = "Memory-safe native cryptographic and threat-inspection library for Onix OS (C-ABI FFI, zero external crates)."
-license = "MIT"
+# Dual-licensed: AGPL-3.0-or-later OR LicenseRef-Onix-Commercial (see LICENSE)
+license = "AGPL-3.0-or-later"
 
 [lib]
 name = "onix_guard"

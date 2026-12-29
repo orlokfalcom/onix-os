@@ -16,3 +16,6 @@ python3 main.py --doctor
 node --check web-dashboard/server.mjs && node web-dashboard/server.mjs --selftest
 python3 install_onix_standalone.py --check
 ```
+
+## Acordo de Contribuição (CLA & Licenciamento Duplo)
+O **Onix OS** adota **Licenciamento Duplo** (`AGPL-3.0-or-later` + Licença Comercial Enterprise, conforme [LICENSE](LICENSE) e [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). Ao enviar um Pull Request ou contribuição a este repositório, o contribuidor declara ser autor original do código submetido e concede ao titular do projeto **Onix OS** licença perpétua, mundial e irrevogável para distribuir e relicenciar a contribuição sob ambas as modalidades do modelo Dual License (bem como sob `Dual BSD/GPL` quando destinada a `native/onix-ebpf/`).

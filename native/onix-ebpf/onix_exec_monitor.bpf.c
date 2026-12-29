@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 /*
  * onix_exec_monitor.bpf.c - Agente eBPF CO-RE para Telemetria SOC em Tempo Real (P1 #7)
  * Intercepta execucao de processos (tracepoint/sched/sched_process_exec) no kernel Linux
@@ -34,4 +35,4 @@ int onix_trace_exec(void *ctx) {
     return 0;
 }
 
-char LICENSE[] SEC("license") = "Dual MIT/GPL";
+char LICENSE[] SEC("license") = "Dual BSD/GPL";

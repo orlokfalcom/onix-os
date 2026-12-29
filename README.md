@@ -5,6 +5,7 @@
 > **"A IA Decide. A Política Governa. O Sistema Executa com Prova Criptográfica — e Reverte em 1 Comando."**
 
 ![Versão](https://img.shields.io/badge/vers%C3%A3o-5.0.0-0ea5e9?style=flat-square)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-Dual%20AGPLv3%20%2B%20Enterprise-6366f1?style=flat-square)
 ![Arquitetura](https://img.shields.io/badge/arquitetura-AI--Native%20Zero--Trust-8b5cf6?style=flat-square)
 ![Time-Travel](https://img.shields.io/badge/execu%C3%A7%C3%A3o-Time--Travel%20Undo%20%26%20Replay-f59e0b?style=flat-square)
 ![Protocolo](https://img.shields.io/badge/protocolo-MCP%20Zero--Trust%20Nativo-ec4899?style=flat-square)
@@ -100,7 +101,12 @@ python3 install_onix_standalone.py --check
 
 ---
 
-## Propriedade Intelectual, Due Diligence & Relações com Investidores
+## Licenciamento, Proteção de Marca & Relações com Investidores
+
+O **Onix OS v5.0.0** adota o modelo profissional de **Licenciamento Duplo (*Dual Licensing*)**:
+- **Open Source (`GNU AGPL v3.0+`):** disponível para avaliação, pesquisa e projetos abertos em conformidade com o copyleft de rede ([LICENSE](LICENSE)).
+- **Licença Comercial Enterprise:** obrigatória para uso proprietário fechado, distribuição OEM/appliance, frotas corporativas com SLA e operação comercial SaaS/MCP ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
+- **Proteção de Marca:** o nome **Onix OS** e o emblema exclusivo **Onix Prism** são protegidos conforme o documento [NOTICE](NOTICE).
 
 > **Aviso de Confidencialidade e Propriedade Intelectual:** Por razões estratégicas e de proteção de propriedade intelectual, detalhes internos de implementação, topologia cognitiva proprietária, mecanismos internos de segurança, métricas comerciais e roadmap detalhado não são expostos nesta apresentação pública.
 
