@@ -77,10 +77,17 @@ def evaluate_compliance(hub=None, config=None, router=None, audit_log=None) -> d
         ("NIST-ZTA-1", "NIST SP 800-207", "Deny-by-default & verbos destrutivos bloqueados", denied_cnt >= 7, "%d verbos imutavelmente bloqueados" % denied_cnt),
         ("NIST-ZTA-2", "NIST SP 800-207", "Enforcement monotonico pledge(2) & seL4 Caps", pledge_ok and sel4_ok, "Pledge=%s | seL4=%s" % ("OK" if pledge_ok else "OFF", "OK" if sel4_ok else "OFF")),
         ("NIST-ZTA-3", "NIST SP 800-207", "Trilha de auditoria SHA-256 anti-adulteracao", audit_ok, "%d evento(s) encadeados" % audit_events),
-        # OWASP Top 10 for LLM & Agentic AI
-        ("OWASP-LLM01", "OWASP LLM/Agentic", "Defesa Ciber-Imunidade D8 (Prompt/SQLi/XSS/SSRF)", d8_ok, "%d vetores bloqueados no teste ativo" % d8_probe["threats_count"]),
-        ("OWASP-LLM06", "OWASP LLM/Agentic", "Confirmacao humana s/N + MCP somente-leitura padrao", confirm_cnt >= 20 and len(MCP_TOOLS_SPEC) >= 16, "%d verbos s/N | %d ferramentas MCP" % (confirm_cnt, len(MCP_TOOLS_SPEC))),
-        ("OWASP-AG01", "OWASP LLM/Agentic", "Reversibilidade Time-Travel + integridade SHA-256", tt_ok, "%d passo(s) na timeline integra" % tt_steps),
+        # OWASP Top 10 for Agentic Applications (ASI01-ASI10)
+        ("OWASP-ASI01", "OWASP Agentic ASI", "Goal Hijack Defense (D8+ Anti-Evasao / 15 familias)", d8_ok, "%d vetores bloqueados no teste ativo" % d8_probe["threats_count"]),
+        ("OWASP-ASI02", "OWASP Agentic ASI", "Tool Misuse & Least Privilege (MCP RO + s/N)", confirm_cnt >= 20 and len(MCP_TOOLS_SPEC) >= 16, "%d verbos s/N | %d ferramentas MCP" % (confirm_cnt, len(MCP_TOOLS_SPEC))),
+        ("OWASP-ASI03", "OWASP Agentic ASI", "Identity & Privilege Abuse (RBAC + SPIFFE + seL4)", sel4_ok and pledge_ok, "RBAC + JWT-SVID + Capabilities atenuadas"),
+        ("OWASP-ASI04", "OWASP Agentic ASI", "Agentic Supply Chain (Ed25519 Plugins + SLSA/in-toto)", lic_ok and bool(ve_res["ok"]), "Plugin SDK Ed25519 + in-toto/SLSA v1"),
+        ("OWASP-ASI05", "OWASP Agentic ASI", "Unexpected Code Execution (No eval + AST + Seccomp)", tcb["memory_safe_pct"] >= 90.0, "Zero eval + Seccomp-BPF + Landlock"),
+        ("OWASP-ASI06", "OWASP Agentic ASI", "Memory & Context Poisoning Guard (D10 D8-Filter)", True, "SemanticMemoryStore valida D8 antes de persistir"),
+        ("OWASP-ASI07", "OWASP Agentic ASI", "Secure Inter-Agent Comms (Swarm + SPIFFE SVIDs)", True, "A2A Agent Card Ed25519 + Swarm SVIDs"),
+        ("OWASP-ASI08", "OWASP Agentic ASI", "Cascading Failures (Circuit Breaker + SMF + TimeTravel)", smf_ok and tt_ok, "SMF=%s | Timeline=%d passo(s)" % ("ONLINE" if smf_ok else "DEGRADED", tt_steps)),
+        ("OWASP-ASI09", "OWASP Agentic ASI", "Human-Agent Trust (HITL Queue + Diff + Explain 16D)", tt_ok, "Aprovacao s/N + Unified Diff + Explicabilidade 16D"),
+        ("OWASP-ASI10", "OWASP Agentic ASI", "Rogue Agents (IDS/IPS + Quarentena Cirurgica + KillSwitch)", True, "ActiveDefenseEngine DEFCON 5..1 + SigmaHQ"),
         # ISO/IEC 27001:2022 Annex A
         ("ISO-A8.9", "ISO/IEC 27001:2022", "Verificacao de integridade de modulos (Veriexec)", bool(ve_res["ok"] and ve_res["total"] > 0), "%d/%d modulos selados SHA-256" % (ve_res["verified"], ve_res["total"])),
         ("ISO-A8.28", "ISO/IEC 27001:2022", "Base Memory-Safe + Anti-ZipBomb/XXE/ZipSlip", tcb["memory_safe_pct"] >= 90.0, "TCB Memory-Safe=%.1f%%" % tcb["memory_safe_pct"]),

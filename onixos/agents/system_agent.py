@@ -236,6 +236,9 @@ class SystemAgent(BaseAgent):
         "time_merkle",
         "plugin_status",
         "policy_rules",
+        "a2a_card",
+        "pqc_status",
+        "slsa_attest",
         "mcp_status",
     }
 
@@ -785,3 +788,52 @@ class SystemAgent(BaseAgent):
 
             dp = DeclarativePolicyEngine()
         return dp.format_rules()
+
+    def do_a2a_card(self, fmt: str = "text") -> str:
+        from onixos.security.standards_2026 import build_a2a_agent_card
+
+        hub = getattr(self, "_hub_ref", None)
+        env = build_a2a_agent_card(hub=hub)
+        if str(fmt or "").strip().lower() == "json":
+            return json.dumps(env, indent=2, ensure_ascii=False)
+        p = env["payload"]
+        return "\n".join([
+            "=== Onix OS - Agent2Agent (A2A) Signed Agent Card ===",
+            "  Schema     : %s" % p["schema"],
+            "  SPIFFE ID  : %s" % p["spiffe_id"],
+            "  Skills     : %d agentes fechados | MCP %s (%d tools)" % (
+                len(p["skills"]), p["capabilities"]["mcp_protocol_version"], p["capabilities"]["mcp_tools_count"]
+            ),
+            "  Ed25519 Key: %s..." % env["public_key"][:32],
+        ])
+
+    def do_pqc_status(self) -> str:
+        from onixos.security.standards_2026 import pqc_posture
+
+        st = pqc_posture()
+        return "\n".join([
+            "=== Postura Criptografica Pos-Quantica (NIST FIPS 203 / 204) ===",
+            "  Modo Ativo : %s" % st["mode"],
+            "  Padroes    : %s" % ", ".join(st["standards"]),
+            "  Backends   : liboqs=%s | cryptography(ML-KEM=%s, ML-DSA=%s) | Ed25519-stdlib=OK"
+            % (
+                "OK" if st["backends"]["liboqs"] else "ausente",
+                "OK" if st["backends"]["pyca_cryptography_mlkem"] else "ausente",
+                "OK" if st["backends"]["pyca_cryptography_mldsa"] else "ausente",
+            ),
+        ])
+
+    def do_slsa_attest(self) -> str:
+        from onixos.security.standards_2026 import build_in_toto_slsa_statement, verify_in_toto_dsse
+
+        snap_json = self.do_state_snapshot()
+        snap_sha = hashlib.sha256(snap_json.encode("utf-8")).hexdigest()
+        env = build_in_toto_slsa_statement("onix-os-state-snapshot.json", snap_sha)
+        ok, msg, stmt = verify_in_toto_dsse(env)
+        return "\n".join([
+            "=== Atestacao in-toto Statement v1 + SLSA Provenance v1.0 (DSSE) ===",
+            "  Verificacao : [%s] %s" % ("OK" if ok else "FAIL", msg),
+            "  Type        : %s" % stmt.get("_type", "?"),
+            "  Predicate   : %s" % stmt.get("predicateType", "?"),
+            "  Subject SHA : %s" % snap_sha,
+        ])

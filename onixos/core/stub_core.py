@@ -539,6 +539,20 @@ class StubCore(AICore):
         elif cmd in ("chaos-drill", "purple-team"):
             intent.reply = "Executando Purple Team Chaos Security Drill (MTTD/MTTR)..."
             intent.actions.append(Action("shield", "chaos_drill", {}, description="Chaos Security Drill"))
+        elif cmd in ("a2a", "agent-card"):
+            fmt_a = "json" if rest.strip().lower() == "json" else "text"
+            intent.reply = "Gerando Agent2Agent (A2A) Signed Agent Card (%s)..." % fmt_a
+            intent.actions.append(Action("system", "a2a_card", {"fmt": fmt_a}, description="A2A Agent Card"))
+        elif cmd in ("pqc", "pos-quantico"):
+            intent.reply = "Verificando postura criptografica Pos-Quantica (FIPS 203/204)..."
+            intent.actions.append(Action("system", "pqc_status", {}, description="postura PQC"))
+        elif cmd in ("slsa", "in-toto"):
+            intent.reply = "Emitindo atestacao in-toto Statement v1 + SLSA Provenance v1.0..."
+            intent.actions.append(Action("system", "slsa_attest", {}, description="atestacao SLSA in-toto"))
+        elif cmd in ("sigma", "sigmahq"):
+            lim_s = int(rest.split()[0]) if rest and rest.split()[0].isdigit() else 50
+            intent.reply = "Executando SigmaHQ Detection Engine nos ultimos %d eventos..." % lim_s
+            intent.actions.append(Action("shield", "sigma_scan", {"limit": lim_s}, description="SigmaHQ scan"))
         elif cmd in ("quarentena", "quarantine"):
             qp = rest.split()
             qsub = qp[0].lower() if qp else "status"

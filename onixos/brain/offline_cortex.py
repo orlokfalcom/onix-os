@@ -410,6 +410,13 @@ class SemanticMemoryStore:
             con.close()
 
     def add(self, content: str, tags: str = "onix-os", source: str = "user") -> int:
+        # Protecao OWASP ASI06 (Anti-Memory-Poisoning): bloqueia payloads hostis antes de persistir no Hipocampo D10
+        d8 = scan_d8_cyber_immunity(str(content or ""))
+        if d8["threats_count"] > 0:
+            raise PermissionError(
+                "[NEGADO-ASI06] Memory Poisoning bloqueado antes de gravar no Hipocampo D10 (%s)"
+                % ", ".join(d8["threats"])
+            )
         from onixos.core.toolchain_ecosystem import VectorMemoryIndex
 
         vec = VectorMemoryIndex(dim=64).embed(self._expand_semantic(str(content) + " " + str(tags)))

@@ -203,6 +203,34 @@ MCP_TOOLS_SPEC = (
         "verb": "redact",
         "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
     },
+    {
+        "name": "onix_a2a_card",
+        "description": "Retorna o A2A Agent Card assinado em Ed25519 (/.well-known/agent.json) com SPIFFE ID.",
+        "agent": "system",
+        "verb": "a2a_card",
+        "inputSchema": {"type": "object", "properties": {"fmt": {"type": "string", "enum": ["text", "json"]}}},
+    },
+    {
+        "name": "onix_pqc_status",
+        "description": "Verifica prontidao Pos-Quantica (NIST FIPS 203 ML-KEM / FIPS 204 ML-DSA + Ed25519).",
+        "agent": "system",
+        "verb": "pqc_status",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_slsa_attest",
+        "description": "Gera e verifica atestacao in-toto Statement v1 + SLSA Provenance v1.0 (envelope DSSE Ed25519).",
+        "agent": "system",
+        "verb": "slsa_attest",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_sigma_scan",
+        "description": "Avalia regras SigmaHQ sobre eventos recentes do AuditLog Zero-Trust.",
+        "agent": "shield",
+        "verb": "sigma_scan",
+        "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer"}}},
+    },
 )
 
 MCP_RESOURCES_SPEC = (

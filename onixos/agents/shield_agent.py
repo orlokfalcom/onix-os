@@ -99,6 +99,7 @@ class ShieldAgent(BaseAgent):
         "quarantine_status",
         "quarantine_set",
         "quarantine_release",
+        "sigma_scan",
     }
 
     def __init__(self, config=None):
@@ -455,3 +456,11 @@ class ShieldAgent(BaseAgent):
         eb = getattr(rref, "event_bus", None)
         ok = self._get_ips().release_quarantine(kind, target, event_bus=eb)
         return "[OK] Quarentena liberada para %s '%s'." % (kind, target) if ok else "[INFO] Entidade nao estava em quarentena."
+
+    def do_sigma_scan(self, limit: int = 50) -> str:
+        from onixos.security.active_defense import SigmaRuleEngine
+
+        rref = getattr(self, "_router_ref", None)
+        al = getattr(rref, "audit_log", None)
+        events = al.tail(int(limit or 50)) if al is not None else []
+        return SigmaRuleEngine().format_scan(events)

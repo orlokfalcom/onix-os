@@ -617,6 +617,58 @@ def export_doc_pdf(doc: OnixWriterDoc, out_path: str) -> int:
     )
 
 
+def doc_to_typst(doc: OnixWriterDoc) -> str:
+    """Converte OnixWriterDoc para codigo-fonte Typst (.typ) limpo e compilavel."""
+    lines = [
+        '#set page(paper: "a4", margin: 2cm)',
+        '#set text(font: "New Computer Modern", size: 11pt)',
+        '#set heading(numbering: "1.1")',
+        "// Gerado pelo Onix Office Writer | SHA-256: %s" % doc.sha256()[:16],
+        "",
+    ]
+    in_code = False
+    for raw_ln in doc.body.splitlines():
+        ln = raw_ln.rstrip()
+        if ln.strip().startswith("```"):
+            lines.append(ln.strip())
+            in_code = not in_code
+            continue
+        if in_code:
+            lines.append(ln)
+            continue
+        if ln.startswith("### "):
+            lines.append("=== " + ln[4:])
+        elif ln.startswith("## "):
+            lines.append("== " + ln[3:])
+        elif ln.startswith("# "):
+            lines.append("= " + ln[2:])
+        elif ln.startswith(("- ", "* ")):
+            lines.append("- " + ln[2:])
+        else:
+            conv = re.sub(r"\*\*(.+?)\*\*", r"*\1*", ln)
+            lines.append(conv)
+    return "\n".join(lines) + "\n"
+
+
+def export_typst(doc: OnixWriterDoc, out_path: str, compile_pdf: bool = False) -> dict:
+    """Exporta documento para Typst (.typ) e opcionalmente compila PDF se `typst` estiver no PATH."""
+    import shutil
+    import subprocess
+
+    target = os.path.abspath(os.path.expanduser(str(out_path)))
+    if not target.lower().endswith(".typ"):
+        target += ".typ"
+    src = doc_to_typst(doc)
+    size_bytes = atomic_write_bytes(target, src.encode("utf-8"))
+    pdf_path = ""
+    if compile_pdf and shutil.which("typst"):
+        cand_pdf = os.path.splitext(target)[0] + ".pdf"
+        proc = subprocess.run(["typst", "compile", target, cand_pdf], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        if proc.returncode == 0 and os.path.isfile(cand_pdf):
+            pdf_path = cand_pdf
+    return {"path": target, "size_bytes": size_bytes, "pdf_path": pdf_path, "typst_bin": bool(shutil.which("typst"))}
+
+
 # =============================================================================
 # 2. ONIX CALC (PLANILHAS + MOTOR DE FORMULAS + EXPORTACAO XLSX / CSV)
 # =============================================================================
@@ -1229,7 +1281,9 @@ class FormulaEngine:
                 return ""
             vals = _flatten_all([args[0]])
             crit = args[1]
-            matched = [str(v) for v in vals if _match_criteria(v, crit)]
+            def _fmt_cell(v):
+                return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+            matched = [_fmt_cell(v) for v in vals if _match_criteria(v, crit)]
             return ", ".join(matched) if matched else (str(args[2]) if len(args) > 2 else "#N/D")
         if fn in ("SORT", "ORDENAR"):
             vals = [v for v in _flatten_all([args[0]]) if str(v).strip() != ""] if args else []
@@ -1237,7 +1291,9 @@ class FormulaEngine:
             def _skey(v):
                 nv = _to_number(v)
                 return (0, nv, "") if nv is not None else (1, 0.0, str(v).lower())
-            return ", ".join(str(v) for v in sorted(vals, key=_skey, reverse=desc))
+            def _fmt_cell2(v):
+                return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+            return ", ".join(_fmt_cell2(v) for v in sorted(vals, key=_skey, reverse=desc))
         if fn == "SPARKLINE":
             nums = _flatten_nums(args)
             if not nums:

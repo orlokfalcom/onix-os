@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "a2a", "pqc", "sigma", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -76,6 +76,9 @@ class Plan9VirtualFS:
             "/onix/mitre": self._read_mitre,
             "/onix/merkle": self._read_merkle,
             "/onix/plugins": self._read_plugins,
+            "/onix/a2a": self._read_a2a,
+            "/onix/pqc": self._read_pqc,
+            "/onix/sigma": self._read_sigma,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -232,6 +235,25 @@ class Plan9VirtualFS:
         from onixos.core.plugin_sdk import SignedPluginRegistry
 
         return SignedPluginRegistry().format_status()
+
+    def _read_a2a(self) -> str:
+        import json as _json
+        from onixos.security.standards_2026 import build_a2a_agent_card
+
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        return _json.dumps(build_a2a_agent_card(hub=hub), indent=2, ensure_ascii=False)
+
+    def _read_pqc(self) -> str:
+        from onixos.security.standards_2026 import pqc_posture
+
+        st = pqc_posture()
+        return "mode=%s quantum_ready=%s standards=%s" % (st["mode"], st["quantum_migration_ready"], ",".join(st["standards"]))
+
+    def _read_sigma(self) -> str:
+        from onixos.security.active_defense import SigmaRuleEngine
+
+        events = self.audit_log.tail(50) if self.audit_log is not None else []
+        return SigmaRuleEngine().format_scan(events)
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

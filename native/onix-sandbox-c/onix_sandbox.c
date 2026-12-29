@@ -132,6 +132,8 @@ ONIX_API int onix_ct_memcmp(const uint8_t *a, size_t a_len, const uint8_t *b, si
 
 struct onix_landlock_ruleset_attr {
     uint64_t handled_access_fs;
+    uint64_t handled_access_net;
+    uint64_t scoped;
 };
 
 struct onix_landlock_path_beneath_attr {
@@ -155,6 +157,11 @@ struct onix_landlock_path_beneath_attr {
 #define ONIX_LL_ACCESS_FS_MAKE_SYM   (1ULL << 12)
 #define ONIX_LL_ACCESS_FS_REFER      (1ULL << 13)
 #define ONIX_LL_ACCESS_FS_TRUNCATE   (1ULL << 14)
+#define ONIX_LL_ACCESS_FS_IOCTL_DEV  (1ULL << 15)
+#define ONIX_LL_ACCESS_NET_BIND_TCP    (1ULL << 0)
+#define ONIX_LL_ACCESS_NET_CONNECT_TCP (1ULL << 1)
+#define ONIX_LL_SCOPE_ABSTRACT_UNIX    (1ULL << 0)
+#define ONIX_LL_SCOPE_SIGNAL           (1ULL << 1)
 #define ONIX_LL_CREATE_VERSION_FLAG  (1U << 0)
 
 #define ONIX_LL_ACCESS_RO \
@@ -303,10 +310,24 @@ ONIX_API int onix_apply_landlock(const char *ro_paths, const char *rw_paths) {
         handled_fs |= ONIX_LL_ACCESS_FS_TRUNCATE;
         rw_mask |= ONIX_LL_ACCESS_FS_TRUNCATE;
     }
+    if (abi >= 5) {
+        handled_fs |= ONIX_LL_ACCESS_FS_IOCTL_DEV;
+    }
     struct onix_landlock_ruleset_attr attr;
+    memset(&attr, 0, sizeof(attr));
     attr.handled_access_fs = handled_fs;
+    size_t attr_sz = sizeof(uint64_t);
+    if (abi >= 4) {
+        /* ABI v4+ (Linux 6.7+): struct includes handled_access_net */
+        attr_sz = sizeof(uint64_t) * 2;
+    }
+    if (abi >= 6) {
+        /* ABI v6+ (Linux 6.12+): isolate abstract UNIX sockets and cross-domain signals */
+        attr.scoped = ONIX_LL_SCOPE_ABSTRACT_UNIX | ONIX_LL_SCOPE_SIGNAL;
+        attr_sz = sizeof(attr);
+    }
 
-    int ruleset_fd = (int)syscall(__NR_landlock_create_ruleset, &attr, sizeof(attr), 0);
+    int ruleset_fd = (int)syscall(__NR_landlock_create_ruleset, &attr, attr_sz, 0);
     if (ruleset_fd < 0) {
         if (errno == ENOSYS || errno == EOPNOTSUPP) {
             return 0; /* Kernel without Landlock enabled */

@@ -28,7 +28,10 @@ TOOL_CATALOG = (
     {"id": "llama_cpp", "name": "llama.cpp", "category": "ai-local", "bins": ("llama-cli", "llama-server"), "fallback": "OfflineCortex 16D + AST Math + D1 Logic"},
     {"id": "sqlite_vec", "name": "sqlite-vec", "category": "ai-local", "bins": ("sqlite3",), "fallback": "VectorMemoryIndex 64D (cosseno stdlib)"},
     {"id": "whisper_cpp", "name": "whisper.cpp", "category": "ai-voice", "bins": ("whisper-cli", "whisper"), "fallback": "VoiceD7Engine (entrada textual/STT hook)"},
-    {"id": "piper_tts", "name": "Piper / Kokoro TTS", "category": "ai-voice", "bins": ("piper", "espeak-ng", "espeak", "say"), "fallback": "VoiceD7Engine (sintese WAV PCM 16-bit stdlib)"},
+    {"id": "piper_tts", "name": "Piper / Kokoro TTS", "category": "ai-voice", "bins": ("kokoro", "piper", "espeak-ng", "espeak", "say"), "fallback": "VoiceD7Engine (sintese WAV PCM 16-bit stdlib)"},
+    {"id": "microsandbox", "name": "Microsandbox / libkrun", "category": "sandbox", "bins": ("msb", "microsandbox", "krunvm"), "fallback": "SecretInjectionBroker + Landlock v6 + Dominios"},
+    {"id": "wasmtime", "name": "Wasmtime / WASI", "category": "sandbox", "bins": ("wasmtime",), "fallback": "SignedPluginRegistry (Ed25519 + Pledge Ceiling)"},
+    {"id": "cosign", "name": "Sigstore / Cosign", "category": "crypto", "bins": ("cosign", "slsa-verifier"), "fallback": "in-toto Statement v1 + SLSA DSSE Ed25519"},
     # 2. Seguranca de Kernel, eBPF & Isolamento
     {"id": "tetragon", "name": "Tetragon (eBPF)", "category": "kernel-sec", "bins": ("tetra", "tetragon"), "fallback": "onix_exec_monitor.bpf.c + RuntimeWatch + Pledge"},
     {"id": "falco", "name": "Falco (Runtime IDS)", "category": "kernel-sec", "bins": ("falco",), "fallback": "SystemWatchdog + EventBus + SIEM CEF / OTel"},

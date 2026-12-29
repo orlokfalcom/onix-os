@@ -10,13 +10,15 @@ Coordena 3 papeis isolados no mesmo pipeline seguro:
 from onixos.core.intent import Action, Intent
 from onixos.core.router import Router
 from onixos.security.permissions import PermissionPolicy
+from onixos.security.standards_2026 import SpiffeIdentityAuthority
 
 
 class ZeroTrustSwarm:
-    """Pipeline Multi-Agente Zero-Trust: Auditor -> Planejador (Dry-Run) -> Executor (seL4 + s/N)."""
+    """Pipeline Multi-Agente Zero-Trust: Auditor -> Planejador (Dry-Run) -> Executor (SPIFFE SVID + seL4 + s/N)."""
 
     def __init__(self, hub):
         self.hub = hub
+        self.spiffe = SpiffeIdentityAuthority(trust_domain="onix.local")
 
     def run_mission(
         self,
@@ -26,6 +28,15 @@ class ZeroTrustSwarm:
         confirm_fn=None,
         resource_prefix: str = "",
     ) -> dict:
+        svids = {
+            "auditor": self.spiffe.issue_svid("swarm-auditor", domain="soc", audience="onix-swarm"),
+            "planner": self.spiffe.issue_svid("swarm-planner", domain=self.hub.policy.domain, audience="onix-swarm"),
+            "executor": self.spiffe.issue_svid("swarm-executor", domain=self.hub.policy.domain, audience="onix-swarm"),
+        }
+        svid_ok = all(self.spiffe.verify_svid(v["jwt_svid"], expected_audience="onix-swarm")[0] for v in svids.values())
+        if not svid_ok:
+            raise PermissionError("[NEGADO] Falha na verificacao de identidade SPIFFE JWT-SVID do Swarm")
+
         # 1) Fase Auditor (estritamente somente-leitura, papel auditor)
         auditor_router = Router(
             self.hub.router.agents,
@@ -78,5 +89,6 @@ class ZeroTrustSwarm:
             "plan_output": plan_out,
             "exec_output": exec_out,
             "caps_issued": len(cap_ids),
+            "spiffe_svids": {k: v["spiffe_id"] for k, v in svids.items()},
             "ok": not any(tok in exec_out for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[LOCKDOWN-IPS]")),
         }

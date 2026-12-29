@@ -623,10 +623,24 @@ function isAllowedHostHeader(hostHeader) {
   );
 }
 
+function isAllowedOriginHeader(originHeader) {
+  if (!originHeader) return true;
+  try {
+    const u = new URL(String(originHeader).trim());
+    return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function createServer() {
   return http.createServer(async (req, res) => {
     if (!isAllowedHostHeader(req.headers.host)) {
       sendJson(res, 403, { ok: false, error: 'Host nao permitido (protecao anti-DNS-rebinding).' });
+      return;
+    }
+    if (!isAllowedOriginHeader(req.headers.origin)) {
+      sendJson(res, 403, { ok: false, error: 'Origin nao permitido (protecao MCP Streamable HTTP / anti-CSRF).' });
       return;
     }
 
@@ -672,6 +686,29 @@ function createServer() {
 
     if (req.method === 'GET' && pathname === '/sw.js') {
       sendStatic('sw.js', 'application/javascript; charset=utf-8');
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/.well-known/oauth-protected-resource') {
+      sendJson(res, 200, {
+        resource: `http://${HOST}:${PORT}/mcp`,
+        authorization_servers: [`http://${HOST}:${PORT}`],
+        bearer_methods_supported: ['header'],
+        scopes_supported: ['onix:read', 'onix:audit', 'onix:mcp'],
+        resource_documentation: 'https://modelcontextprotocol.io/specification',
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/.well-known/agent.json') {
+      try {
+        const data = await runOnix('a2a json', { mode: 'defesa' });
+        let card = null;
+        try { card = JSON.parse(data.output); } catch { card = { raw: data.output }; }
+        sendJson(res, 200, card);
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: err.message });
+      }
       return;
     }
 
@@ -755,6 +792,17 @@ function createServer() {
               tools: resp.result.tools.filter((t) => scopedClient.allowedTools.includes(t.name)),
             },
           };
+        }
+        const acceptHdr = String(req.headers.accept || '').toLowerCase();
+        if (acceptHdr.includes('text/event-stream') && !acceptHdr.includes('application/json')) {
+          const body = `event: message\ndata: ${JSON.stringify(resp)}\n\n`;
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store',
+          });
+          res.end(body);
+          return;
         }
         sendJson(res, 200, resp);
       } catch (err) {
@@ -1134,6 +1182,36 @@ async function runSelftest() {
     });
     const aprDecJson = await aprDec.json();
     if (!aprDecJson.ok || aprDecJson.approval.status !== 'approved') throw new Error('fila HITL /api/approvals falhou');
+
+    // 3f. Padroes 2026: Strict Origin guard (403), RFC 9728 Metadata, A2A Agent Card & Streamable HTTP SSE on POST /mcp
+    const badOriginRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN, Origin: 'https://evil.attacker.example' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping' }),
+    });
+    if (badOriginRes.status !== 403) throw new Error('Origin cross-site deveria retornar 403 em /mcp');
+
+    const prmRes = await fetch(`${base}/.well-known/oauth-protected-resource`);
+    const prmJson = await prmRes.json();
+    if (prmRes.status !== 200 || !String(prmJson.resource || '').endsWith('/mcp')) {
+      throw new Error('RFC 9728 /.well-known/oauth-protected-resource falhou');
+    }
+
+    const a2aRes = await fetch(`${base}/.well-known/agent.json`);
+    const a2aJson = await a2aRes.json();
+    if (a2aRes.status !== 200 || a2aJson.alg !== 'Ed25519' || !a2aJson.payload?.spiffe_id) {
+      throw new Error('A2A /.well-known/agent.json assinado falhou');
+    }
+
+    const mcpSseRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 12, method: 'ping' }),
+    });
+    const mcpSseTxt = await mcpSseRes.text();
+    if (mcpSseRes.status !== 200 || !mcpSseTxt.includes('event: message')) {
+      throw new Error('MCP Streamable HTTP SSE response falhou');
+    }
 
     // 4. Dry-run exec via POST (warm worker)
     const execRes = await fetch(`${base}/api/exec`, {

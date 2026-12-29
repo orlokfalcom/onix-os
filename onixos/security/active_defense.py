@@ -751,3 +751,143 @@ class ActiveDefenseEngine:
             bar = "#" * min(10, t["hits"]) if t["hits"] else "."
             lines.append("  %-10s | %-20s | hits=%-3d [%-10s] %s" % (t["id"], t["tactic"][:20], t["hits"], bar, t["name"][:38]))
         return "\n".join(lines)
+
+
+# =============================================================================
+# Motor SigmaHQ Detection Rules (YAML-subset 100% Python stdlib)
+# =============================================================================
+
+BUILTIN_SIGMA_RULES = (
+    {
+        "id": "onix-sigma-001",
+        "title": "Destructive Verb Attempt Denied by Zero-Trust Policy",
+        "level": "critical",
+        "tags": ["attack.impact", "attack.t1485"],
+        "selection": {"status": "DENY", "verb|contains": ["delete", "shutdown", "reboot", "format", "kill"]},
+    },
+    {
+        "id": "onix-sigma-002",
+        "title": "Ransomware Behavioral Burst or Hostile Extension Blocked",
+        "level": "critical",
+        "tags": ["attack.impact", "attack.t1486"],
+        "selection": {"detail|contains": ["ransomware_guard", "lockbit", "wnry", "alta entropia"]},
+    },
+    {
+        "id": "onix-sigma-003",
+        "title": "Pledge/Unveil or seL4 Capability Boundary Violation",
+        "level": "high",
+        "tags": ["attack.privilege_escalation", "attack.t1611"],
+        "selection": {"status": "DENY", "detail|contains": ["pledge(2)", "unveil(2)", "capability"]},
+    },
+    {
+        "id": "onix-sigma-004",
+        "title": "Vault Secret Unseal or Sync Access",
+        "level": "medium",
+        "tags": ["attack.credential_access", "attack.t1552"],
+        "selection": {"agent": "vault", "verb|contains": ["unseal", "sync_export"]},
+    },
+)
+
+
+def parse_sigma_yaml_lite(yaml_text: str) -> dict:
+    """Parser leve (zero-deps) para regras SigmaHQ YAML (title, id, level, tags, detection.selection)."""
+    rule = {"id": "custom-sigma", "title": "Custom Sigma Rule", "level": "medium", "tags": [], "selection": {}}
+    section = ""
+    cur_list_key = ""
+    for raw in str(yaml_text or "").splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0 and ":" in stripped:
+            k, v = stripped.split(":", 1)
+            k, v = k.strip().lower(), v.strip().strip("'\"")
+            section = k
+            cur_list_key = ""
+            if k in ("id", "title", "level") and v:
+                rule[k] = v
+        elif section == "tags" and stripped.startswith("- "):
+            rule["tags"].append(stripped[2:].strip().strip("'\""))
+        elif section == "detection":
+            if stripped.startswith("selection:"):
+                cur_list_key = ""
+            elif stripped.startswith("- ") and cur_list_key:
+                rule["selection"].setdefault(cur_list_key, []).append(stripped[2:].strip().strip("'\""))
+            elif ":" in stripped and not stripped.startswith("condition:"):
+                sk, sv = stripped.split(":", 1)
+                sk, sv = sk.strip(), sv.strip().strip("'\"")
+                if sv:
+                    rule["selection"][sk] = sv
+                    cur_list_key = ""
+                else:
+                    rule["selection"][sk] = []
+                    cur_list_key = sk
+    return rule
+
+
+class SigmaRuleEngine:
+    """Avaliador de regras SigmaHQ sobre eventos do AuditLog e EventBus."""
+
+    def __init__(self, rules: list = None):
+        self.rules = [dict(r) for r in (rules if rules is not None else BUILTIN_SIGMA_RULES)]
+
+    def add_yaml_rule(self, yaml_text: str) -> dict:
+        parsed = parse_sigma_yaml_lite(yaml_text)
+        self.rules.append(parsed)
+        return parsed
+
+    @staticmethod
+    def _match_rule(rule: dict, event: dict) -> bool:
+        sel = rule.get("selection") or {}
+        if not sel:
+            return False
+        for key, expected in sel.items():
+            if "|" in key:
+                field, mod = key.split("|", 1)
+            else:
+                field, mod = key, "eq"
+            ev_val = str(event.get(field, "")).lower()
+            patterns = expected if isinstance(expected, list) else [expected]
+            if mod == "contains":
+                if not any(str(p).lower() in ev_val for p in patterns):
+                    return False
+            elif mod == "startswith":
+                if not any(ev_val.startswith(str(p).lower()) for p in patterns):
+                    return False
+            else:
+                if not any(ev_val == str(p).lower() for p in patterns):
+                    return False
+        return True
+
+    def scan_events(self, events: list) -> list:
+        hits = []
+        for ev in (events or []):
+            for rule in self.rules:
+                if self._match_rule(rule, ev):
+                    hits.append({
+                        "rule_id": rule.get("id", "?"),
+                        "title": rule.get("title", "?"),
+                        "level": rule.get("level", "medium"),
+                        "tags": list(rule.get("tags") or []),
+                        "event_seq": ev.get("seq", "?"),
+                        "agent": ev.get("agent", "?"),
+                        "verb": ev.get("verb", "?"),
+                    })
+        return hits
+
+    def format_scan(self, events: list) -> str:
+        hits = self.scan_events(events)
+        lines = [
+            "=== Onix SigmaHQ Detection Engine (%d regra(s) | %d evento(s) analisados) ==="
+            % (len(self.rules), len(events or []))
+        ]
+        if not hits:
+            lines.append("  [OK] Nenhum alerta Sigma acionado nos eventos analisados.")
+            return "\n".join(lines)
+        for h in hits[:20]:
+            lines.append(
+                "  [%-8s] %-16s | #%s %s.%s | %s (%s)"
+                % (h["level"].upper(), h["rule_id"], h["event_seq"], h["agent"], h["verb"], h["title"][:44], ",".join(h["tags"][:2]))
+            )
+        return "\n".join(lines)
