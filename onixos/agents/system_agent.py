@@ -710,6 +710,7 @@ class SystemAgent(BaseAgent):
             return "[ERRO] informe o step_id (ex.: proof step-0001)"
         try:
             signed, pub_hex, ok, msg = self._get_time_travel().export_proof(str(step_id).strip())
+            sig_val = str(signed.get("signature") or signed.get("signature_hex") or "")
             return "\n".join([
                 "=== Time-Travel Prova Criptografica Ed25519 (%s) ===" % signed["payload"]["step_id"],
                 "  Verificacao : %s (%s)" % ("VALIDA" if ok else "INVALIDA", msg),
@@ -717,7 +718,7 @@ class SystemAgent(BaseAgent):
                 % (signed["payload"]["action"], signed["payload"]["status"], signed["payload"]["domain"], signed["payload"]["role"]),
                 "  Step SHA256 : %s" % signed["payload"]["step_hash"],
                 "  Public Key  : %s" % pub_hex,
-                "  Signature   : %s" % signed["signature_hex"][:64] + "...",
+                "  Signature   : %s" % (sig_val[:64] + ("..." if len(sig_val) > 64 else "")),
             ])
         except Exception as exc:
             return "[ERRO] %s" % exc
