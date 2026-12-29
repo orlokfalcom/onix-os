@@ -287,6 +287,22 @@ function createServer() {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/hub') {
+        try {
+          const data = await runOnix('hub json', { mode: 'defesa' });
+          let hubObj = null;
+          try {
+            hubObj = JSON.parse(data.output);
+          } catch {
+            hubObj = { raw: data.output };
+          }
+          sendJson(res, 200, { ok: true, meta: data, hub: hubObj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/exec') {
         try {
           const body = await readJsonBody(req);
@@ -346,6 +362,15 @@ async function runSelftest() {
       throw new Error('relatorio autenticado falhou');
     }
 
+    // 3b. Unified Hub API (/api/hub)
+    const hubRes = await fetch(`${base}/api/hub`, {
+      headers: { 'X-Onix-Token': SESSION_TOKEN },
+    });
+    const hubJson = await hubRes.json();
+    if (hubRes.status !== 200 || !hubJson.ok || hubJson.hub?.schema !== 'onix-system-hub/3.0') {
+      throw new Error('rota /api/hub falhou');
+    }
+
     // 4. Dry-run exec via POST
     const execRes = await fetch(`${base}/api/exec`, {
       method: 'POST',
@@ -377,7 +402,7 @@ async function runSelftest() {
     }
 
     console.log(
-      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%)`
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L)`
     );
     return 0;
   } finally {

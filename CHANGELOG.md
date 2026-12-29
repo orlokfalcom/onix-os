@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] — Integração Total do Ecossistema (`OnixSystemHub` + Brain 16D + Office + Unix/BSD + Kali + Web `/api/hub`)
+### Adicionado
+- **Barramento Central Unificado (`onixos/core/system_hub.py` — `OnixSystemHub`):**
+  - Fonte única de boot em `main.py` interligando os **8 subsistemas** (`OnixCore 16D`, `13 Agentes + Router`, `Unix/BSD Runtime`, `GitHub OS Patterns`, `Onix Office Pro + IA 16D`, `Kali SecOps & DFIR`, `Motores Nativos FFI`, `Recursos + Auditoria SHA-256`) com assinatura `EventBus` para alertas de segurança (`action.deny` / `smf.maintenance`).
+  - Novos comandos **`hub`** / **`hub json`** (`system.hub_status`), nó Plan 9 **`9p /onix/hub`** e plano multi-ação **`@sistema-completo`**.
+- **Integração `Onix Office Pro <-> Cérebro Onix IA 16D` (`onixos/office/ai_assistant.py`):**
+  - `summarize_writer_doc()` agora integra síntese extrativa TF-IDF + dimensão dominante 16D do `OnixBrain`; `nl_to_calc_formula()` resolve expressões matemáticas via avaliador AST seguro do Onix IA.
+- **API Unificada `GET /api/hub` no Spatial Web Shell (`web-dashboard/server.mjs`) & GUI v3.0.0:**
+  - Rota autenticada por token Zero-Trust validada no `server.mjs --selftest`, além de atalhos `Hub Unificado v3.0` e `@sistema-completo` no Desktop GUI e Web Dashboard.
+
 ## [2.6.0] — Importação Oficial do Cérebro Onix IA v6.0 (Connectoma 16D / 512 Camadas) como `OnixCore`
 ### Adicionado
 - **Pacote Cerebral Autocontido (`onixos/brain/`):**

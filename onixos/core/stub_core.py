@@ -36,6 +36,7 @@ HELP_TEXT = (
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
+    "  Hub Unificado v3.0 : hub [json] | @sistema-completo\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -477,6 +478,10 @@ class StubCore(AICore):
         elif cmd in ("cerebro", "brain", "connectoma", "16d"):
             intent.reply = "Consultando Cerebro Onix IA 16D / 512 camadas..."
             intent.actions.append(Action("system", "brain_status", {}, description="status Cerebro Onix IA 16D"))
+        elif cmd in ("hub", "integracao", "ecossistema"):
+            fmt = "json" if rest.strip().lower() == "json" else "text"
+            intent.reply = "Consultando Hub Unificado do Onix OS (%s)..." % fmt
+            intent.actions.append(Action("system", "hub_status", {"fmt": fmt}, description="status Hub Unificado (%s)" % fmt))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))

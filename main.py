@@ -1618,7 +1618,59 @@ def run_selftest() -> int:
             )
 
         check("v2.5 Live Router Enforcement (Pledge/Capsicum, seL4 _cap_token, SMF Reincarnation, 9P Vivo, Doctor 10 Pilares, @auditoria-unix)", t_v25_live_router_enforcement_smf_doctor10_and_auditoria_unix)
+        def t_v30_unified_system_hub_office_brain_and_full_pipeline():
+            from onixos.core.system_hub import OnixSystemHub
+            from onixos.office.ai_assistant import nl_to_calc_formula, summarize_writer_doc
+            from onixos.office.engine import OnixWriterDoc
+
+            td_h = os.path.join(tmpdir_root, "v30_hub")
+            os.makedirs(td_h, exist_ok=True)
+            h_cfg = Config(
+                audit_log_path=os.path.join(td_h, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_h, "f.json"),
+                canary_db_path=os.path.join(td_h, "c.json"),
+            )
+            hub = OnixSystemHub.boot(h_cfg)
+            try:
+                # 1) Hub JSON + Texto + Plan 9 /onix/hub
+                _, o_txt = hub.run("hub")
+                _, o_js = hub.run("hub json")
+                hm = json.loads(o_js)
+                _, o_9p = hub.run("9p /onix/hub")
+
+                # 2) EventBus -> Hub security alerts on denied action
+                hub.run("ler /arquivo")
+                hub.router.execute(Intent("deny", "", [Action("files", "delete", {"path": "x"})]))
+
+                # 3) Office Pro integrado ao Cerebro Onix IA 16D
+                calc_ast = nl_to_calc_formula("sqrt(81) + 11")
+                doc = OnixWriterDoc(
+                    title="Arquitetura Unificada",
+                    body="# Visao Geral\nO Onix OS v3.0 integra o cerebro 16D, agentes Zero-Trust, OpenBSD pledge e Kali SecOps em um unico barramento.\n- Zero dependencias externas\n",
+                )
+                doc_sum = summarize_writer_doc(doc)
+
+                # 4) Plano @sistema-completo ponta a ponta
+                _, o_full = hub.run("@sistema-completo")
+                return (
+                    hm["schema"] == "onix-system-hub/3.0"
+                    and hm["core"]["origin"] == "onix"
+                    and hm["subsystems"]["brain_16d"]["layers"] == 512
+                    and hm["subsystems"]["agents_router"]["count"] == 13
+                    and hm["subsystems"]["office_pro"]["ai_brain_linked"] is True
+                    and "HUB UNIFICADO" in o_txt
+                    and "HUB UNIFICADO" in o_9p
+                    and len(hub.security_alerts) >= 1
+                    and "resultado = 20" in calc_ast["explanation"]
+                    and "Sintese Onix IA 16D" in doc_sum
+                    and "ONIX OS v3.0.0 - SYSTEM DOCTOR" in o_full
+                    and "DTrace Dynamic Probes" in o_full
+                )
+            finally:
+                hub.shutdown()
+
         check("v2.6 Onix IA 16D Brain Import (OnixCore 512L, Semantic NL->Action, D8 Immunity, AST Math, D10 Memory, FTS5)", t_v26_onix_ia_16d_brain_import_and_onix_core)
+        check("v3.0 Unified OnixSystemHub (8 Subsistemas, Office<->Brain 16D, 9P /onix/hub, EventBus Alerts, @sistema-completo)", t_v30_unified_system_hub_office_brain_and_full_pipeline)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
@@ -1744,12 +1796,14 @@ def main(argv=None) -> int:
             rw_paths=config.file_jail_roots,
         )
 
-    core, origin = load_core(config)
-    policy = PermissionPolicy(domain=config.security_domain, role=config.role)
-    audit_log = AuditLog(config.audit_log_path)
-    agents = build_agents(config, audit_log=audit_log, policy=policy)
-    router = Router(agents, policy, dry_run=args.dry_run, audit_log=audit_log)
-    prompt_engine = PromptEngine(mode=active_mode)
+    from onixos.core.system_hub import OnixSystemHub
+
+    hub = OnixSystemHub.boot(config, mode=active_mode, dry_run=args.dry_run)
+    core, origin = hub.core, hub.origin
+    policy = hub.policy
+    audit_log = hub.audit_log
+    router = hub.router
+    prompt_engine = hub.prompt_engine
 
     if args.doctor:
         try:

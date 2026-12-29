@@ -535,6 +535,37 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("hipocampo D10", core.interpret("lembrar hipocampo D10").reply)
         core.shutdown()
 
+    def test_v30_unified_system_hub_and_office_brain_bridge(self):
+        from onixos.core.intent import Action, Intent
+        from onixos.core.system_hub import OnixSystemHub
+        from onixos.office.ai_assistant import nl_to_calc_formula, summarize_writer_doc
+        from onixos.office.engine import OnixWriterDoc
+
+        hub = OnixSystemHub.boot(self.cfg)
+        try:
+            _, o_js = hub.run("hub json")
+            hm = json.loads(o_js)
+            self.assertEqual(hm["schema"], "onix-system-hub/3.0")
+            self.assertEqual(hm["core"]["origin"], "onix")
+            self.assertEqual(hm["subsystems"]["brain_16d"]["layers"], 512)
+            self.assertEqual(hm["subsystems"]["agents_router"]["count"], 13)
+            self.assertIn("HUB UNIFICADO", hub.run("9p /onix/hub")[1])
+
+            hub.router.execute(Intent("deny", "", [Action("files", "delete", {"path": "x"})]))
+            self.assertGreaterEqual(len(hub.security_alerts), 1)
+
+            self.assertIn("resultado = 20", nl_to_calc_formula("sqrt(81) + 11")["explanation"])
+            doc = OnixWriterDoc(
+                title="Unificacao",
+                body="# Nucleo\nO Onix OS unifica cerebro 16D, seguranca Zero-Trust, Unix BSD e Office Pro localmente.\n",
+            )
+            self.assertIn("Sintese Onix IA 16D", summarize_writer_doc(doc))
+            _, o_full = hub.run("@sistema-completo")
+            self.assertIn("HUB UNIFICADO", o_full)
+            self.assertIn("DTrace Dynamic Probes", o_full)
+        finally:
+            hub.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

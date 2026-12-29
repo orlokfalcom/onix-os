@@ -226,6 +226,8 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
+    { label: 'Hub Unificado v3.0 — Mapa dos 8 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Plano Total: @sistema-completo (Hub + Doctor + 16D + Unix + Kali + Office)', cmd: '@sistema-completo' },
     { label: 'System Doctor — Diagnóstico Profissional (10 Pilares)', cmd: 'sistema doctor' },
     { label: 'Cérebro Onix IA 16D / 512 Camadas (Status & Memória)', cmd: 'cerebro' },
     { label: 'Onix IA: Perguntar ao Córtex 16D (O que é Linux?)', cmd: 'pensar O que e Linux?' },
@@ -422,7 +424,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.6.0 // ONIX IA 16D BRAIN INSIDE (512 CAMADAS + ZERO-TRUST)\n' +
+    '  ONIX OS v3.0.0 // UNIFIED AI-NATIVE ZERO-TRUST OS (HUB + 16D + UNIX + KALI)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );

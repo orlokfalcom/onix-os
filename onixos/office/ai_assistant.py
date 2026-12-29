@@ -110,6 +110,20 @@ def nl_to_calc_formula(prompt: str, default_col: str = "G") -> dict:
         f = "=CONT(%s)" % rng
         return {"formula": f, "explanation": "Contagem de celulas preenchidas em %s." % rng}
 
+    # Integracao com o Cerebro Onix IA 16D (Matematica AST segura)
+    try:
+        from onixos.brain.offline_cortex import safe_eval_math
+
+        if any(c in raw for c in "+-*/^") or "sqrt(" in low:
+            val = safe_eval_math(raw.lstrip("="))
+            fmt = str(int(round(val))) if abs(val - round(val)) < 1e-9 else ("%.4f" % val).rstrip("0").rstrip(".")
+            return {
+                "formula": "=%s" % raw.lstrip("="),
+                "explanation": "Calculo verificado pelo Cerebro Onix IA (AST seguro): resultado = %s." % fmt,
+            }
+    except Exception:
+        pass
+
     return {
         "formula": "=ARRED(MEDIA(%s),2)" % rng,
         "explanation": "Sugestao padrao (media de %s). Dica: mencione soma, media, mediana, max, min, contar 'ELITE', somase ou dias." % rng,
@@ -136,6 +150,18 @@ def summarize_writer_doc(doc: OnixWriterDoc) -> str:
         lines.append("- Pontos-chave:")
         for b in bullets[:4]:
             lines.append("  * %s" % b[:88])
+    # Integracao com o Cerebro Onix IA 16D (resumo extrativo TF-IDF + dimensao dominante)
+    try:
+        from onixos.brain.connectome_16d import Connectome16D
+        from onixos.brain.offline_cortex import summarize_extractive
+
+        plain = " ".join(ln.lstrip("#-* ").strip() for ln in (doc.body or "").splitlines() if ln.strip())
+        if len(plain) >= 30:
+            prop = Connectome16D().propagate(plain[:400])
+            ext_sum = summarize_extractive(plain, max_sentences=2)
+            lines.append("- Sintese Onix IA 16D (%s): %s" % (prop["dominant_id"], ext_sum[:180]))
+    except Exception:
+        pass
     return "\n".join(lines)
 
 

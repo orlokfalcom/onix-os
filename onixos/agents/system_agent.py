@@ -220,6 +220,7 @@ class SystemAgent(BaseAgent):
         "dtrace_summary",
         "unix_audit",
         "brain_status",
+        "hub_status",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -535,3 +536,17 @@ class SystemAgent(BaseAgent):
         from onixos.brain import OnixBrain
 
         return OnixBrain().format_status()
+
+    def do_hub_status(self, fmt: str = "text") -> str:
+        hub = getattr(self, "_hub_ref", None)
+        if hub is not None:
+            return hub.format_unified_report(fmt=fmt)
+        from onixos.config import Config
+        from onixos.core.system_hub import OnixSystemHub
+
+        cfg = self.config or Config()
+        tmp_hub = OnixSystemHub.boot(cfg)
+        try:
+            return tmp_hub.format_unified_report(fmt=fmt)
+        finally:
+            tmp_hub.shutdown()
