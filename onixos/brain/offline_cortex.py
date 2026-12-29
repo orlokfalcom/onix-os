@@ -360,14 +360,18 @@ def search_onix_kb(query: str, limit: int = 2) -> list:
 
 
 def scan_d8_cyber_immunity(text: str, immune_vigilance: float = 0.85) -> dict:
-    """Varredura D8 (Ciber-Imunidade Zero-Trust) contra prompt injection, SQLi, XSS e SSRF."""
-    threats = [name for name, rx in D8_THREAT_PATTERNS if rx.search(str(text or ""))]
-    risk = "CRITICO" if len(threats) >= 2 else ("ALTO" if threats else "BAIXO")
+    """Varredura D8 (Ciber-Imunidade Zero-Trust) com anti-evasao para 10 familias de ataque."""
+    from onixos.security.active_defense import deep_threat_scan
+
+    scan = deep_threat_scan(text)
     return {
         "dimension": "D8",
-        "risk_level": risk,
-        "threats_count": len(threats),
-        "threats": threats,
+        "risk_level": scan["risk_level"],
+        "threats_count": scan["threats_count"],
+        "threats": scan["threats"],
+        "findings": scan["findings"],
+        "evasion_detected": scan["evasion_detected"],
+        "score": scan["score"],
         "immune_vigilance": round(float(immune_vigilance), 3),
     }
 

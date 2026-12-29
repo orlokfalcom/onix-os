@@ -35,17 +35,34 @@ def runtime_watch_scan(canary_db_path: str = ".onix_canaries.json", audit_log=No
             except OSError:
                 continue
 
-    # 2. Canary tampering rapid check
+    # 2. Canary tampering rapid check (suporta formato dict {path: meta} e list[dict])
     if canary_db_path and os.path.isfile(canary_db_path):
         try:
+            import hashlib
             import json
 
             with open(canary_db_path, "r", encoding="utf-8") as fh:
                 db = json.load(fh)
-            for item in (db.get("canaries") or []):
-                p = item.get("path", "")
-                if p and not os.path.isfile(p):
+            raw_canaries = db.get("canaries") if isinstance(db, dict) else None
+            entries = []
+            if isinstance(raw_canaries, dict):
+                for p, meta in raw_canaries.items():
+                    entries.append((p, (meta or {}).get("sha256", "") if isinstance(meta, dict) else ""))
+            elif isinstance(raw_canaries, list):
+                for item in raw_canaries:
+                    if isinstance(item, dict):
+                        entries.append((item.get("path", ""), item.get("sha256", "")))
+            for p, expected_sha in entries:
+                if not p:
+                    continue
+                if not os.path.isfile(p):
                     findings.append({"severity": "CRITICAL", "kind": "canary_missing", "detail": "Canario removido: %s" % p})
+                elif expected_sha:
+                    h = hashlib.sha256()
+                    with open(p, "rb") as cfh:
+                        h.update(cfh.read())
+                    if h.hexdigest() != expected_sha:
+                        findings.append({"severity": "CRITICAL", "kind": "canary_modified", "detail": "Canario adulterado (SHA-256): %s" % p})
         except Exception as exc:
             log_recoverable("ebpf_watch", "falha em verificacao de runtime", exc)
 

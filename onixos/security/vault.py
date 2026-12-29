@@ -17,10 +17,16 @@ import os
 import secrets
 import struct
 import tempfile
+import threading
 import time
+
+from onixos.core.file_lock import InterProcessFileLock
 
 VAULT_FORMAT = "onix-vault/1.0"
 DEFAULT_ITERATIONS = 310000
+MIN_ITERATIONS = 100000
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_BASE_SECONDS = 30.0
 
 
 def _derive_subkeys(passphrase: str, salt: bytes, iterations: int = DEFAULT_ITERATIONS) -> tuple:
@@ -70,10 +76,12 @@ def encrypt_secret(plaintext: str, passphrase: str, iterations: int = DEFAULT_IT
 
 
 def decrypt_secret(blob: dict, passphrase: str) -> str:
-    """Autentica MAC em tempo constante e decifra segredo."""
+    """Autentica MAC em tempo constante e decifra segredo (com protecao anti-downgrade PBKDF2)."""
     if not isinstance(blob, dict):
         raise ValueError("registro do cofre invalido")
     iterations = int(blob.get("iter", DEFAULT_ITERATIONS))
+    if iterations < MIN_ITERATIONS:
+        raise ValueError("iteracoes PBKDF2 abaixo do minimo seguro (%d < %d)" % (iterations, MIN_ITERATIONS))
     salt = base64.b64decode(blob["salt"])
     nonce = base64.b64decode(blob["nonce"])
     ct = base64.b64decode(blob["ct"])
@@ -93,7 +101,10 @@ class SecretVault:
 
     def __init__(self, path: str = ".onix_vault.json", iterations: int = DEFAULT_ITERATIONS):
         self.path = os.path.abspath(os.path.expanduser(path))
-        self.iterations = int(iterations)
+        self.iterations = max(MIN_ITERATIONS, int(iterations))
+        self._bf_lock = threading.Lock()
+        self._failed_attempts = {}
+        self._lockout_until = {}
 
     def _load(self) -> dict:
         if not os.path.isfile(self.path):
@@ -107,28 +118,29 @@ class SecretVault:
     def _save(self, payload: dict) -> None:
         parent = os.path.dirname(self.path) or "."
         os.makedirs(parent, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(prefix=".onix_vault_", dir=parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(payload, fh, indent=2, sort_keys=True)
-                fh.write("\n")
-                fh.flush()
-                try:
-                    os.fsync(fh.fileno())
-                except OSError:
-                    pass
-            os.replace(tmp_path, self.path)
-            if os.name == "posix":
-                try:
-                    os.chmod(self.path, 0o600)
-                except OSError:
-                    pass
-        except Exception:
+        with InterProcessFileLock(self.path):
+            fd, tmp_path = tempfile.mkstemp(prefix=".onix_vault_", dir=parent)
             try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(payload, fh, indent=2, sort_keys=True)
+                    fh.write("\n")
+                    fh.flush()
+                    try:
+                        os.fsync(fh.fileno())
+                    except OSError:
+                        pass
+                os.replace(tmp_path, self.path)
+                if os.name == "posix":
+                    try:
+                        os.chmod(self.path, 0o600)
+                    except OSError:
+                        pass
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
 
     def seal(self, name: str, secret_value: str, passphrase: str) -> dict:
         key = str(name or "").strip()
@@ -142,10 +154,31 @@ class SecretVault:
 
     def unseal(self, name: str, passphrase: str) -> str:
         key = str(name or "").strip()
+        now = time.monotonic()
+        with self._bf_lock:
+            until = self._lockout_until.get(key, 0.0)
+            if now < until:
+                rem = max(1, int(round(until - now)))
+                raise PermissionError(
+                    "bloqueio anti-brute-force ativo para '%s' (aguarde %ds)" % (key, rem)
+                )
         data = self._load()
         if key not in data["entries"]:
             raise KeyError("segredo nao encontrado: %s" % key)
-        return decrypt_secret(data["entries"][key], passphrase)
+        try:
+            plain = decrypt_secret(data["entries"][key], passphrase)
+        except ValueError:
+            with self._bf_lock:
+                fails = self._failed_attempts.get(key, 0) + 1
+                self._failed_attempts[key] = fails
+                if fails >= MAX_FAILED_ATTEMPTS:
+                    mult = min(8, 2 ** (fails - MAX_FAILED_ATTEMPTS))
+                    self._lockout_until[key] = time.monotonic() + (LOCKOUT_BASE_SECONDS * mult)
+            raise
+        with self._bf_lock:
+            self._failed_attempts.pop(key, None)
+            self._lockout_until.pop(key, None)
+        return plain
 
     def list_keys(self) -> list:
         data = self._load()
