@@ -237,7 +237,11 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v3.0 — Mapa dos 8 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Hub Unificado v3.2 — Mapa dos 8 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'SystemWatchdog — Integridade & Auto-Cura SMF/MINIX', cmd: 'watchdog' },
+    { label: 'Cérebro 16D: Consolidação Sináptica REM (Persistir)', cmd: 'consolidar' },
+    { label: 'Cérebro 16D: Working Memory (Histórico de Contexto)', cmd: 'contexto' },
+    { label: 'Plan 9 9P: /onix/watchdog', cmd: '9p /onix/watchdog' },
     { label: 'Plano Total: @sistema-completo (Hub + Doctor + 16D + Unix + Kali + Office)', cmd: '@sistema-completo' },
     { label: 'System Doctor — Diagnóstico Profissional (10 Pilares)', cmd: 'sistema doctor' },
     { label: 'Cérebro Onix IA 16D / 512 Camadas (Status & Memória)', cmd: 'cerebro' },
@@ -435,7 +439,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v3.1.0 // UNIFIED AI-NATIVE OS (16D BRAIN + NER + BM25 + HUB)\n' +
+    '  ONIX OS v3.2.0 // UNIFIED AI-NATIVE OS (16D STUDIO + WATCHDOG + HTML)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );

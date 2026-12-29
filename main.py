@@ -1663,7 +1663,7 @@ def run_selftest() -> int:
                     and len(hub.security_alerts) >= 1
                     and "resultado = 20" in calc_ast["explanation"]
                     and "Sintese Onix IA 16D" in doc_sum
-                    and "ONIX OS v3.1.0 - SYSTEM DOCTOR" in o_full
+                    and "ONIX OS v3.2.0 - SYSTEM DOCTOR" in o_full
                     and "DTrace Dynamic Probes" in o_full
                 )
             finally:
@@ -1715,7 +1715,73 @@ def run_selftest() -> int:
                 hub.shutdown()
 
         check("v3.0 Unified OnixSystemHub (8 Subsistemas, Office<->Brain 16D, 9P /onix/hub, EventBus Alerts, @sistema-completo)", t_v30_unified_system_hub_office_brain_and_full_pipeline)
+        def t_v32_watchdog_autoheal_rem_context_ner_and_html_report():
+            from onixos.brain.connectome_16d import Connectome16D
+            from onixos.core.system_hub import OnixSystemHub
+
+            td_32 = os.path.join(tmpdir_root, "v32_enhancements")
+            os.makedirs(td_32, exist_ok=True)
+            c32 = Config(
+                audit_log_path=os.path.join(td_32, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_32, "f.json"),
+                canary_db_path=os.path.join(td_32, "c.json"),
+                file_jail_roots=[td_32],
+            )
+            hub = OnixSystemHub.boot(c32)
+            try:
+                # 1) SystemWatchdog auto-cura servico SMF degradado/maintenance
+                hub.router.smf._services["svc:/onix/web-hud:default"]["state"] = "maintenance"
+                _, wd_out = hub.run("watchdog")
+                wd_after = hub.router.smf._services["svc:/onix/web-hud:default"]["state"]
+                _, p9_wd = hub.run("9p /onix/watchdog")
+
+                # 2) Multi-turno contextual + Consolidacao REM persistente
+                hub.run("o que e linux?")
+                _, r_follow = hub.run("explique melhor")
+                _, r_ctx = hub.run("contexto")
+                _, r_rem = hub.run("consolidar")
+                plast_file = os.path.join(td_32, ".onix_brain_plasticity.json")
+                c_reloaded = Connectome16D(plasticity_path=plast_file)
+
+                # 3) NER expandido (DFIR, TLS, HTTP, ler arquivo)
+                it_tri = hub.core.interpret("triagem forense main.py")
+                it_tls = hub.core.interpret("verificar certificado tls de example.com")
+                it_http = hub.core.interpret("auditar cabecalhos http de http://127.0.0.1:8787")
+                it_rd = hub.core.interpret("ler o arquivo README.md")
+
+                # 4) Relatorio Executivo HTML sob s/N e File Jail
+                out_html = os.path.join(td_32, "exec_report.html")
+                _, r_cancel = hub.run("relatorio html " + out_html, confirm_fn=lambda _a: False)
+                _, r_ok = hub.run("relatorio html " + out_html, confirm_fn=lambda _a: True)
+                _, r_jail = hub.run("relatorio html " + os.path.join(ROOT, "escape.html"), confirm_fn=lambda _a: True)
+                with open(out_html, "r", encoding="utf-8") as fh:
+                    html_txt = fh.read()
+
+                return (
+                    "SystemWatchdog" in wd_out
+                    and wd_after == "online"
+                    and hub.watchdog.healed_total >= 1
+                    and "SystemWatchdog" in p9_wd
+                    and "Linux" in r_follow
+                    and "Working Memory Conversacional" in r_ctx
+                    and "[OK] Consolidacao REM" in r_rem
+                    and os.path.isfile(plast_file)
+                    and c_reloaded._nm["DA"] > 0.1
+                    and it_tri.actions[0].verb == "file_triage"
+                    and it_tls.actions[0].verb == "tls_audit"
+                    and it_http.actions[0].verb == "http_audit"
+                    and it_rd.actions[0].verb == "read"
+                    and "[CANCELADO]" in r_cancel
+                    and "[OK] Relatorio executivo HTML" in r_ok
+                    and "[NEGADO]" in r_jail
+                    and "ONIX OS v3.2.0" in html_txt
+                    and "SystemWatchdog" in html_txt
+                )
+            finally:
+                hub.shutdown()
+
         check("v3.1 Brain 16D Precision (Stop-Words/BM25, Compound AST Math, NER Entities, Hebbian Plasticity & Perf Cache)", t_v31_brain_precision_ner_hebbian_and_cache_opt)
+        check("v3.2 SystemWatchdog Auto-Heal, Brain REM/Context/NER, Executive HTML Report & BRAIN Desktop App", t_v32_watchdog_autoheal_rem_context_ner_and_html_report)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

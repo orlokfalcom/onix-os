@@ -601,6 +601,40 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         finally:
             hub.shutdown()
 
+    def test_v32_watchdog_autoheal_rem_context_ner_and_html_report(self):
+        from onixos.core.system_hub import OnixSystemHub
+
+        self.cfg.file_jail_roots = [self.tmpdir]
+        hub = OnixSystemHub.boot(self.cfg)
+        try:
+            hub.router.smf._services["svc:/onix/web-hud:default"]["state"] = "maintenance"
+            _, wd_out = hub.run("watchdog")
+            self.assertIn("SystemWatchdog", wd_out)
+            self.assertEqual(hub.router.smf._services["svc:/onix/web-hud:default"]["state"], "online")
+            self.assertGreaterEqual(hub.watchdog.healed_total, 1)
+            self.assertIn("SystemWatchdog", hub.run("9p /onix/watchdog")[1])
+
+            hub.run("o que e linux?")
+            self.assertIn("Linux", hub.run("explique melhor")[1])
+            self.assertIn("Working Memory", hub.run("contexto")[1])
+            self.assertIn("[OK] Consolidacao REM", hub.run("consolidar")[1])
+            self.assertTrue(os.path.isfile(os.path.join(self.tmpdir, ".onix_brain_plasticity.json")))
+
+            self.assertEqual(hub.core.interpret("triagem forense main.py").actions[0].verb, "file_triage")
+            self.assertEqual(hub.core.interpret("verificar certificado tls de example.com").actions[0].verb, "tls_audit")
+            self.assertEqual(hub.core.interpret("auditar cabecalhos http de http://127.0.0.1:8787").actions[0].verb, "http_audit")
+            self.assertEqual(hub.core.interpret("ler o arquivo README.md").actions[0].verb, "read")
+
+            out_html = os.path.join(self.tmpdir, "rep.html")
+            self.assertIn("[CANCELADO]", hub.run("relatorio html " + out_html, confirm_fn=lambda _a: False)[1])
+            self.assertIn("[OK] Relatorio executivo HTML", hub.run("relatorio html " + out_html, confirm_fn=lambda _a: True)[1])
+            with open(out_html, "r", encoding="utf-8") as fh:
+                self.assertIn("ONIX OS v3.2.0", fh.read())
+            root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            self.assertIn("[NEGADO]", hub.run("relatorio html " + os.path.join(root_dir, "bad.html"), confirm_fn=lambda _a: True)[1])
+        finally:
+            hub.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

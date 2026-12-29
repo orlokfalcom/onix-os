@@ -34,6 +34,7 @@ DESKTOP_ICONS = [
     ("MON", "Monitor\nSistema", "monitor"),
     ("SEC", "Centro\nSeguranca", "security"),
     ("KALI", "Kali\nSecOps", "kali"),
+    ("BRAIN", "Cerebro\nIA 16D", "brain"),
     ("PKG", "Pacotes &\nTCC", "packages"),
     ("EDIT", "Bloco de\nNotas", "editor"),
     ("CFG", "Configu-\nracoes", "settings"),
@@ -88,6 +89,12 @@ def _draw_vector_icon(canvas, tag: str, accent: str, bg_tile: str, text_fg: str,
         canvas.create_oval(*sc(16, 16, 28, 28), outline=text_fg, width=1)
         canvas.create_line(*sc(22, 7, 22, 37), fill=accent, width=1)
         canvas.create_line(*sc(7, 22, 37, 22), fill=accent, width=1)
+    elif tag == "BRAIN":
+        canvas.create_polygon(*sc(22, 8, 34, 15, 34, 29, 22, 36, 10, 29, 10, 15), fill="", outline=accent, width=w2)
+        canvas.create_line(*sc(15, 18, 22, 22, 29, 18), fill=text_fg, width=w2)
+        canvas.create_line(*sc(22, 22, 22, 31), fill=accent, width=w2)
+        for nx, ny in ((15, 18), (29, 18), (22, 22), (22, 31)):
+            canvas.create_oval(*sc(nx - 2, ny - 2, nx + 2, ny + 2), fill=accent, outline=text_fg)
     elif tag == "PKG":
         canvas.create_polygon(*sc(22, 9, 34, 15, 34, 29, 22, 35, 10, 29, 10, 15), fill="", outline=accent, width=w2)
         canvas.create_line(*sc(10, 15, 22, 21, 34, 15), fill=text_fg, width=w2)
@@ -1900,7 +1907,8 @@ class OnixDesktop:
                 ("DTrace Probes (illumos)", lambda: run_sec("system", "dtrace_summary", {}, "DTrace Dynamic Probes")),
                 ("Arquitetura Unix / BSD", lambda: run_sec("system", "unix_audit", {}, "Auditoria Unix/BSD")),
                 ("Cerebro Onix IA 16D", lambda: run_sec("system", "brain_status", {}, "Cerebro Onix IA 16D")),
-                ("Hub Unificado v3.0", lambda: run_sec("system", "hub_status", {"fmt": "text"}, "Hub Unificado v3.0")),
+                ("Hub Unificado v3.0", lambda: run_sec("system", "hub_status", {"fmt": "text"}, "Hub Unificado v3.2")),
+                ("Watchdog & Auto-Cura", lambda: run_sec("system", "watchdog", {"auto_heal": True}, "SystemWatchdog v3.2")),
                 ("DNS DoH/DoT & KillSwitch", lambda: run_sec("network", "dns_doh", {}, "DNS Criptografado")),
                 ("Dominio Gaming / GPU", lambda: run_sec("hardware", "gaming_check", {}, "Dominio Gaming/GPU")),
                 ("Exportar OpenTelemetry", lambda: run_sec("defense", "otel_export", {"limit": 15}, "OpenTelemetry JSON")),
@@ -2407,6 +2415,94 @@ class OnixDesktop:
             run_k("kali_status", {}, "Kali SecOps & Categorias")
             return win
 
+        # =====================================================================
+        # APP 11: ONIX IA 16D NEURAL STUDIO (CEREBRO + WATCHDOG + HUB)
+        # =====================================================================
+        def open_brain_studio():
+            from tkinter import filedialog
+
+            win = wm.open_window("Onix IA 16D Neural Studio (512 Camadas)", icon_tag="BRAIN", width=940, height=580, singleton_key="app_brain")
+            if getattr(win, "_initialized", False):
+                return win
+            win._initialized = True
+            p = wm.palette
+
+            top = tk.Frame(win.content, bg=p["surface"])
+            top.pack(fill=tk.X)
+            hh, out_box = make_scrolled_text(win.content, font=("Consolas", 9), bg="#050912", readonly=True)
+            hh.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+            ask_bar = tk.Frame(win.content, bg=p["surface"])
+            ask_bar.pack(fill=tk.X, padx=6, pady=(0, 6))
+            tk.Label(ask_bar, text="Pergunte ao Cerebro 16D:", bg=p["surface"], fg=p["violet"], font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(6, 4))
+            q_var = tk.StringVar()
+            q_ent = tk.Entry(ask_bar, textvariable=q_var, bg=p["card"], fg=p["text"], insertbackground=p["cyan"], font=("Consolas", 10), relief=tk.FLAT)
+            q_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=5, ipady=3)
+            attach_clipboard_menu(q_ent, readonly=False)
+
+            def run_brain_cmd(cmd_str: str, title: str = ""):
+                txt = str(cmd_str or "").strip()
+                if not txt:
+                    return
+                win.set_status("Cerebro 16D: %s..." % (title or txt[:36]))
+
+                def _worker():
+                    try:
+                        intent = self.prompt_engine.interpret(self.core, txt)
+                        if intent.actions:
+                            res = self.router.execute(intent, confirm_fn=confirm_modal)
+                            full_out = ((intent.reply + "\n") if intent.reply else "") + res
+                        else:
+                            full_out = intent.reply or "(sem resposta)"
+                    except Exception as exc:
+                        full_out = "[ERRO] %s: %s" % (type(exc).__name__, exc)
+                    root.after(0, lambda: (
+                        insert_colored(out_box, "\n>>> %s\n%s\n" % (txt, full_out), clear=False),
+                        win.set_status("Concluido: %s" % (title or txt[:36])),
+                    ))
+
+                threading.Thread(target=_worker, daemon=True).start()
+
+            def do_send(_e=None):
+                q = q_var.get().strip()
+                if not q:
+                    return
+                q_var.set("")
+                run_brain_cmd(q, "Consulta 16D")
+
+            def do_memorize():
+                fact = simpledialog.askstring("Memorizar no Hipocampo D10", "Fato ou conhecimento para salvar na Memoria Semantica:", parent=root)
+                if fact:
+                    run_brain_cmd("memorizar " + fact.strip(), "Memorizar D10")
+
+            def do_recall():
+                q = simpledialog.askstring("Lembrar (Hipocampo D10)", "Termo de busca na Memoria Semantica:", parent=root)
+                if q:
+                    run_brain_cmd("lembrar " + q.strip(), "Lembrar D10")
+
+            def do_export_html():
+                fp = filedialog.asksaveasfilename(title="Exportar Relatorio Executivo HTML", defaultextension=".html", initialfile="onix_report.html", parent=root)
+                if fp:
+                    run_brain_cmd("relatorio html " + fp, "Relatorio HTML")
+
+            q_ent.bind("<Return>", do_send)
+            tk.Button(ask_bar, text="Enviar", command=do_send, bg=p["violet"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=12, pady=4, cursor="hand2").pack(side=tk.RIGHT, padx=6)
+
+            for bl, bfn, bfg in (
+                ("Status 16D", lambda: run_brain_cmd("cerebro", "Status 16D"), p["violet"]),
+                ("Consolidar REM", lambda: run_brain_cmd("consolidar", "Consolidar REM"), p["emerald"]),
+                ("Working Memory", lambda: run_brain_cmd("contexto", "Working Memory"), p["cyan"]),
+                ("Watchdog", lambda: run_brain_cmd("watchdog", "SystemWatchdog"), p["amber"]),
+                ("Hub v3.2", lambda: run_brain_cmd("hub", "Hub Unificado"), p["cyan"]),
+                ("Memorizar...", do_memorize, p["text"]),
+                ("Lembrar...", do_recall, p["text"]),
+                ("Relatorio HTML...", do_export_html, p["emerald"]),
+            ):
+                tk.Button(top, text=bl, command=bfn, bg=p["card"], fg=bfg, font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=3, pady=5)
+
+            run_brain_cmd("cerebro", "Status 16D")
+            return win
+
         APP_LAUNCHERS = {
             "terminal": open_terminal,
             "office": open_office_suite,
@@ -2414,6 +2510,7 @@ class OnixDesktop:
             "monitor": open_system_monitor,
             "security": open_security_center,
             "kali": open_kali_lab,
+            "brain": open_brain_studio,
             "packages": open_packages_tcc,
             "editor": open_editor,
             "settings": open_settings,
@@ -2464,6 +2561,7 @@ class OnixDesktop:
                 ("[APP] Monitor do Sistema & Processos", lambda: launch_app("monitor")),
                 ("[APP] Centro de Seguranca & Defesa", lambda: launch_app("security")),
                 ("[APP] Kali SecOps & DFIR Lab (hashid / TLS / HTTP / Undercover)", lambda: launch_app("kali")),
+                ("[APP] Onix IA 16D Neural Studio (512L / REM / Watchdog)", lambda: launch_app("brain")),
                 ("[APP] Onix Sandbox Store & Permissoes TCC", lambda: launch_app("packages")),
                 ("[APP] Bloco de Notas Seguro", lambda: launch_app("editor")),
                 ("[APP] Configuracoes & Temas", lambda: launch_app("settings")),
@@ -2491,6 +2589,8 @@ class OnixDesktop:
                 ("[UNIX]   Auditoria Compatibilidade Unix / BSD", lambda: (close_popups(), open_terminal("unix"))),
                 ("[BRAIN]  Cerebro Onix IA 16D / 512 Camadas", lambda: (close_popups(), open_terminal("cerebro"))),
                 ("[HUB]    Hub Unificado v3.0 (8 Subsistemas)", lambda: (close_popups(), open_terminal("hub"))),
+                ("[WATCH]  SystemWatchdog (Integridade & Auto-Cura SMF)", lambda: (close_popups(), open_terminal("watchdog"))),
+                ("[REM]    Consolidar Sinapses REM do Cerebro 16D", lambda: (close_popups(), open_terminal("consolidar"))),
                 ("[FULL]   Plano Total: @sistema-completo", lambda: (close_popups(), open_terminal("@sistema-completo"))),
                 ("[IA]     Plano Completo Unix/BSD (@auditoria-unix)", lambda: (close_popups(), open_terminal("@auditoria-unix"))),
                 ("[GPU]    Dominio Gaming / GPU (Vulkan & DX12)", lambda: (close_popups(), open_terminal("gaming"))),

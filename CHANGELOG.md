@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [3.2.0] — Onix IA 16D Neural Studio (11º App Desktop), SystemWatchdog Auto-Cura & Relatório HTML
+### Adicionado
+- **SystemWatchdog (`onixos/core/watchdog.py` + `system.watchdog` + `9p /onix/watchdog`):**
+  - Ciclo contínuo de 5 invariantes (`audit_sha256`, `smf_reincarnator` com auto-cura automática, `host_resources`, `veriexec_security`, `brain_16d`) em `< 30 ms`.
+- **Cérebro Onix IA 16D Multi-Turno & Consolidação REM (`onixos/brain/` + `integrations/onix_core.py`):**
+  - Consolidação persistente da plasticidade Hebbiana (`consolidar` → `.onix_brain_plasticity.json`), histórico conversacional (`contexto`), follow-up anafórico (`explique melhor`) e NER expandido (`triagem forense`, `auditar tls`, `auditar http`, `ler arquivo`).
+- **Relatório Executivo HTML Offline (`defense.export_html_report` / `relatorio html <arq>`):**
+  - Exportação HTML Dark Glassmorphism 100% offline/inline CSS com KPIs do Hub, 16D, TCB, SMF e Watchdog sob **File Jail** e confirmação humana `s/N`.
+- **11º App Nativo do Desktop — `Onix IA 16D Neural Studio` (`BRAIN` em `onixos/shell/gui.py`):**
+  - Chat natural 16D, atalhos para `Consolidar REM`, `Working Memory`, `Watchdog`, `Hub v3.2`, `Memorizar/Lembrar` e `Relatório HTML`.
+
 ## [3.1.0] — Precisão Cognitiva do Cérebro 16D (Stop-Words/BM25, AST Composto, NER, Hebbiano) & Otimização de Performance
 ### Aprimorado
 - **Cérebro Onix IA 16D (`onixos/brain/` + `integrations/onix_core.py`):**

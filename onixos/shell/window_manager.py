@@ -252,6 +252,7 @@ APP_ACCENT_KEYS = {
     "MON": "emerald",
     "SEC": "violet",
     "KALI": "cyan",
+    "BRAIN": "violet",
     "PKG": "emerald",
     "EDIT": "amber",
     "CFG": "violet",
