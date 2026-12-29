@@ -687,6 +687,8 @@ class FormulaEngine:
     def expand_range(self, c1: str, r1: int, c2: str, r2: int, visiting: set) -> RangeMatrix:
         ci1, ci2 = sorted((col_to_index(c1), col_to_index(c2)))
         ri1, ri2 = sorted((int(r1), int(r2)))
+        if (ri2 - ri1 + 1) * (ci2 - ci1 + 1) > 10000:
+            raise ValueError("intervalo excede o limite seguro (10000 celulas)")
         flat = []
         rows = []
         for r in range(ri1, ri2 + 1):
@@ -724,7 +726,13 @@ class FormulaEngine:
 
     def evaluate_formula(self, formula: str, visiting: set = None):
         visiting = set() if visiting is None else visiting
-        expr = (formula or "").strip()
+        raw_expr = (formula or "").strip()
+        if not raw_expr:
+            return ""
+        # Protecao anti-DDE / CSV Formula Injection (bloqueia CMD|, MSEXCEL|, WEBSERVICE, IMPORTXML, HYPERLINK externo)
+        if re.search(r"(?i)(?:cmd|msexcel|powershell|mshta)\s*\||\b(?:WEBSERVICE|IMPORTXML)\s*\(|\bHYPERLINK\s*\(\s*[\"']https?://", raw_expr):
+            return "#BLOQUEADO!"
+        expr = raw_expr
         if expr.startswith("="):
             expr = expr[1:].strip()
         if not expr:

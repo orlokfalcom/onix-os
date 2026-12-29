@@ -247,6 +247,7 @@ def local_port_audit(host: str = "127.0.0.1", ports: list = None, timeout: float
 CLOUD_METADATA_HOSTS = frozenset({
     "169.254.169.254",
     "169.254.170.2",
+    "100.100.100.200",
     "metadata.google.internal",
     "metadata.goog",
     "fd00:ec2::254",
@@ -258,9 +259,48 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _parse_obfuscated_ip(host: str):
+    """Detecta IPs ofuscados (decimal 2852039166, hex 0xa9fea9fe, octal 0251.0376.0251.0376, IPv6-mapped)."""
+    h = host.strip("[]").lower()
+    try:
+        ip_obj = ipaddress.ip_address(h)
+        return getattr(ip_obj, "ipv4_mapped", None) or ip_obj
+    except ValueError:
+        pass
+    # Inteiro decimal/hex (ex: 2852039166 ou 0xa9fea9fe)
+    if re.fullmatch(r"(?:0x[0-9a-f]+|\d+)", h):
+        try:
+            n = int(h, 0)
+            if 0 <= n <= 0xFFFFFFFF:
+                return ipaddress.IPv4Address(n)
+        except ValueError:
+            pass
+    # Octal / hex pontuado (ex: 0251.0376.0251.0376 ou 0xa9.0xfe.0xa9.0xfe)
+    parts = h.split(".")
+    if len(parts) == 4 and all(re.fullmatch(r"(?:0x[0-9a-f]+|0[0-7]+|\d+)", p) for p in parts):
+        try:
+            octets = []
+            for p in parts:
+                if p.startswith("0x"):
+                    v = int(p, 16)
+                elif len(p) > 1 and p.startswith("0"):
+                    v = int(p, 8)
+                else:
+                    v = int(p, 10)
+                if not (0 <= v <= 255):
+                    return None
+                octets.append(str(v))
+            return ipaddress.IPv4Address(".".join(octets))
+        except ValueError:
+            pass
+    return None
+
+
 def validate_safe_audit_url(url: str) -> str:
-    """Protecao anti-SSRF: bloqueia file://, gopher://, Cloud Metadata e IPs privados nao-loopback."""
+    """Protecao anti-SSRF avancada: bloqueia esquemas nao-HTTP, CRLF, user@host, Cloud Metadata, IPs ofuscados e privados."""
     raw = str(url or "").strip()
+    if any(ch in raw for ch in ("\r", "\n", "\x00")):
+        raise PermissionError("URL bloqueada por protecao anti-CRLF/Null-Byte")
     if "://" in raw:
         scheme = raw.split("://", 1)[0].lower()
         if scheme not in ("http", "https"):
@@ -270,19 +310,27 @@ def validate_safe_audit_url(url: str) -> str:
         u = "https://" + raw
 
     parsed = urllib.parse.urlparse(u)
+    if parsed.username or parsed.password or "@" in (parsed.netloc or ""):
+        raise PermissionError("credenciais embutidas na URL bloqueadas (anti-SSRF user@host)")
     host = (parsed.hostname or "").strip().lower()
     if not host:
         raise ValueError("host invalido na URL: %s" % raw)
     if host in CLOUD_METADATA_HOSTS:
         raise PermissionError("alvo bloqueado por protecao anti-SSRF (Cloud Metadata): %s" % host)
 
-    if host not in LOOPBACK_HOSTS:
-        try:
-            ip_obj = ipaddress.ip_address(host)
-            if ip_obj.is_private or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved:
-                raise PermissionError("IP interno/privado bloqueado por protecao anti-SSRF: %s" % host)
-        except ValueError:
-            pass
+    ip_obj = _parse_obfuscated_ip(host)
+    if ip_obj is not None:
+        if str(ip_obj) in CLOUD_METADATA_HOSTS:
+            raise PermissionError("IP de Cloud Metadata (ofuscado) bloqueado por anti-SSRF: %s" % host)
+        if host not in LOOPBACK_HOSTS and (
+            ip_obj.is_private
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+            or ip_obj.is_loopback
+        ):
+            raise PermissionError("IP interno/privado/ofuscado bloqueado por protecao anti-SSRF: %s" % host)
     return u
 
 

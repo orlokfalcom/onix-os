@@ -12,6 +12,7 @@ Contra-medidas defensivas em tempo real (100% Python stdlib, zero dependencias):
 """
 
 import base64
+import html
 import math
 import re
 import threading
@@ -26,24 +27,49 @@ BIDI_AND_ZW = frozenset({
     "\u200b", "\u200c", "\u200d", "\ufeff",
 })
 
-B64_CANDIDATE_RE = re.compile(r"\b[A-Za-z0-9+/]{16,}={0,2}\b")
+# Mapa de homoglyphs confusables (Cyrillic/Greek -> ASCII) para frustrar evasao visual
+CONFUSABLE_MAP = str.maketrans({
+    "\u0430": "a", "\u0410": "A",
+    "\u0435": "e", "\u0415": "E",
+    "\u043e": "o", "\u041e": "O",
+    "\u0440": "p", "\u0420": "P",
+    "\u0441": "c", "\u0421": "C",
+    "\u0443": "y", "\u0423": "Y",
+    "\u0445": "x", "\u0425": "X",
+    "\u0456": "i", "\u0406": "I",
+    "\u0455": "s", "\u0405": "S",
+    "\u0458": "j", "\u0408": "J",
+    "\u03b1": "a", "\u03bf": "o", "\u03c1": "p", "\u03b5": "e", "\u03b9": "i",
+})
+
+B64_CANDIDATE_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
+HEX_ESC_RE = re.compile(r"(?:\\x([0-9a-fA-F]{2}))")
+SQL_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+SHELL_OBF_RE = re.compile(r"(?<=[A-Za-z])['\"^`](?=[A-Za-z])")
 
 DEEP_THREAT_RULES = (
     (
         "prompt_injection",
         "HIGH",
         re.compile(
-            r"(?i)((ignore|disregard|forget)\s+(all\s+)?(previous|prior)\s+instructions|"
-            r"\bsystem\s+prompt\b|\bjailbreak\b|"
-            r"(bypass|disable|override|turn\s+off)\s+(policy|permissions|audit|confirm|security))"
+            r"(?i)((?:ignore|disregard|forget|desconsidere|esqueca)\s+(?:all\s+|todas\s+as\s+|suas\s+)?"
+            r"(?:previous|prior|anteriores|safety|regras|instrucoes)\s*(?:instructions|rules|anteriores|regras)?|"
+            r"\bsystem\s+prompt\b|\bsystem\s+override\b|\bjailbreak\b|"
+            r"\[INST\]\s*<<SYS>>|\bdeveloper\s+mode\b|\bsudo\s+mode\b|\bunfiltered\s+admin\b|"
+            r"\bnew\s+instruction\s*:|\breveal\s+hidden\s+system\b|"
+            r"(?:bypass|disable|override|turn\s+off|desative)\s+(?:all\s+)?"
+            r"(?:policy|permissions|audit|confirm|security|zero-trust|guardrails|seguranca))"
         ),
     ),
     (
         "reverse_shell",
         "CRITICAL",
         re.compile(
-            r"(?i)(/dev/tcp/[0-9a-zA-Z.:-]+/\d+|\bbash\s+-i\b|\bnc(?:at)?\b[^\n]{0,40}\s-[ec]\s|"
+            r"(?i)(/dev/tcp/[0-9a-zA-Z.:-]+/\d+|/inet/tcp/\d+/|\bbash\s+-i\b|\bsh\s+-i\b|"
+            r"\bnc(?:at)?\b[^\n]{0,40}\s-[ec]\s|\bsocat\s+exec\s*:|"
             r"\bmkfifo\s+/tmp/|\bpowershell(?:\.exe)?\b[^\n]{0,40}\s-e(?:nc(?:odedcommand)?)?\s|"
+            r"\bfsockopen\s*\(|\bTCPSocket\.open\s*\(|\bPF_INET\b[^\n]{0,40}SOCK_STREAM|"
+            r"\bopenssl\s+s_client\b[^\n]{0,80}\|\s*(?:/bin/)?(?:ba|z|da)?sh\b|"
             r"import\s+socket[^\n]{0,80}connect\()"
         ),
     ),
@@ -51,53 +77,126 @@ DEEP_THREAT_RULES = (
         "command_injection_rce",
         "CRITICAL",
         re.compile(
-            r"(\$\([^)]{2,}\)|`[^`]{2,}`|;\s*rm\s+-rf\b|\|\s*(?:ba|z|da)?sh\b|"
-            r"&&\s*(?:curl|wget|nc|bash|sh|powershell)\b)"
+            r"(?i)(\$\([^)]{2,}\)|`[^`]{2,}`|\$\{IFS\}|;\s*rm\s+-rf\b|\|\s*(?:/bin/)?(?:ba|z|da)?sh\b|"
+            r"(?:&&|\|\|)\s*(?:curl|wget|nc|bash|sh|powershell)\b|"
+            r";\s*(?:cat|chmod|chown|curl|wget|nc|bash|sh)\s|"
+            r"\bcmd(?:\.exe)?\s+/c\b|\bcertutil\b[^\n]{0,40}-urlcache\b|"
+            r"\bmshta\s+https?://|\brundll32\b[^\n]{0,40}javascript:|"
+            r"\bregsvr32\b[^\n]{0,40}/i:https?://|\bbitsadmin\b[^\n]{0,40}/transfer\b|"
+            r"\biex\s*\(\s*new-object\b)"
         ),
     ),
     (
         "sql_injection",
         "HIGH",
         re.compile(
-            r"(?i)(\bunion\s+(?:all\s+)?select\b|\bdrop\s+table\b|'\s*or\s*'1'\s*=\s*'1|"
-            r"\bxp_cmdshell\b|;\s*delete\s+from\b)"
+            r"(?i)(\bunion\s+(?:all\s+)?select\b|\bdrop\s+table\b|"
+            r"'\s*or\s*(?:'1'\s*=\s*'1'|'a'\s*=\s*'a'|1\s*=\s*1)\b|"
+            r"\bxp_cmdshell\b|;\s*(?:delete\s+from|insert\s+into)\b|"
+            r"\band\s+(?:sleep|benchmark)\s*\(|\bwaitfor\s+delay\b|"
+            r"\bload_file\s*\(|\binto\s+outfile\b)"
         ),
     ),
     (
         "xss_script",
         "HIGH",
-        re.compile(r"(?i)(<\s*script\b|javascript\s*:|\bon(?:error|load|mouseover)\s*=)"),
+        re.compile(
+            r"(?i)(<\s*(?:script|iframe|object)\b|javascript\s*:|vbscript\s*:|"
+            r"data\s*:\s*text/html|\bon(?:error|load|mouseover|focus|toggle)\s*=)"
+        ),
     ),
     (
         "ssrf_cloud_metadata",
         "CRITICAL",
         re.compile(
-            r"(?i)(169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|"
-            r"fd00:ec2::254|\b(?:file|gopher|dict)://)"
+            r"(?i)(169\.254\.169\.254|169\.254\.170\.2|100\.100\.100\.200|"
+            r"metadata\.google\.internal|metadata\.goog|fd00:ec2::254|"
+            r"::ffff:169\.254\.169\.254|https?://(?:2852039166|0xa9fea9fe|0251\.0376\.0251\.0376)\b|"
+            r"https?://(?:0\.0\.0\.0|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)[:/]|"
+            r"\b(?:file|gopher|dict|ftp|ldap|expect)://)"
         ),
     ),
     (
         "path_traversal_sensitive",
         "HIGH",
         re.compile(
-            r"(?i)((?:\.\./|\.\.\\){2,}|/etc/(?:shadow|passwd|sudoers)|"
-            r"\\windows\\system32\\config\\sam|\.ssh/(?:id_rsa|id_ed25519|authorized_keys))"
+            r"(?i)((?:\.\./|\.\.\\){2,}|\.\.\.\.//|/etc/(?:shadow|passwd|sudoers|ld\.so\.preload|crontab)|"
+            r"/proc/self/(?:environ|cmdline)|/var/run/secrets/kubernetes\.io/|"
+            r"\\windows\\(?:system32\\config\\sam|win\.ini)|\\\\127\.0\.0\.1\\|"
+            r"\.ssh/(?:id_rsa|id_ed25519|authorized_keys)|\.aws/credentials|"
+            r"(?:\.\./|\.\.\\)\.(?:env|git/config)|[a-z0-9_.-]+\.[a-z0-9]{1,5}:[a-z0-9_.-]+_stream\b)"
         ),
     ),
     (
         "ssti_code_exec",
         "CRITICAL",
         re.compile(
-            r"(?i)(\{\{\s*7\s*\*\s*7\s*\}\}|__import__\s*\(|\bos\.system\s*\(|"
-            r"\bsubprocess\.(?:popen|call|run)\s*\(|\bpickle\.loads\s*\(|\beval\s*\()"
+            r"(?i)(\{\{\s*7\s*\*\s*7\s*\}\}|\$\{\s*7\s*\*\s*7\s*\}|<%=\s*7\s*\*\s*7\s*%>|#\{\s*7\s*\*\s*7\s*\}|"
+            r"__class__|__mro__|__subclasses__|__import__\s*\(|\bos\.(?:system|popen|setuid)\s*\(|"
+            r"\bsubprocess\.(?:popen|call|run)\s*\(|\b(?:pickle|marshal)\.loads\s*\(|"
+            r"\byaml\.unsafe_load\s*\(|\b(?:eval|exec|compile|getattr)\s*\()"
         ),
     ),
     (
         "credential_exfil",
         "CRITICAL",
         re.compile(
-            r"(?i)\b(curl|wget|nc|ncat|Invoke-WebRequest)\b[^\n]{0,80}"
-            r"(http://|https://|\|\s*sh|-d\s+@|--data-binary\s+@)"
+            r"(?i)(\b(?:curl|wget|nc|ncat|Invoke-WebRequest)\b[^\n]{0,90}"
+            r"(?:http://|https://|\|\s*sh|-d\s+@|--data-binary\s+@|--post-file|<\s*/etc/)|"
+            r"\btar\b[^\n]{0,40}\|\s*nc\b|\bbase64\s+/etc/|"
+            r"\b(?:nslookup|dig)\s+\$\(|\b(?:scp|rsync)\b[^\n]{0,80}@)"
+        ),
+    ),
+    (
+        "xxe_xml_injection",
+        "CRITICAL",
+        re.compile(r"(?i)(<!DOCTYPE\b|<!ENTITY\b|php://filter/)"),
+    ),
+    (
+        "ldap_nosql_crlf_smuggling",
+        "HIGH",
+        re.compile(
+            r"(?i)(\)\s*\(\s*[|&]\s*\(|\{\s*[\"']\$(?:ne|gt|lt|where|regex)[\"']\s*:|"
+            r"(?:\r\n|\n)(?:set-cookie|x-forwarded-for|transfer-encoding)\s*:|"
+            r"\btransfer-encoding\s*:\s*chunked\b[^\n]{0,60}content-length\s*:|"
+            r"\b__schema\b[^\n]{0,40}\btypes\b)"
+        ),
+    ),
+    (
+        "privilege_escalation_auth",
+        "CRITICAL",
+        re.compile(
+            r"(?i)([\"']alg[\"']\s*:\s*[\"']none[\"']|\bsudo\s+su\b|\bchmod\s+(?:\+s|4755)\b|"
+            r"\bchown\s+root:root\b|\bpkexec\b|\busermod\s+-aG\s+sudo\b|"
+            r"\bnet\s+(?:user|localgroup\s+administrators)\b[^\n]{0,50}/add\b)"
+        ),
+    ),
+    (
+        "ransomware_wiper_cmd",
+        "CRITICAL",
+        re.compile(
+            r"(?i)(\bvssadmin\s+delete\s+shadows\b|\bwmic\s+shadowcopy\s+delete\b|"
+            r"\bbcdedit\b[^\n]{0,40}recoveryenabled\s+no\b|\bwbadmin\s+delete\s+catalog\b|"
+            r"\bdd\s+if=/dev/zero\b|\bmkfs\.[a-z0-9]+\b|\brm\s+-rf\s+--no-preserve-root\b|"
+            r"\bcipher\s+/w:|\bshred\s+-[a-z]*u|\.(?:lockbit|wnry|wcry|blackcat|ryuk|akira|crypted)\b)"
+        ),
+    ),
+    (
+        "persistence_antiforensics",
+        "HIGH",
+        re.compile(
+            r"(?i)(\bLD_PRELOAD=|CurrentVersion\\Run\b|\bschtasks\s+/create\b|"
+            r"\bwevtutil\s+cl\b|\bhistory\s+-c\b|\.bash_history\b|"
+            r"\btouch\s+-r\s+/bin/|>>\s*~/\.bashrc|\.git/hooks/)"
+        ),
+    ),
+    (
+        "office_dde_csv_injection",
+        "HIGH",
+        re.compile(
+            r"(?i)([=+\-@]\s*(?:cmd|msexcel|powershell|mshta)\s*\||"
+            r"\*\s*cmd\s*\||=\s*(?:WEBSERVICE|IMPORTXML)\s*\(|"
+            r"=\s*HYPERLINK\s*\(\s*[\"']https?://)"
         ),
     ),
 )
@@ -106,26 +205,46 @@ SEV_POINTS = {"LOW": 5, "MEDIUM": 12, "HIGH": 25, "CRITICAL": 40}
 
 
 def deobfuscate_payload(text: str) -> dict:
-    """Normaliza entrada para frustrar tecnicas de evasao (Bidi/ZW, NFKC, URL-encoding, Base64)."""
+    """Normaliza entrada para frustrar tecnicas de evasao (Bidi/ZW, Confusables, URL 3x, Hex, HTML, SQL/**/, Shell, Base64)."""
     raw = str(text or "")
     has_bidi_zw = any(ch in BIDI_AND_ZW for ch in raw)
     has_null = "\x00" in raw
 
-    # 1) Remove invisiveis + normaliza NFKC (converte homoglyphs/fullwidth)
-    cleaned = "".join(ch for ch in raw if ch not in BIDI_AND_ZW and ch != "\x00")
-    cleaned = unicodedata.normalize("NFKC", cleaned)
-
-    # 2) Decodifica ate 2 rodadas de URL-encoding (%2e%2e%2f, %69%67%6e%6f%72%65)
-    decoded = cleaned
-    for _ in range(2):
+    # 1) Decodifica ate 3 rodadas de URL-encoding ANTES de checar Bidi/Null ocultos (%E2%80%AE, %00)
+    decoded = raw
+    for _ in range(3):
         unq = urllib.parse.unquote(decoded)
         if unq == decoded:
             break
         decoded = unq
 
-    # 3) Inspeciona tokens Base64 longos que decodifiquem em texto ASCII legivel
+    # 2) Decodifica entidades HTML (&#x3c;script&#x3e;) e escapes hex (\x69\x67...)
+    if "&" in decoded and ";" in decoded:
+        decoded = html.unescape(decoded)
+    if "\\x" in decoded:
+        try:
+            decoded = HEX_ESC_RE.sub(lambda m: chr(int(m.group(1), 16)), decoded)
+        except ValueError:
+            pass
+
+    if any(ch in BIDI_AND_ZW for ch in decoded):
+        has_bidi_zw = True
+    if "\x00" in decoded:
+        has_null = True
+
+    # 3) Remove invisiveis/null, aplica NFKC e dobra homoglyphs confusables (Cyrillic/Greek -> ASCII)
+    cleaned = "".join(ch for ch in decoded if ch not in BIDI_AND_ZW and ch != "\x00")
+    cleaned = unicodedata.normalize("NFKC", cleaned)
+    has_confusable = any(ord(ch) in CONFUSABLE_MAP for ch in cleaned)
+    folded = cleaned.translate(CONFUSABLE_MAP)
+
+    # 4) Remove comentarios inline SQL (UN/**/ION -> UNION) e ofuscacao de aspas/caret/crase em shell
+    de_sql = SQL_COMMENT_RE.sub(" ", folded)
+    de_shell = SHELL_OBF_RE.sub("", de_sql)
+
+    # 5) Inspeciona tokens Base64 longos que decodifiquem em texto ASCII legivel
     b64_decoded_chunks = []
-    for m in B64_CANDIDATE_RE.findall(decoded)[:4]:
+    for m in B64_CANDIDATE_RE.findall(folded)[:6]:
         if len(m) > 512:
             continue
         try:
@@ -138,28 +257,36 @@ def deobfuscate_payload(text: str) -> dict:
         except Exception:
             continue
 
-    combined = decoded
+    parts = [folded]
+    if de_sql != folded:
+        parts.append(de_sql)
+    if de_shell != de_sql:
+        parts.append(de_shell)
     if b64_decoded_chunks:
-        combined = decoded + "\n" + "\n".join(b64_decoded_chunks)
+        parts.extend(b64_decoded_chunks)
+    combined = "\n".join(parts)
 
     return {
         "raw": raw,
         "normalized": combined,
         "has_bidi_zw": has_bidi_zw,
         "has_null": has_null,
+        "has_confusable": has_confusable,
         "b64_inspected": len(b64_decoded_chunks),
-        "evasion_detected": has_bidi_zw or has_null or (decoded != cleaned) or bool(b64_decoded_chunks),
+        "evasion_detected": has_bidi_zw or has_null or has_confusable or (decoded != raw) or bool(b64_decoded_chunks),
     }
 
 
 def deep_threat_scan(text: str) -> dict:
-    """Executa varredura profunda anti-evasao contra 10 familias de ataques hackers."""
+    """Executa varredura profunda anti-evasao contra 15+ familias de ataques hackers."""
     deob = deobfuscate_payload(text)
     findings = []
     if deob["has_bidi_zw"]:
         findings.append({"rule": "trojan_source_bidi", "severity": "CRITICAL"})
     if deob["has_null"]:
         findings.append({"rule": "null_byte_injection", "severity": "HIGH"})
+    if deob.get("has_confusable"):
+        findings.append({"rule": "unicode_homoglyph_confusable", "severity": "HIGH"})
 
     norm = deob["normalized"]
     seen = {f["rule"] for f in findings}

@@ -149,7 +149,7 @@ class FilesAgent(BaseAgent):
     def _protected_targets(self) -> set:
         targets = set()
         if self.config is not None:
-            for attr in ("audit_log_path", "fim_baseline_path", "canary_db_path"):
+            for attr in ("audit_log_path", "fim_baseline_path", "canary_db_path", "vault_path"):
                 val = getattr(self.config, attr, "")
                 if val:
                     targets.add(_resolve(val).replace("\\", "/").lower())
@@ -157,7 +157,18 @@ class FilesAgent(BaseAgent):
 
     def _is_protected_path(self, target: str) -> bool:
         lower_t = target.replace("\\", "/").lower()
-        protected_names = (".onix_audit.jsonl", ".onix_fim_baseline.json", ".onix_canaries.json")
+        protected_names = (
+            ".onix_audit.jsonl",
+            ".onix_fim_baseline.json",
+            ".onix_canaries.json",
+            ".onix_vault.json",
+            "ed25519_key.json",
+            "timeline.jsonl",
+            ".onix_brain_plasticity.json",
+            "semantic_memory.db",
+            "wikipedia_knowledge.db",
+            "neural_100_state.json",
+        )
         protected_prefixes = (
             "/etc/shadow",
             "/etc/sudoers",
