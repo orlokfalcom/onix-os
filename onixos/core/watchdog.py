@@ -11,6 +11,7 @@ Combina 5 invariantes em um unico ciclo rapido (< 30 ms):
 import os
 import time
 
+from onixos import __version__
 from onixos.agents.system_agent import get_disk_stats, get_memory_stats
 from onixos.security.veriexec import VeriexecEngine
 
@@ -95,6 +96,14 @@ class SystemWatchdog:
         else:
             checks.append(("brain_16d", "PASS", "modo deterministico"))
 
+        # 6) Integridade SHA-256 da cadeia Time-Travel
+        tt_eng = getattr(hub, "time_travel", None) if hub is not None else None
+        if tt_eng is not None:
+            tt_ok, tt_cnt, tt_msg = tt_eng.verify_chain()
+            checks.append(("time_travel_chain", "PASS" if tt_ok else "FAIL", "%s (%d passo(s))" % (tt_msg, tt_cnt)))
+        else:
+            checks.append(("time_travel_chain", "WARN", "TimeTravelEngine nao anexado"))
+
         failed = sum(1 for _, st, _ in checks if st == "FAIL")
         warns = sum(1 for _, st, _ in checks if st == "WARN")
         report = {
@@ -117,7 +126,7 @@ class SystemWatchdog:
         if not r:
             return "[INFO] Watchdog ainda nao executou nenhum ciclo."
         lines = [
-            "=== Onix SystemWatchdog v3.2 (Integridade & Auto-Cura) ===",
+            "=== Onix SystemWatchdog v%s (Integridade & Auto-Cura - 6 Invariantes) ===" % __version__,
             "  Ciclo #%d | Status: %s | Auto-curados: %d | Tempo: %.2f ms"
             % (r["cycle"], "SAUDAVEL" if r["ok"] else "ALERTA", r["healed_total"], r["elapsed_ms"]),
         ]

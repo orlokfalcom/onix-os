@@ -133,6 +133,20 @@ MCP_TOOLS_SPEC = (
             "required": ["step_id"],
         },
     },
+    {
+        "name": "onix_time_diff",
+        "description": "Gera unified diff real comparando o snapshot pre-acao de um passo com o estado atual no disco.",
+        "agent": "system",
+        "verb": "time_diff",
+        "inputSchema": {"type": "object", "properties": {"step_id": {"type": "string"}}, "required": ["step_id"]},
+    },
+    {
+        "name": "onix_time_proof",
+        "description": "Emite e verifica recibo criptografico assinado Ed25519 para um passo da timeline Time-Travel.",
+        "agent": "system",
+        "verb": "time_proof",
+        "inputSchema": {"type": "object", "properties": {"step_id": {"type": "string"}}, "required": ["step_id"]},
+    },
 )
 
 MCP_RESOURCES_SPEC = (
@@ -152,6 +166,7 @@ class OnixMCPServer:
         self.hub = hub
         self.allow_mutations = bool(allow_mutations)
         self._tool_map = {t["name"]: t for t in MCP_TOOLS_SPEC}
+        self.stats = {"requests": 0, "tool_calls": 0, "blocked_d8": 0, "errors": 0}
 
     def _ok(self, req_id, result: dict) -> dict:
         return {"jsonrpc": "2.0", "id": req_id, "result": result}
@@ -162,7 +177,9 @@ class OnixMCPServer:
     def handle_request(self, req: dict):
         """Processa uma mensagem JSON-RPC 2.0 MCP e retorna dict de resposta (ou None para notificacoes)."""
         if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
+            self.stats["errors"] += 1
             return self._err(None, -32600, "Invalid Request: esperado objeto JSON-RPC 2.0")
+        self.stats["requests"] += 1
         req_id = req.get("id")
         method = str(req.get("method", "")).strip()
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
@@ -184,6 +201,7 @@ class OnixMCPServer:
                     "version": __version__,
                     "zero_trust": True,
                     "time_travel": True,
+                    "tools_count": len(MCP_TOOLS_SPEC),
                     "allow_mutations": self.allow_mutations,
                 },
             })
@@ -207,6 +225,18 @@ class OnixMCPServer:
                 for uri, name, desc in MCP_RESOURCES_SPEC
             ]
             return self._ok(req_id, {"resources": resources})
+
+        if method == "resources/templates/list":
+            return self._ok(req_id, {
+                "resourceTemplates": [
+                    {
+                        "uriTemplate": "onix:///onix/{node}",
+                        "name": "Onix Plan 9 Virtual Node",
+                        "description": "Le qualquer no virtual Plan 9 9P do kernel Onix OS",
+                        "mimeType": "text/plain",
+                    }
+                ]
+            })
 
         if method == "resources/read":
             uri = str(params.get("uri", "")).strip()
@@ -248,13 +278,16 @@ class OnixMCPServer:
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         spec = self._tool_map.get(tname)
         if spec is None:
+            self.stats["errors"] += 1
             return self._err(req_id, -32602, "Ferramenta MCP desconhecida ou nao autorizada: %s" % tname)
+        self.stats["tool_calls"] += 1
 
         # Varredura D8 de ciber-imunidade nos argumentos (exceto quando auditando YARA/hash)
         if tname not in ("onix_secops_yara", "onix_secops_hash_id"):
             joined = " ".join(str(v) for v in args.values())
             d8 = scan_d8_cyber_immunity(joined)
             if d8["threats_count"] > 0:
+                self.stats["blocked_d8"] += 1
                 return self._ok(req_id, {
                     "isError": True,
                     "content": [{

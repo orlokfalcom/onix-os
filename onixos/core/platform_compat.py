@@ -9,6 +9,8 @@ import os
 import platform
 import sys
 
+from onixos import __version__
+
 SUPPORTED_OS_FAMILIES = ("windows", "linux", "macos", "bsd", "solaris", "posix")
 
 
@@ -123,7 +125,7 @@ def platform_profile() -> dict:
 def format_platform_report() -> str:
     p = platform_profile()
     lines = [
-        "=== Onix OS v4.0 - Camada de Portabilidade Universal Multi-SO ===",
+        "=== Onix OS v%s - Camada de Portabilidade Universal Multi-SO ===" % __version__,
         "  SO Detectado       : %s %s (%s) | Familia: %s" % (p["system"], p["release"], p["machine"], p["os_family"].upper()),
         "  Runtime Python     : %s (100%% stdlib, zero dependencias obrigatorias)" % p["python"],
         "  Modo Diretorios    : %s (%s)" % (p["dirs_mode"], p["state_dir"]),

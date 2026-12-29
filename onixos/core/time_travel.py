@@ -11,6 +11,7 @@ Permite:
   - export_proof(step_id): emitir recibo criptografico Ed25519 do passo.
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -294,10 +295,84 @@ class TimeTravelEngine:
         ok, msg = verify_manifest(signed, expected_public_key_hex=self._pub_hex)
         return signed, self._pub_hex, ok, msg
 
+    def verify_chain(self) -> tuple:
+        """Verifica criptograficamente toda a cadeia SHA-256 de timeline.jsonl."""
+        if not os.path.isfile(self.timeline_path):
+            return True, 0, "timeline vazia (integra)"
+        prev = GENESIS_TT_HASH
+        count = 0
+        with InterProcessFileLock(self.timeline_path):
+            with open(self.timeline_path, "r", encoding="utf-8", errors="replace") as fh:
+                for idx, raw in enumerate(fh, 1):
+                    s = raw.strip()
+                    if not s:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except json.JSONDecodeError:
+                        return False, count, "JSON corrompido na linha %d" % idx
+                    if str(obj.get("prev_hash", "")) != prev:
+                        return False, count, "quebra de prev_hash no passo %s (linha %d)" % (obj.get("step_id", "?"), idx)
+                    recorded = str(obj.get("hash", ""))
+                    body = {k: v for k, v in obj.items() if k != "hash"}
+                    canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    expected = _sha256_bytes(canonical)
+                    if recorded != expected:
+                        return False, count, "adulteracao de hash detectada no passo %s (linha %d)" % (obj.get("step_id", "?"), idx)
+                    prev = recorded
+                    count += 1
+        return True, count, "cadeia integra (%d passo(s))" % count
+
+    def diff_step(self, step_ref: str, config=None, max_lines: int = 120) -> str:
+        """Gera unified diff real entre o snapshot pre-acao e o estado atual no disco."""
+        step = self.get_step(step_ref)
+        if step is None:
+            raise KeyError("passo nao encontrado na timeline: %s" % step_ref)
+        snaps = step.get("pre_snapshots") or []
+        if not snaps:
+            return "[INFO] Passo '%s' (%s.%s) nao possui snapshot de arquivo para diff." % (
+                step["step_id"], step["agent"], step["verb"]
+            )
+        out_lines = [
+            "=== Time-Travel Diff (%s | %s.%s) ===" % (step["step_id"], step["agent"], step["verb"])
+        ]
+        for snap in snaps:
+            target = snap["path"]
+            jerr = check_file_jail(config, target)
+            if jerr:
+                raise PermissionError(jerr)
+            if snap.get("existed") and snap.get("blob"):
+                before_txt = self._read_blob(snap["blob"]).decode("utf-8", errors="replace").splitlines()
+            else:
+                before_txt = []
+            if os.path.isfile(target):
+                with open(target, "rb") as fh:
+                    after_txt = fh.read(MAX_BLOB_BYTES).decode("utf-8", errors="replace").splitlines()
+            else:
+                after_txt = []
+            diff_iter = list(
+                difflib.unified_diff(
+                    before_txt,
+                    after_txt,
+                    fromfile="pre:%s" % os.path.basename(target),
+                    tofile="atual:%s" % os.path.basename(target),
+                    lineterm="",
+                )
+            )
+            if not diff_iter:
+                out_lines.append("  [IGUAL] %s (sem diferencas em relacao ao estado pre-acao)" % os.path.basename(target))
+            else:
+                out_lines.extend(diff_iter[:max_lines])
+                if len(diff_iter) > max_lines:
+                    out_lines.append("  ... (%d linha(s) adicionais omitidas)" % (len(diff_iter) - max_lines))
+        return "\n".join(out_lines)
+
     def format_timeline(self, limit: int = 12) -> str:
         rows = self.list_steps(limit=limit)
+        chain_ok, total_steps, chain_msg = self.verify_chain()
         lines = [
-            "=== Onix Time-Travel Engine v5.0 (Checkpoint / Rollback / Replay) ===",
+            "=== Onix Time-Travel Engine v5.1 (Checkpoint / Diff / Rollback / Replay) ===",
+            "  Integridade SHA-256 : %s (%s | total=%d)" % ("OK" if chain_ok else "ALERTA", chain_msg, total_steps),
             "  %-10s %-10s %-22s %-8s %-6s %-8s %s" % ("STEP", "DOM/ROLE", "AGENT.VERB", "STATUS", "UNDO", "MS", "HASH"),
             "  " + "-" * 78,
         ]
@@ -317,5 +392,5 @@ class TimeTravelEngine:
                     str(r.get("hash", ""))[:12],
                 )
             )
-        lines.append("  Dica: use 'rollback step-0001' (s/N) ou 'replay step-0001 [dominio]'.")
+        lines.append("  Dica: use 'diff step-0001', 'proof step-0001', 'rollback step-0001' (s/N) ou 'replay step-0001 [dom]'.")
         return "\n".join(lines)
