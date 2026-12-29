@@ -147,14 +147,22 @@ MCP_TOOLS_SPEC = (
         "verb": "time_proof",
         "inputSchema": {"type": "object", "properties": {"step_id": {"type": "string"}}, "required": ["step_id"]},
     },
+    {
+        "name": "onix_compliance_audit",
+        "description": "Executa auditoria executiva de conformidade (NIST SP 800-207, OWASP LLM/Agentic, ISO 27001, CIS v8).",
+        "agent": "defense",
+        "verb": "compliance_audit",
+        "inputSchema": {"type": "object", "properties": {"fmt": {"type": "string", "enum": ["text", "json"]}}},
+    },
 )
 
 MCP_RESOURCES_SPEC = (
-    ("onix:///onix/hub", "Onix System Hub", "Estado unificado dos 8 subsistemas"),
+    ("onix:///onix/hub", "Onix System Hub", "Estado unificado dos 10 subsistemas"),
     ("onix:///onix/brain", "Onix IA 16D Brain", "Status do Connectoma 16D e memoria"),
     ("onix:///onix/timeline", "Time-Travel Timeline", "Linha do tempo de checkpoints e rollbacks"),
+    ("onix:///onix/compliance", "Compliance Audit", "Score executivo NIST/OWASP/ISO27001/CIS"),
     ("onix:///onix/pledge", "OpenBSD Pledge/Unveil", "Promessas ativas no Router"),
-    ("onix:///onix/watchdog", "SystemWatchdog", "Saude e auto-cura SMF/Veriexec"),
+    ("onix:///onix/watchdog", "SystemWatchdog", "Saude e auto-cura SMF/Veriexec/Time-Travel"),
     ("onix:///onix/ecosystem", "20-Tool Ecosystem", "Inventario NATIVE_BIN + STDLIB_BUILTIN"),
 )
 

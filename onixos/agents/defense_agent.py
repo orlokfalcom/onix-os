@@ -118,6 +118,7 @@ class DefenseAgent(BaseAgent):
         "telemetry_soc",
         "otel_export",
         "runtime_watch",
+        "compliance_audit",
         "fleet_status",
         "fido2_status",
         "tcb_audit",
@@ -1021,3 +1022,11 @@ class DefenseAgent(BaseAgent):
         for sev, fn, msg in res["findings"]:
             lines.append("  [%-8s] %-26s : %s" % (sev, fn, msg))
         return "\n".join(lines)
+
+    def do_compliance_audit(self, fmt: str = "text") -> str:
+        from onixos.security.compliance_engine import evaluate_compliance, format_compliance_report
+
+        hub = getattr(self, "_hub_ref", None)
+        rref = getattr(self, "_router_ref", None)
+        res = evaluate_compliance(hub=hub, config=self.config, router=rref, audit_log=self.audit_log)
+        return format_compliance_report(res, fmt=fmt)

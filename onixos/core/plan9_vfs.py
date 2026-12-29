@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -71,6 +71,7 @@ class Plan9VirtualFS:
             "/onix/platform": self._read_platform,
             "/onix/timeline": self._read_timeline,
             "/onix/mcp": self._read_mcp,
+            "/onix/compliance": self._read_compliance,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -190,6 +191,13 @@ class Plan9VirtualFS:
         from onixos.core.mcp_server import format_mcp_status
 
         return format_mcp_status(allow_mutations=False)
+
+    def _read_compliance(self) -> str:
+        from onixos.security.compliance_engine import evaluate_compliance, format_compliance_report
+
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        res = evaluate_compliance(hub=hub, config=self.config, router=self.router_ref, audit_log=self.audit_log)
+        return format_compliance_report(res, fmt="text")
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

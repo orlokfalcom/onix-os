@@ -943,6 +943,58 @@ class FormulaEngine:
             a = _to_number(args[0]) or 0.0
             b = _to_number(args[1]) or 0.0 if len(args) > 1 else 1.0
             return a ** b
+        if fn in ("NPV", "VPL"):
+            if len(args) < 2:
+                return "#VALUE!"
+            rate = _to_number(args[0])
+            if rate is None or rate <= -1.0:
+                return "#NUM!"
+            cfs = _flatten_nums(args[1:])
+            return sum(cf / ((1.0 + rate) ** (idx + 1)) for idx, cf in enumerate(cfs))
+        if fn in ("FV", "VF"):
+            if len(args) < 3:
+                return "#VALUE!"
+            rate = _to_number(args[0]) or 0.0
+            nper = _to_number(args[1]) or 0.0
+            pmt = _to_number(args[2]) or 0.0
+            pv = _to_number(args[3]) or 0.0 if len(args) > 3 else 0.0
+            if abs(rate) < 1e-12:
+                return -(pv + pmt * nper)
+            f = (1.0 + rate) ** nper
+            return -(pv * f + pmt * (f - 1.0) / rate)
+        if fn in ("PV", "VP"):
+            if len(args) < 3:
+                return "#VALUE!"
+            rate = _to_number(args[0]) or 0.0
+            nper = _to_number(args[1]) or 0.0
+            pmt = _to_number(args[2]) or 0.0
+            fv = _to_number(args[3]) or 0.0 if len(args) > 3 else 0.0
+            if abs(rate) < 1e-12:
+                return -(fv + pmt * nper)
+            f = (1.0 + rate) ** nper
+            return -(fv + pmt * (f - 1.0) / rate) / f
+        if fn in ("PMT", "PGTO"):
+            if len(args) < 3:
+                return "#VALUE!"
+            rate = _to_number(args[0]) or 0.0
+            nper = _to_number(args[1]) or 0.0
+            pv = _to_number(args[2]) or 0.0
+            fv = _to_number(args[3]) or 0.0 if len(args) > 3 else 0.0
+            if nper == 0:
+                return "#DIV/0!"
+            if abs(rate) < 1e-12:
+                return -(pv + fv) / nper
+            f = (1.0 + rate) ** nper
+            return -(pv * f + fv) * rate / (f - 1.0)
+        if fn == "CAGR":
+            if len(args) < 3:
+                return "#VALUE!"
+            v0 = _to_number(args[0]) or 0.0
+            v1 = _to_number(args[1]) or 0.0
+            n = _to_number(args[2]) or 0.0
+            if v0 <= 0 or v1 <= 0 or n <= 0:
+                return "#NUM!"
+            return (v1 / v0) ** (1.0 / n) - 1.0
         if fn == "LEN":
             return len(str(args[0])) if args else 0
         if fn in ("UPPER", "MAIUSCULA"):

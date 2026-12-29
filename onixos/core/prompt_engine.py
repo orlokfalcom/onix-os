@@ -121,16 +121,27 @@ PROMPT_TEMPLATES = {
         ],
     },
     "sistema-completo": {
-        "description": "Integracao total v3.0: Hub + Doctor 10 Pilares + Cerebro 16D + Unix/BSD + Kali + Office Pro",
+        "description": "Integracao total v5.2: Hub + Doctor 11 Pilares + Compliance + Cerebro 16D + Unix/BSD + Kali + Office",
         "actions": lambda arg: [
-            Action("system", "hub_status", {"fmt": "text"}, description="status Hub Unificado v3.0"),
-            Action("system", "doctor", {}, description="System Doctor 10 Pilares"),
+            Action("system", "hub_status", {"fmt": "text"}, description="status Hub Unificado v5.2"),
+            Action("system", "doctor", {}, description="System Doctor 11 Pilares"),
+            Action("defense", "compliance_audit", {"fmt": "text"}, description="auditoria conformidade NIST/OWASP/ISO/CIS"),
             Action("system", "brain_status", {}, description="Cerebro Onix IA 16D"),
             Action("defense", "pledge_status", {}, description="OpenBSD pledge/unveil"),
             Action("defense", "veriexec_audit", {}, description="NetBSD Veriexec SSV"),
             Action("secops", "kali_status", {}, description="Suite Kali SecOps & DFIR"),
             Action("office", "status", {}, description="Onix Office Pro"),
             Action("system", "dtrace_summary", {}, description="Sondas DTrace da execucao"),
+        ],
+    },
+    "auditoria-executiva": {
+        "description": "Pacote executivo CISO/Investidor: Compliance NIST/OWASP/ISO + Doctor 11 + Watchdog 6 + Timeline + MCP",
+        "actions": lambda arg: [
+            Action("defense", "compliance_audit", {"fmt": "text"}, description="auditoria conformidade internacional"),
+            Action("system", "doctor", {}, description="System Doctor 11 Pilares"),
+            Action("system", "watchdog", {"auto_heal": True}, description="SystemWatchdog 6 Invariantes"),
+            Action("system", "timeline", {"limit": 10}, description="Time-Travel Timeline"),
+            Action("system", "mcp_status", {}, description="Kernel MCP Zero-Trust"),
         ],
     },
 }

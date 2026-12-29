@@ -36,7 +36,7 @@ HELP_TEXT = (
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
-    "  Hub Unificado v5.1 : hub [json] | watchdog | ferramentas | plataforma | nu <tab> | rg <rx> | voz <txt>\n"
+    "  Hub Unificado v5.2 : hub [json] | watchdog | compliance [json] | ferramentas | plataforma | nu <tab> | rg <rx>\n"
     "  Time-Travel & MCP  : timeline [n] | diff <step> | proof <step> | rollback <step> | replay <step> [dom] | mcp\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
@@ -522,6 +522,10 @@ class StubCore(AICore):
         elif cmd == "mcp":
             intent.reply = "Consultando Servidor & Sandbox MCP Zero-Trust..."
             intent.actions.append(Action("system", "mcp_status", {}, description="status servidor MCP"))
+        elif cmd in ("compliance", "conformidade"):
+            fmt_c = "json" if rest.strip().lower() == "json" else "text"
+            intent.reply = "Executando Auditoria de Conformidade Internacional (NIST/OWASP/ISO27001/CIS)..."
+            intent.actions.append(Action("defense", "compliance_audit", {"fmt": fmt_c}, description="conformidade (%s)" % fmt_c))
         elif cmd in ("ferramentas", "ecosystem", "tools"):
             intent.reply = "Consultando Ecossistema Universal de 20+ Ferramentas (NATIVE + STDLIB)..."
             intent.actions.append(Action("system", "ecosystem_status", {}, description="status ecossistema ferramentas"))

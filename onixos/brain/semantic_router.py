@@ -246,6 +246,36 @@ OS_ACTION_PROTOTYPES = {
             "mostrar matriz de privacidade e permissoes de apps flatseal",
         ),
     },
+    "timeline_view": {
+        "agent": "system",
+        "verb": "timeline",
+        "args": {"limit": 12},
+        "description": "consultar linha do tempo Time-Travel e checkpoints",
+        "examples": (
+            "mostrar linha do tempo time travel e historico de checkpoints reversiveis",
+            "ver passos gravados na timeline para rollback ou replay",
+        ),
+    },
+    "mcp_status": {
+        "agent": "system",
+        "verb": "mcp_status",
+        "args": {},
+        "description": "consultar Servidor e Sandbox MCP Zero-Trust",
+        "examples": (
+            "mostrar status do servidor mcp model context protocol e ferramentas expostas",
+            "como conectar claude cursor ou vscode ao kernel mcp do onix",
+        ),
+    },
+    "compliance_audit": {
+        "agent": "defense",
+        "verb": "compliance_audit",
+        "args": {"fmt": "text"},
+        "description": "executar auditoria de conformidade NIST/OWASP/ISO27001/CIS",
+        "examples": (
+            "executar auditoria de conformidade compliance nist owasp iso 27001 e cis",
+            "qual o score de compliance e conformidade corporativa do onix os",
+        ),
+    },
 }
 
 
@@ -421,6 +451,41 @@ class SemanticIntentRouter:
                 "score": 0.92,
                 "action": Action("files", "read", {"path": fp}, description="ler %s" % fp),
             }
+
+        # 9) Time-Travel NER ('desfazer step-0001', 'diff step-0001', 'prova step-0001', 'replay step-0001 untrusted')
+        m_step = re.search(r"\b(step-\d{1,6})\b", low)
+        if m_step:
+            sid = m_step.group(1)
+            if any(k in low for k in ("desfazer", "reverter", "rollback", "voltar")):
+                return {
+                    "matched": True,
+                    "intent_id": "ner_time_rollback",
+                    "score": 0.95,
+                    "action": Action("system", "time_rollback", {"step_id": sid}, description="rollback %s" % sid),
+                }
+            if any(k in low for k in ("diff", "diferenca", "mudanca", "alteracao")):
+                return {
+                    "matched": True,
+                    "intent_id": "ner_time_diff",
+                    "score": 0.95,
+                    "action": Action("system", "time_diff", {"step_id": sid}, description="diff %s" % sid),
+                }
+            if any(k in low for k in ("prova", "proof", "recibo", "ed25519", "assinar")):
+                return {
+                    "matched": True,
+                    "intent_id": "ner_time_proof",
+                    "score": 0.95,
+                    "action": Action("system", "time_proof", {"step_id": sid}, description="proof %s" % sid),
+                }
+            if any(k in low for k in ("replay", "reexecutar", "simular")):
+                dom_m = re.search(r"\b(work|vault|untrusted|soc|gaming)\b", low)
+                dom_v = dom_m.group(1) if dom_m else ""
+                return {
+                    "matched": True,
+                    "intent_id": "ner_time_replay",
+                    "score": 0.94,
+                    "action": Action("system", "time_replay", {"step_id": sid, "domain": dom_v}, description="replay %s" % sid),
+                }
         return None
 
     def route_to_action(self, text: str, min_score: float = 0.24) -> dict:

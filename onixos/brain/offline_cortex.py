@@ -105,6 +105,24 @@ ONIX_OS_KB = (
             "de portas estritamente limitado a loopback sob Zero-Trust."
         ),
     },
+    {
+        "title": "Agentic Time-Travel, Rollback & Replay Deterministico",
+        "keywords": ("timetravel", "time-travel", "rollback", "replay", "timeline", "checkpoint", "diff", "proof"),
+        "summary": (
+            "O TimeTravelEngine do Onix OS captura snapshots delta atomicos (blobs SHA-256 sob InterProcessFileLock) "
+            "antes de mutacoes de arquivo, mantendo cadeia anti-adulteracao com unified diff (diff), recibo Ed25519 "
+            "(proof), rollback atomico sob s/N e File Jail, e replay deterministico sob outras politicas."
+        ),
+    },
+    {
+        "title": "Kernel MCP Zero-Trust & Conformidade NIST/OWASP/ISO",
+        "keywords": ("mcp", "model context protocol", "compliance", "conformidade", "nist", "owasp", "iso", "27001", "cis"),
+        "summary": (
+            "O Onix OS expoe servidor nativo Model Context Protocol (JSON-RPC 2.0 sobre stdio e HTTP POST /mcp) com "
+            "17 ferramentas Zero-Trust protegidas por D8, modo somente-leitura padrao e auditoria automatica de "
+            "conformidade contra NIST SP 800-207, OWASP Top 10 LLM/Agentic, ISO/IEC 27001:2022 e CIS Controls v8."
+        ),
+    },
 )
 
 SAFE_BIN_OPS = {
