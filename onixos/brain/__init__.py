@@ -1,28 +1,31 @@
-"""Pacote Cerebral Onix IA v6.0 integrado ao Onix OS (100% Python stdlib).
+"""Pacote Cerebral Onix IA v6.0+ integrado ao Onix OS v3.1 (100% Python stdlib).
 
 Unifica:
-- Connectome16D (512 camadas, 16 dimensoes D0..D15, estado neural real do Onix IA)
-- SemanticIntentRouter (roteamento vetorial IDF-cosseno -> Actions Zero-Trust)
-- OfflineCortex (matematica AST, sequencias logicas, falacias, resumo TF-IDF,
-  Memoria Semantica SQLite, Enciclopedia FTS5 e Ciber-Imunidade D8)
+- Connectome16D (512 camadas, 16 dimensoes D0..D15, plasticidade Hebbiana online)
+- SemanticIntentRouter (NER local + roteamento vetorial IDF-cosseno -> Actions Zero-Trust)
+- OfflineCortex (matematica AST composta, sequencias logicas, falacias, resumo TF-IDF,
+  KB nativa Onix OS, Memoria Semantica SQLite D10, Enciclopedia BM25 e Ciber-Imunidade D8)
+- Working Memory conversacional (ultimos 12 turnos da sessao)
 """
 
-import os
 import re
+import time
 
 from onixos.brain.connectome_16d import Connectome16D
 from onixos.brain.offline_cortex import (
+    ONIX_OS_KB,
     LocalEncyclopediaStore,
     SemanticMemoryStore,
     detect_fallacies,
-    safe_eval_math,
+    extract_and_eval_math,
     scan_d8_cyber_immunity,
+    search_onix_kb,
     solve_logic_sequence,
     summarize_extractive,
 )
 from onixos.brain.semantic_router import SemanticIntentRouter
 
-MATH_EXTRACT_RE = re.compile(r"([0-9\s\+\-\*/\(\)\.\^]+|(?:sqrt|log|log10|sin|cos|tan|mean|median|abs|round)\s*\([^\)]+\))")
+SUMMARIZE_CMD_RE = re.compile(r"^\s*(?:resuma|resumir|resumo)\s*[:\-]\s*(.+)$", re.IGNORECASE | re.DOTALL)
 
 
 class OnixBrain:
@@ -33,15 +36,27 @@ class OnixBrain:
         self.router = SemanticIntentRouter()
         self.memory = SemanticMemoryStore(db_path=semantic_db)
         self.wiki = LocalEncyclopediaStore(db_path=wiki_db)
+        self.working_memory = []
+
+    def _record_turn(self, query: str, dominant_id: str, route: str) -> None:
+        self.working_memory.append({
+            "ts": time.strftime("%H:%M:%S"),
+            "query": str(query or "")[:100],
+            "dim": dominant_id,
+            "route": route,
+        })
+        if len(self.working_memory) > 12:
+            self.working_memory.pop(0)
 
     def status(self) -> dict:
-        prop = self.connectome.propagate("status cerebro onix ia 16d")
+        prop = self.connectome.propagate("status cerebro onix ia 16d", update_plasticity=False)
         return {
-            "engine": "Onix IA v6.0 Brain (16D / 512 camadas)",
+            "engine": "Onix IA v6.0+ Brain (16D / 512 camadas + Hebbiano)",
             "total_layers": prop["total_layers"],
             "dimensions_count": prop["dimensions_count"],
             "state_loaded": prop["state_loaded"],
             "total_passes": prop["total_passes"],
+            "session_passes": prop["session_passes"],
             "consolidation_cycles": prop["consolidation_cycles"],
             "immune_vigilance": prop["immune_vigilance"],
             "coherence": prop["coherence"],
@@ -49,6 +64,8 @@ class OnixBrain:
             "neuromodulators": prop["neuromodulators"],
             "semantic_memories": self.memory.count(),
             "encyclopedia_articles": self.wiki.count(),
+            "onix_kb_topics": len(ONIX_OS_KB),
+            "working_memory_turns": len(self.working_memory),
             "zero_external_deps": True,
         }
 
@@ -56,18 +73,19 @@ class OnixBrain:
         st = self.status()
         nm = st["neuromodulators"]
         return "\n".join([
-            "=== Cerebro Onix IA v6.0 (Integrado ao Onix OS Zero-Trust) ===",
-            "  Arquitetura        : Connectoma %dD / %d camadas (Hiper-Tesseracto 4D)" % (st["dimensions_count"], st["total_layers"]),
-            "  Estado Neural Real : %s (passes=%d | consolidacoes=%d)" % (
-                "CARREGADO" if st["state_loaded"] else "PADRAO", st["total_passes"], st["consolidation_cycles"]
+            "=== Cerebro Onix IA v6.0+ (Integrado ao Onix OS Zero-Trust) ===",
+            "  Arquitetura        : Connectoma %dD / %d camadas (Hiper-Tesseracto 4D + Hebbiano)" % (st["dimensions_count"], st["total_layers"]),
+            "  Estado Neural Real : %s (passes=%d | sessao=%d | consolidacoes=%d)" % (
+                "CARREGADO" if st["state_loaded"] else "PADRAO", st["total_passes"], st["session_passes"], st["consolidation_cycles"]
             ),
             "  Coerencia / P-FIT  : %.3f | P-FIT=%.3f | Vigilancia D8=%.3f" % (
                 st["coherence"], st["pfit_integration"], st["immune_vigilance"]
             ),
             "  Neuromoduladores   : DA=%.3f | ACh=%.3f | NE=%.3f" % (nm["DA"], nm["ACh"], nm["NE"]),
-            "  Memoria Semantica  : %d memoria(s) SQLite | Enciclopedia FTS5: %d artigo(s)" % (
-                st["semantic_memories"], st["encyclopedia_articles"]
+            "  Conhecimento Local : %d memoria(s) D10 | %d artigo(s) FTS5 | %d topicos KB Onix OS" % (
+                st["semantic_memories"], st["encyclopedia_articles"], st["onix_kb_topics"]
             ),
+            "  Working Memory     : %d turno(s) em contexto ativo" % st["working_memory_turns"],
             "  Regra Zero-Trust   : Cerebro DECIDE (Intent/Action); Agentes EXECUTAM sob PermissionPolicy + Pledge + s/N",
         ])
 
@@ -76,10 +94,12 @@ class OnixBrain:
         if not text:
             return "[ERRO] informe um fato para memorizar."
         row_id = self.memory.add(text, tags=tags, source="onix-os")
+        self._record_turn(text, "D10", "remember")
         return "[OK] Memoria semantica #%d gravada no hipocampo D10 (%d caracteres)." % (row_id, len(text))
 
     def recall(self, query: str, top_k: int = 3) -> str:
-        hits = self.memory.search(query, top_k=top_k)
+        hits = self.memory.search(query, top_k=top_k, min_score=0.08)
+        self._record_turn(query, "D10", "recall")
         if not hits:
             return "[INFO] Nenhuma memoria semantica correspondente a '%s'." % query
         lines = ["=== Memoria Semantica Onix IA (Hipocampo D10) ==="]
@@ -87,65 +107,73 @@ class OnixBrain:
             lines.append("  [#%s | score=%.2f | tags=%s] %s" % (h["id"], h["score"], h["tags"] or "-", str(h["content"])[:160]))
         return "\n".join(lines)
 
-    def _try_math(self, text: str):
-        low = str(text or "").strip()
-        has_math_hint = any(k in low.lower() for k in ("calcule", "quanto e", "quanto da", "sqrt(", "log(", "sin(", "cos(", "mean(", "median("))
-        has_op = bool(re.search(r"\d\s*[\+\-\*/\^]\s*\d", low))
-        if not (has_math_hint or has_op):
-            return None
-        # Tenta primeiro a string inteira limpa, depois subexpressao
-        candidates = [low]
-        for m in re.finditer(r"(?:(?:sqrt|log|log10|sin|cos|tan|mean|median|abs|round)\s*\([^\)]+\)|[\d\.\(\)\s\+\-\*/\^]+)", low):
-            seg = m.group(0).strip()
-            if len(seg) >= 3 and (any(c in seg for c in "+-*/^") or "(" in seg):
-                candidates.append(seg)
-        for cand in candidates:
-            try:
-                val = safe_eval_math(cand)
-                return cand, val
-            except Exception:
-                continue
-        return None
-
     def think(self, query: str) -> dict:
-        """Processa consulta no Connectoma 16D + D8 + Logica + Matematica + RAG Local."""
+        """Processa consulta no Connectoma 16D + D8 + Resumo + Logica + Matematica + KB/RAG limpo."""
         q = str(query or "").strip()
-        prop = self.connectome.propagate(q)
+        prop = self.connectome.propagate(q, update_plasticity=True)
         d8 = scan_d8_cyber_immunity(q, immune_vigilance=prop["immune_vigilance"])
         dom = self.router.classify_domain(q)
         fallacies = detect_fallacies(q)
 
         parts = []
+        solved_exact = False
+        route_tag = "cortex"
+
         if d8["threats_count"] > 0:
             parts.append(
                 "[D8 CIBER-IMUNIDADE: %s] Padrao suspeito detectado (%s). Entrada contida sob Zero-Trust sem execucao privilegiada."
                 % (d8["risk_level"], ", ".join(d8["threats"]))
             )
+            solved_exact = True
+            route_tag = "d8_block"
 
-        seq = solve_logic_sequence(q)
-        if seq is not None:
-            parts.append(
-                "[Raciocinio D1 - %s] Proximo termo: %s (%s)." % (seq["type"], seq["next"], seq["rule"])
-            )
-        else:
-            mres = self._try_math(q)
+        if not solved_exact:
+            m_sum = SUMMARIZE_CMD_RE.match(q)
+            if m_sum:
+                body = m_sum.group(1).strip()
+                parts.append("[Resumo Extrativo TF-IDF (Onix IA D0)] " + summarize_extractive(body, max_sentences=2))
+                solved_exact = True
+                route_tag = "summarize"
+
+        if not solved_exact:
+            seq = solve_logic_sequence(q)
+            if seq is not None:
+                parts.append(
+                    "[Raciocinio D1 - %s] Proximo termo: %s (%s)." % (seq["type"], seq["next"], seq["rule"])
+                )
+                solved_exact = True
+                route_tag = "logic_seq"
+
+        if not solved_exact:
+            mres = extract_and_eval_math(q)
             if mres is not None:
                 expr_used, val = mres
                 fmt = str(int(round(val))) if abs(val - round(val)) < 1e-9 else ("%.4f" % val).rstrip("0").rstrip(".")
                 parts.append("[Matematica AST Segura] %s = %s" % (expr_used, fmt))
+                solved_exact = True
+                route_tag = "math_ast"
 
         if fallacies:
             parts.append("[Alerta Logico D1] Possivel vies/falacia detectado: %s." % ", ".join(fallacies))
 
-        wiki_hits = self.wiki.search(q, limit=2)
-        if wiki_hits:
+        wiki_hits = []
+        mem_hits = []
+        kb_hits = []
+        if not solved_exact:
+            kb_hits = search_onix_kb(q, limit=1)
+            for kb in kb_hits:
+                parts.append("[Conhecimento Onix OS - %s] %s" % (kb["title"], kb["summary"]))
+
+            wiki_hits = self.wiki.search(q, limit=2)
             for wh in wiki_hits:
                 resumo = summarize_extractive(wh["summary"], max_sentences=2, query=q)
                 parts.append("[Enciclopedia Onix IA - %s] %s" % (wh["title"], resumo))
 
-        mem_hits = self.memory.search(q, top_k=2)
-        if mem_hits:
-            parts.append("[Memoria D10] " + " | ".join(str(m["content"])[:140] for m in mem_hits))
+            mem_hits = self.memory.search(q, top_k=2, min_score=0.18)
+            if mem_hits:
+                parts.append("[Memoria D10] " + " | ".join(str(m["content"])[:140] for m in mem_hits))
+            if kb_hits or wiki_hits or mem_hits:
+                route_tag = "rag_local"
 
         if not parts:
             parts.append(
@@ -154,17 +182,19 @@ class OnixBrain:
                 % (prop["dominant_id"], dom["label"], prop["dominant_id"], prop["dominant_name"])
             )
 
+        self._record_turn(q, prop["dominant_id"], route_tag)
         header = "[Onix IA 16D | %s:%s | D8=%s | %.2fms]" % (
             prop["dominant_id"], prop["dominant_key"], d8["risk_level"], prop["latency_ms"]
         )
-        reply = header + "\n" + "\n".join(parts)
         return {
-            "reply": reply,
+            "reply": header + "\n" + "\n".join(parts),
             "connectome": prop,
             "d8": d8,
             "domain": dom,
             "wiki_hits": len(wiki_hits),
+            "kb_hits": len(kb_hits),
             "memory_hits": len(mem_hits),
+            "route": route_tag,
         }
 
 

@@ -1,8 +1,11 @@
-"""Roteador Semantico Vetorial & Multi-Dominio (importado do Onix IA v6.0).
+"""Roteador Semantico Vetorial + NER Local (Onix IA v6.0+ / Onix OS v3.1).
 
-Combina unigramas normalizados, bigramas e trigramas de caracteres com peso IDF
-e similaridade cosseno (< 1 ms, 100% Python stdlib) para converter linguagem
-natural em Intent/Action seguros para os 13 agentes fechados do Onix OS.
+Combina:
+1. Extracao deterministica de entidades (NER local): hashes (MD5/SHA/bcrypt/JWT),
+   apelidos de aplicativos ('bloco de notas' -> notepad), caminhos de pasta
+   ('listar arquivos da pasta docs' -> files.list('docs')) e filtros BFS;
+2. Classificacao vetorial IDF-cosseno (unigramas + bigramas + trigramas, < 1 ms)
+   mapeando linguagem natural em Intent/Action seguros para os 13 agentes fechados.
 """
 
 import math
@@ -12,13 +15,27 @@ from collections import Counter
 
 from onixos.core.intent import Action
 
+APP_ALIASES = {
+    "bloco de notas": "notepad",
+    "notas": "notepad",
+    "notepad": "notepad",
+    "calculadora": "calc",
+    "calc": "calc",
+    "explorador": "explorer",
+    "terminal": "cmd",
+}
+
+HASH_TOKEN_RE = re.compile(
+    r"(\$(?:2[aby]|argon2(?:id|i|d)|y|6|5)\$[^\s]+|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b|\b[0-9a-fA-F]{32,128}\b)"
+)
+
 COGNITIVE_DOMAINS = {
     "computacao": {
         "label": "Computacao & Sistemas Operacionais",
         "keywords": ("linux", "unix", "bsd", "windows", "python", "algoritmo", "kernel", "memoria", "disco", "cpu", "ram", "api", "software", "onix"),
     },
     "ciberseguranca": {
-        "label": "Ciberseguranca & Zero-Trust",
+        "label": "Cibersegurança & Zero-Trust",
         "keywords": ("firewall", "seguranca", "criptografia", "sha-256", "owasp", "pentest", "kali", "vulnerabilidade", "pledge", "veriexec", "hash", "malware"),
     },
     "matematica": {
@@ -35,7 +52,6 @@ COGNITIVE_DOMAINS = {
     },
 }
 
-# Prototipos semanticos ligando linguagem natural -> acoes fechadas Zero-Trust do Onix OS
 OS_ACTION_PROTOTYPES = {
     "memory_disk": {
         "agent": "system",
@@ -56,7 +72,17 @@ OS_ACTION_PROTOTYPES = {
         "examples": (
             "faca um diagnostico completo de saude do sistema operacional",
             "verificar se o onix os esta saudavel e pronto para producao",
-            "rodar checkup medico completo do sistema",
+            "qual a saude do sistema e diagnostico medico",
+        ),
+    },
+    "hub_status": {
+        "agent": "system",
+        "verb": "hub_status",
+        "args": {"fmt": "text"},
+        "description": "consultar Hub Unificado v3.1 (8 subsistemas)",
+        "examples": (
+            "mostrar hub unificado e status integrado de todos os subsistemas do onix",
+            "como esta a integracao completa do ecossistema onix os",
         ),
     },
     "hardening_check": {
@@ -226,7 +252,7 @@ OS_ACTION_PROTOTYPES = {
 def normalize_text(text: str) -> str:
     nfd = unicodedata.normalize("NFD", str(text or "").lower())
     clean = "".join(c for c in nfd if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9\s/-]", " ", clean).strip()
+    return re.sub(r"[^a-z0-9\s/._$-]", " ", clean).strip()
 
 
 def extract_features(text: str) -> Counter:
@@ -245,7 +271,7 @@ def extract_features(text: str) -> Counter:
 
 
 class SemanticIntentRouter:
-    """Classificador vetorial IDF-cosseno para roteamento de linguagem natural -> Action."""
+    """Classificador vetorial IDF-cosseno + NER local para roteamento NL -> Action."""
 
     def __init__(self):
         self._idf = {}
@@ -299,10 +325,68 @@ class SemanticIntentRouter:
             "is_knowledge_query": is_q,
         }
 
+    def extract_entity_action(self, text: str):
+        """Extrai acoes com argumentos reais de frases naturais (NER local deterministico)."""
+        low = normalize_text(text)
+
+        # 1) Identificacao de hash (MD5/SHA/bcrypt/Argon2/JWT)
+        if any(k in low for k in ("hash", "identifique", "identificar", "jwt", "md5", "sha")):
+            m_hash = HASH_TOKEN_RE.search(str(text or ""))
+            if m_hash:
+                sample = m_hash.group(1)
+                return {
+                    "matched": True,
+                    "intent_id": "ner_hash_id",
+                    "score": 0.96,
+                    "action": Action("secops", "hash_id", {"sample": sample}, description="identificar hash (NER)"),
+                }
+
+        # 2) Abrir aplicativo por apelido natural ('abra o bloco de notas', 'abrir calculadora')
+        if re.search(r"\b(abra|abrir|inicie|iniciar|rode)\b", low):
+            for alias, app_id in APP_ALIASES.items():
+                if alias in low:
+                    return {
+                        "matched": True,
+                        "intent_id": "ner_open_app",
+                        "score": 0.95,
+                        "action": Action("apps", "open", {"app": app_id}, description="abrir %s" % app_id),
+                    }
+
+        # 3) Listar arquivos de uma pasta natural ('listar arquivos da pasta docs')
+        m_dir = re.search(
+            r"\b(?:listar|liste|mostrar|mostre)\s+(?:os\s+)?(?:arquivos|conteudo)?\s*(?:da\s+pasta|na\s+pasta|de|em)\s+([a-zA-Z0-9_./\\-]+)",
+            low,
+        )
+        if m_dir:
+            target = m_dir.group(1).strip()
+            return {
+                "matched": True,
+                "intent_id": "ner_list_dir",
+                "score": 0.94,
+                "action": Action("files", "list", {"path": target}, description="listar %s" % target),
+            }
+
+        # 4) Busca estruturada BFS Haiku ('buscar arquivos python')
+        if re.search(r"\b(buscar|procurar|encontrar)\s+arquivos\s+(python|py|markdown|md|json|shell|sh)\b", low):
+            ext_map = {"python": "py", "py": "py", "markdown": "md", "md": "md", "json": "json", "shell": "sh", "sh": "sh"}
+            m_ext = re.search(r"\b(python|py|markdown|md|json|shell|sh)\b", low)
+            ext = ext_map[m_ext.group(1)]
+            return {
+                "matched": True,
+                "intent_id": "ner_bfs_meta",
+                "score": 0.92,
+                "action": Action("files", "meta_query", {"expr": "ext=%s" % ext, "path": "."}, description="buscar-meta ext=%s" % ext),
+            }
+        return None
+
     def route_to_action(self, text: str, min_score: float = 0.24) -> dict:
-        """Retorna a melhor Action Zero-Trust se a confianca semantica atingir min_score."""
+        """Retorna a melhor Action Zero-Trust (NER local primeiro, depois cosseno IDF)."""
         dom_info = self.classify_domain(text)
-        # Perguntas puras de definicao ("o que e linux?") vao para o Cortex Cognitivo, nao para execucao de acao
+        ner_hit = self.extract_entity_action(text)
+        if ner_hit is not None:
+            ner_hit["domain"] = dom_info
+            return ner_hit
+
         if dom_info["is_knowledge_query"] and not re.search(
             r"\b(mostre|mostrar|verifique|verificar|rode|rodar|execute|executar|liste|listar|audite|auditar|abra|abrir|quanto|quais|como esta)\b",
             normalize_text(text),

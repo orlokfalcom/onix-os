@@ -1,12 +1,13 @@
-"""Cortex Cognitivo Offline, Raciocinio, Memoria SQLite & D8 (importado do Onix IA v6.0).
+"""Cortex Cognitivo Offline v3.1: AST Composto, Stop-Words, BM25, KB Onix OS & D8.
 
 Reune em 100% Python stdlib (zero API, zero eval, zero dependencias):
-1. Avaliador matematico seguro via AST;
+1. Avaliador matematico composto seguro via AST (suporta '(25 * 4) + sqrt(144)');
 2. Resolvedor deterministico de sequencias logicas (PA, PG, Fibonacci, 2a ordem) e detector de falacias;
 3. Resumidor extrativo TF-IDF com deduplicacao Jaccard;
-4. Memoria Semantica SQLite (conectada ao `semantic_memory.db` real do Onix IA);
-5. Enciclopedia Local FTS5 (conectada ao `wikipedia_knowledge.db` real do Onix IA);
-6. Inspecao de Ciber-Imunidade D8 (prompt injection, SQLi, XSS, SSRF).
+4. Base de Conhecimento Nativa do Onix OS (Zero-Trust, 16D, Unix/BSD, Kali, Office);
+5. Memoria Semantica SQLite (com stop-words e cosseno TF-IDF);
+6. Enciclopedia Local FTS5 com stop-words PT/EN, prioridade por titulo e ranking BM25;
+7. Inspecao de Ciber-Imunidade D8 (prompt injection, SQLi, XSS, SSRF).
 """
 
 import ast
@@ -26,6 +27,85 @@ DEFAULT_WIKI_DB = os.path.join(BRAIN_MEMORY_DIR, "wikipedia_knowledge.db")
 
 TOKEN_RE = re.compile(r"[a-zA-Z0-9_]{2,}")
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+STOP_WORDS = frozenset({
+    "que", "como", "para", "com", "uma", "uns", "umas", "dos", "das", "por",
+    "nao", "sim", "qual", "quais", "sobre", "entre", "isso", "isto", "esse",
+    "essa", "este", "esta", "eles", "elas", "nos", "vos", "seu", "sua", "seus",
+    "suas", "mais", "menos", "muito", "muita", "onde", "quando", "quem", "porque",
+    "faca", "fazer", "mostre", "mostrar", "verifique", "verificar", "quero",
+    "preciso", "diga", "fale", "explique", "explica", "defina", "proximo",
+    "numero", "calcule", "calcular", "quanto", "resuma", "resumir", "abra",
+    "abrir", "listar", "arquivos", "pasta", "the", "and", "for", "with", "what",
+    "how", "why", "who", "from", "that", "this", "are", "was", "were", "have",
+})
+
+# Mini-base de conhecimento nativo de alta precisao sobre Onix OS, Unix/BSD e Seguranca
+ONIX_OS_KB = (
+    {
+        "title": "Onix OS & Arquitetura Zero-Trust",
+        "keywords": ("onix", "zero-trust", "zerotrust", "agentes", "hub", "arquitetura"),
+        "summary": (
+            "O Onix OS e um sistema operacional orientado a IA com arquitetura Zero-Trust de 13 agentes fechados, "
+            "RBAC (viewer/auditor/operator/admin), dominios isolados estilo Qubes OS, confirmacao humana s/N e "
+            "trilha de auditoria encadeada em SHA-256."
+        ),
+    },
+    {
+        "title": "Cerebro Onix IA 16D (512 Camadas)",
+        "keywords": ("cerebro", "16d", "connectoma", "conectoma", "512", "hebbiano", "hipocampo", "d8"),
+        "summary": (
+            "O Cerebro Onix IA opera 100% offline com Connectoma 16D de 512 camadas (Hiper-Tesseracto 4D), "
+            "plasticidade Hebbiana online, roteamento semantico vetorial, raciocinio logico D1, matematica AST, "
+            "Ciber-Imunidade D8, Memoria Semantica SQLite D10 e Enciclopedia FTS5."
+        ),
+    },
+    {
+        "title": "Linux & Kernel POSIX",
+        "keywords": ("linux", "kernel", "posix", "seccomp", "landlock", "wsl", "wsl2", "ebpf"),
+        "summary": (
+            "Linux e um kernel monolitico modular de base POSIX/Unix com isolamento por namespaces, cgroups v2, "
+            "Seccomp-BPF, Landlock LSM e observabilidade eBPF CO-RE. No Onix OS, a camada nativa C11 ativa "
+            "Seccomp-BPF, Landlock e RLimits diretamente sobre o kernel Linux/WSL2."
+        ),
+    },
+    {
+        "title": "Criptografia, SHA-256 & Ed25519",
+        "keywords": ("criptografia", "ed25519", "sha256", "sha-256", "hmac", "pbkdf2", "cofre", "vault", "atestacao"),
+        "summary": (
+            "Criptografia protege confidencialidade, integridade e autenticidade. O Onix OS implementa RFC 8032 "
+            "Ed25519 puro em stdlib (assinatura de SBOM, frota e atestacao estilo GrapheneOS), Cofre Encrypt-then-MAC "
+            "(PBKDF2-HMAC-SHA256) e cadeia de auditoria imutavel em SHA-256."
+        ),
+    },
+    {
+        "title": "OpenBSD pledge(2), unveil(2) & FreeBSD Capsicum",
+        "keywords": ("pledge", "unveil", "openbsd", "capsicum", "freebsd", "bsd", "unix"),
+        "summary": (
+            "pledge(2) restringe monotonicamente as operacoes permitidas por um processo (promessas descartadas nunca "
+            "podem ser readquiridas), unveil(2) limita a visibilidade do filesystem com trava irreversivel lock(), e "
+            "FreeBSD Capsicum ativa capability mode eliminando lookups globais."
+        ),
+    },
+    {
+        "title": "NetBSD Veriexec, illumos SMF, MINIX 3 & Plan 9 9P",
+        "keywords": ("veriexec", "netbsd", "smf", "illumos", "solaris", "minix", "reincarnator", "plan9", "9p", "dtrace"),
+        "summary": (
+            "NetBSD Veriexec verifica hashes SHA-256 antes da execucao (IDS/IPS/LOCKDOWN); illumos SMF gerencia servicos "
+            "FMRI em grafo de dependencias combinado ao MINIX 3 Reincarnation Server para auto-cura; Plan 9 9P expoe "
+            "recursos do SO como arquivos (/onix/*); DTrace oferece sondas dinamicas com histograma log2 quantize()."
+        ),
+    },
+    {
+        "title": "Kali Linux SecOps & DFIR",
+        "keywords": ("kali", "secops", "dfir", "hashid", "forense", "pentest", "undercover"),
+        "summary": (
+            "O Onix OS e nativamente compativel com Kali Linux Rolling e Win-KeX, trazendo 8 categorias SecOps/DFIR, "
+            "identificador de hash (hashid), triagem forense de binarios ELF/PE/OOXML, auditoria HTTP/TLS e scanner "
+            "de portas estritamente limitado a loopback sob Zero-Trust."
+        ),
+    },
+)
 
 SAFE_BIN_OPS = {
     ast.Add: operator.add,
@@ -70,19 +150,27 @@ FALLACY_PATTERNS = (
     ("Urgencia Artificial", re.compile(r"\b(agora ou nunca|ultima chance|sem tempo para pensar)\b", re.IGNORECASE)),
 )
 
+MATH_PREFIX_RE = re.compile(
+    r"^\s*(?:calcule|calcular|quanto\s+e|quanto\s+da|resolva|resolver|avaliar|math|calc)\s*[:=]?\s*",
+    re.IGNORECASE,
+)
+
 
 def _strip_accents(text: str) -> str:
     nfd = unicodedata.normalize("NFD", str(text or ""))
     return "".join(c for c in nfd if unicodedata.category(c) != "Mn")
 
 
-def _tokens(text: str) -> list:
-    return [t.lower() for t in TOKEN_RE.findall(_strip_accents(text))]
+def _tokens(text: str, drop_stopwords: bool = False) -> list:
+    toks = [t.lower() for t in TOKEN_RE.findall(_strip_accents(text))]
+    if drop_stopwords:
+        return [t for t in toks if len(t) >= 2 and t not in STOP_WORDS]
+    return toks
 
 
 def safe_eval_math(expr: str) -> float:
     """Avalia expressao matematica com seguranca via AST (zero eval)."""
-    cleaned = str(expr or "").strip().replace("^", "**")
+    cleaned = str(expr or "").strip().replace("^", "**").rstrip("?!")
     tree = ast.parse(cleaned, mode="eval")
 
     def _eval(node):
@@ -111,6 +199,37 @@ def safe_eval_math(expr: str) -> float:
         raise ValueError("expressao matematica nao suportada")
 
     return _eval(tree)
+
+
+def extract_and_eval_math(text: str):
+    """Extrai expressao matematica composta (ex.: 'calcule (25 * 4) + sqrt(144)') e avalia via AST."""
+    raw = str(text or "").strip()
+    stripped = MATH_PREFIX_RE.sub("", _strip_accents(raw)).strip().rstrip("?!.")
+    has_hint = bool(MATH_PREFIX_RE.match(_strip_accents(raw))) or any(
+        fn + "(" in stripped.lower() for fn in SAFE_MATH_FUNCS
+    )
+    has_op = bool(re.search(r"[\d\)]\s*[\+\-\*/\^]\s*[\d\(a-zA-Z]", stripped))
+    if not (has_hint or has_op):
+        return None
+    # 1) Tenta a expressao inteira sem prefixo verbal
+    candidates = [stripped]
+    # 2) Tenta maior subcadeia matematica composta (numeros + operadores + funcoes + parenteses)
+    comp_rx = re.compile(
+        r"(?:(?:sqrt|log10|log|sin|cos|tan|mean|median|abs|round|min|max|sum|pi|e)|[\d\.\(\)\+\-\*/\^,\s])+"
+    )
+    for m in comp_rx.finditer(stripped):
+        seg = m.group(0).strip()
+        if len(seg) >= 3 and (any(c in seg for c in "+-*/^") or "(" in seg):
+            candidates.append(seg)
+    # Ordena do maior candidato para o menor (prioriza expressao composta completa)
+    candidates.sort(key=len, reverse=True)
+    for cand in candidates:
+        try:
+            val = safe_eval_math(cand)
+            return cand, val
+        except Exception:
+            continue
+    return None
 
 
 def _fmt_num(v: float) -> str:
@@ -161,18 +280,18 @@ def detect_fallacies(text: str) -> list:
 
 def summarize_extractive(text: str, max_sentences: int = 3, query: str = "") -> str:
     """Resumidor extrativo por centralidade TF-IDF com deduplicacao Jaccard."""
-    sents = [s.strip() for s in SENTENCE_SPLIT_RE.split(str(text or "").strip()) if len(s.strip()) >= 20]
+    sents = [s.strip() for s in SENTENCE_SPLIT_RE.split(str(text or "").strip()) if len(s.strip()) >= 15]
     if not sents:
         return str(text or "").strip()[:360]
     global_freq = Counter()
     sent_toks = []
     for s in sents:
-        toks = _tokens(s)
+        toks = _tokens(s, drop_stopwords=True) or _tokens(s)
         sent_toks.append(toks)
         global_freq.update(toks)
     max_f = max(global_freq.values(), default=1)
     weights = {t: c / float(max_f) for t, c in global_freq.items()}
-    q_terms = set(_tokens(query)) if query else set()
+    q_terms = set(_tokens(query, drop_stopwords=True)) if query else set()
 
     scored = []
     for idx, (s, toks) in enumerate(zip(sents, sent_toks)):
@@ -203,6 +322,24 @@ def summarize_extractive(text: str, max_sentences: int = 3, query: str = "") -> 
     return " ".join(s for _, s, _ in picked)
 
 
+def search_onix_kb(query: str, limit: int = 2) -> list:
+    """Consulta a mini-base nativa de conhecimento sobre Onix OS, Unix/BSD e Seguranca."""
+    q_toks = set(_tokens(query, drop_stopwords=True))
+    low = _strip_accents(query).lower()
+    if not q_toks:
+        return []
+    hits = []
+    for entry in ONIX_OS_KB:
+        score = 0
+        for kw in entry["keywords"]:
+            if kw in q_toks or (len(kw) >= 4 and kw in low):
+                score += 2
+        if score > 0:
+            hits.append((score, entry))
+    hits.sort(key=lambda x: x[0], reverse=True)
+    return [e for _, e in hits[:limit]]
+
+
 def scan_d8_cyber_immunity(text: str, immune_vigilance: float = 0.85) -> dict:
     """Varredura D8 (Ciber-Imunidade Zero-Trust) contra prompt injection, SQLi, XSS e SSRF."""
     threats = [name for name, rx in D8_THREAT_PATTERNS if rx.search(str(text or ""))]
@@ -217,15 +354,14 @@ def scan_d8_cyber_immunity(text: str, immune_vigilance: float = 0.85) -> dict:
 
 
 class SemanticMemoryStore:
-    """Leitura e escrita na Memoria Semantica SQLite (compativel com Onix IA)."""
+    """Leitura e escrita na Memoria Semantica SQLite (com stop-words e cosseno)."""
 
     def __init__(self, db_path: str = ""):
         self.db_path = db_path or DEFAULT_SEMANTIC_DB
 
     def _connect(self, readonly: bool = False):
         if readonly and os.path.isfile(self.db_path):
-            con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
-            return con
+            return sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
         parent = os.path.dirname(self.db_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
@@ -263,10 +399,10 @@ class SemanticMemoryStore:
         finally:
             con.close()
 
-    def search(self, query: str, top_k: int = 3) -> list:
+    def search(self, query: str, top_k: int = 3, min_score: float = 0.14) -> list:
         if not os.path.isfile(self.db_path):
             return []
-        q_toks = Counter(_tokens(query))
+        q_toks = Counter(_tokens(query, drop_stopwords=True))
         if not q_toks:
             return []
         con = self._connect(readonly=True)
@@ -280,7 +416,7 @@ class SemanticMemoryStore:
         scored = []
         q_norm = math.sqrt(sum(v * v for v in q_toks.values()))
         for mid, ts, tags, content in rows:
-            d_toks = Counter(_tokens(str(content or "") + " " + str(tags or "")))
+            d_toks = Counter(_tokens(str(content or "") + " " + str(tags or ""), drop_stopwords=True))
             if not d_toks:
                 continue
             common = set(q_toks).intersection(d_toks)
@@ -289,14 +425,14 @@ class SemanticMemoryStore:
             dot = sum(q_toks[k] * d_toks[k] for k in common)
             d_norm = math.sqrt(sum(v * v for v in d_toks.values()))
             sim = dot / (q_norm * d_norm) if (q_norm and d_norm) else 0.0
-            if sim > 0.05:
+            if sim >= min_score:
                 scored.append((sim, {"id": mid, "created_at": ts, "tags": tags, "content": content, "score": round(sim, 3)}))
         scored.sort(key=lambda x: x[0], reverse=True)
         return [item for _, item in scored[:top_k]]
 
 
 class LocalEncyclopediaStore:
-    """Consulta local FTS5 na base enciclopedica importada do Onix IA."""
+    """Consulta local FTS5 com stop-words, prioridade por titulo e ranking BM25."""
 
     def __init__(self, db_path: str = ""):
         self.db_path = db_path or DEFAULT_WIKI_DB
@@ -313,33 +449,42 @@ class LocalEncyclopediaStore:
         finally:
             con.close()
 
-    def search(self, query: str, limit: int = 3) -> list:
+    def search(self, query: str, limit: int = 2) -> list:
         if not os.path.isfile(self.db_path):
             return []
-        toks = [t for t in _tokens(query) if len(t) >= 3]
+        toks = [t for t in _tokens(query, drop_stopwords=True) if len(t) >= 3]
         if not toks:
             return []
         con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
         try:
-            hits = []
-            fts_q = " OR ".join('"%s"' % t.replace('"', "") for t in toks[:6])
+            # 1) Busca direta por titulo normalizado + scoring lexical preciso
+            rows = con.execute("SELECT title, domain, summary FROM wiki_articles").fetchall()
+            ranked = []
+            tok_set = set(toks)
+            for title, dom, summ in rows:
+                t_norm = _strip_accents(title or "").lower()
+                s_norm = _strip_accents(summ or "").lower()
+                t_toks = set(_tokens(t_norm, drop_stopwords=True))
+                s_toks = set(_tokens(s_norm, drop_stopwords=True))
+                title_hits = len(tok_set.intersection(t_toks))
+                sub_title_hits = sum(1 for tk in tok_set if tk in t_norm)
+                body_hits = len(tok_set.intersection(s_toks))
+                score = (title_hits * 6.0) + (sub_title_hits * 3.0) + (body_hits * 1.2)
+                if score >= 2.4:
+                    ranked.append((score, {"title": title, "domain": dom, "summary": summ}))
+            if ranked:
+                ranked.sort(key=lambda x: x[0], reverse=True)
+                return [item for _, item in ranked[: int(limit)]]
+
+            # 2) Fallback FTS5 ordenado por BM25 (sem stop-words!)
+            fts_q = " OR ".join('"%s"' % t.replace('"', "") for t in toks[:5])
             try:
-                rows = con.execute(
-                    "SELECT title, domain, summary FROM wiki_fts WHERE wiki_fts MATCH ? LIMIT ?",
+                frows = con.execute(
+                    "SELECT title, domain, summary FROM wiki_fts WHERE wiki_fts MATCH ? ORDER BY bm25(wiki_fts) LIMIT ?",
                     (fts_q, int(limit)),
                 ).fetchall()
-                for title, dom, summ in rows:
-                    hits.append({"title": title, "domain": dom, "summary": summ})
+                return [{"title": t, "domain": d, "summary": s} for t, d, s in frows]
             except sqlite3.Error:
-                pass
-            if not hits:
-                like_p = "%" + toks[0] + "%"
-                rows = con.execute(
-                    "SELECT title, domain, summary FROM wiki_articles WHERE lower(title) LIKE ? OR lower(summary) LIKE ? LIMIT ?",
-                    (like_p, like_p, int(limit)),
-                ).fetchall()
-                for title, dom, summ in rows:
-                    hits.append({"title": title, "domain": dom, "summary": summ})
-            return hits
+                return []
         finally:
             con.close()
