@@ -107,6 +107,19 @@ PROMPT_TEMPLATES = {
             Action("office", "calc_eval", {"path": arg or "docs/benchmark_sistemas_operacionais.onixsheet"}, description="avaliar planilha benchmark"),
         ],
     },
+    "auditoria-unix": {
+        "description": "Auditoria completa Unix/BSD + GitHub OS (Pledge, Veriexec, SMF, TCB, Ed25519, 9P e DTrace)",
+        "actions": lambda arg: [
+            Action("system", "unix_audit", {}, description="auditoria arquitetura Unix/BSD"),
+            Action("defense", "pledge_status", {}, description="status OpenBSD pledge/unveil"),
+            Action("defense", "veriexec_audit", {}, description="auditoria NetBSD Veriexec SSV"),
+            Action("system", "smf_status", {}, description="grafo SMF e Reincarnation Server"),
+            Action("defense", "tcb_audit", {}, description="auditoria TCB Asterinas"),
+            Action("defense", "attestation", {}, description="atestacao remota Ed25519"),
+            Action("files", "plan9_read", {"vpath": arg or "/onix/pledge"}, description="ler Plan 9 9P"),
+            Action("system", "dtrace_summary", {}, description="sondas dinamicas DTrace"),
+        ],
+    },
 }
 
 

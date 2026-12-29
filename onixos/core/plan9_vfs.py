@@ -1,6 +1,6 @@
 """Namespace Virtual 9P 'Everything is a File' (inspirado no Plan 9 / 9front).
 
-Expoe telemetria, seguranca e estado do Onix OS como uma arvore virtual
+Expoe telemetria, seguranca e estado vivo do Onix OS como uma arvore virtual
 somente-leitura sob `/onix/`, sem acesso ao filesystem real do host:
   /onix/version
   /onix/domain
@@ -8,6 +8,9 @@ somente-leitura sob `/onix/`, sem acesso ao filesystem real do host:
   /onix/agents
   /onix/mem
   /onix/disk
+  /onix/pledge
+  /onix/caps
+  /onix/dtrace
   /onix/audit/status
   /onix/smf/status
   /onix/tcb
@@ -19,13 +22,19 @@ from onixos import __version__
 
 
 class Plan9VirtualFS:
-    """Arvore virtual 9P somente-leitura para inspecao uniforme do SO."""
+    """Arvore virtual 9P somente-leitura conectada ao estado vivo do Router/SO."""
 
-    def __init__(self, config=None, audit_log=None, agents_names=None, smf=None, root_dir: str = ""):
+    def __init__(self, config=None, audit_log=None, agents_names=None, smf=None, root_dir: str = "", router_ref=None):
+        self.router_ref = router_ref
         self.config = config
-        self.audit_log = audit_log
-        self.agents_names = sorted(agents_names or [])
-        self.smf = smf
+        self.audit_log = audit_log if audit_log is not None else getattr(router_ref, "audit_log", None)
+        if agents_names is not None:
+            self.agents_names = sorted(agents_names)
+        elif router_ref is not None and getattr(router_ref, "agents", None):
+            self.agents_names = sorted(router_ref.agents.keys())
+        else:
+            self.agents_names = []
+        self.smf = smf if smf is not None else getattr(router_ref, "smf", None)
         self.root_dir = root_dir or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
     def _normalize(self, vpath: str) -> str:
@@ -43,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -52,6 +61,9 @@ class Plan9VirtualFS:
             "/onix/agents": self._read_agents,
             "/onix/mem": self._read_mem,
             "/onix/disk": self._read_disk,
+            "/onix/pledge": self._read_pledge,
+            "/onix/caps": self._read_caps,
+            "/onix/dtrace": self._read_dtrace,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -61,9 +73,13 @@ class Plan9VirtualFS:
         return "Onix OS v%s (9P Virtual Namespace)" % __version__
 
     def _read_domain(self) -> str:
+        if self.router_ref is not None and getattr(self.router_ref, "policy", None):
+            return getattr(self.router_ref.policy, "domain", "work")
         return getattr(self.config, "security_domain", "work") if self.config else "work"
 
     def _read_role(self) -> str:
+        if self.router_ref is not None and getattr(self.router_ref, "policy", None):
+            return getattr(self.router_ref.policy, "role", "operator")
         return getattr(self.config, "role", "operator") if self.config else "operator"
 
     def _read_agents(self) -> str:
@@ -96,6 +112,27 @@ class Plan9VirtualFS:
             st["free_bytes"] / (1024.0 ** 3),
             st["pct"],
         )
+
+    def _read_pledge(self) -> str:
+        pg = getattr(self.router_ref, "pledge_guard", None)
+        if pg is not None:
+            return pg.summary()
+        from onixos.security.unix_pledge import PledgeUnveilGuard
+
+        return PledgeUnveilGuard(domain=self._read_domain()).summary()
+
+    def _read_caps(self) -> str:
+        cb = getattr(self.router_ref, "cap_broker", None)
+        if cb is not None:
+            return cb.summary()
+        from onixos.security.capabilities import CapabilityBroker
+
+        return CapabilityBroker().summary()
+
+    def _read_dtrace(self) -> str:
+        from onixos.core.dtrace_probes import get_dtrace_engine
+
+        return get_dtrace_engine().format_report()
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

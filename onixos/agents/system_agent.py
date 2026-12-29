@@ -322,6 +322,43 @@ class SystemAgent(BaseAgent):
         except Exception as exc:
             checks.append(("FAIL", "Onix Office Engine", str(exc)))
 
+        # Pilar 9: NetBSD Veriexec / Darwin SSV (Integridade de Execucao SHA-256)
+        try:
+            from onixos.security.veriexec import VeriexecEngine
+
+            root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            ve = VeriexecEngine(strict_level=2)
+            ve.enroll_directory(root_dir, max_files=250)
+            vres = ve.audit_all()
+            checks.append((
+                "PASS" if vres["ok"] and vres["total"] > 0 else "FAIL",
+                "Veriexec / SSV SHA-256",
+                "%d/%d modulos verificados (nivel=%s)" % (vres["verified"], vres["total"], vres["strict_name"]),
+            ))
+        except Exception as exc:
+            checks.append(("FAIL", "Veriexec / SSV SHA-256", str(exc)))
+
+        # Pilar 10: TCB Memory-Safe (Asterinas) + SMF (illumos/MINIX) + Pledge (OpenBSD)
+        try:
+            from onixos.core.smf_reincarnator import ServiceGraphManager
+            from onixos.security.attestation import compute_tcb_metrics
+
+            root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            tcb_m = compute_tcb_metrics(root_dir)
+            rref = getattr(self, "_router_ref", None)
+            smf_m = getattr(rref, "smf", None) or ServiceGraphManager()
+            smf_on = sum(1 for s in smf_m._services.values() if s["state"] == "online")
+            smf_tot = len(smf_m._services)
+            pg = getattr(rref, "pledge_guard", None)
+            pl_tag = "Pledge=%d promessas" % len(pg.promises) if pg else "Pledge=pronto"
+            checks.append((
+                "PASS" if (tcb_m["memory_safe_pct"] >= 90.0 and smf_on == smf_tot) else "WARN",
+                "TCB / SMF / Pledge",
+                "Memory-Safe=%.1f%% | SMF=%d/%d ONLINE | %s" % (tcb_m["memory_safe_pct"], smf_on, smf_tot, pl_tag),
+            ))
+        except Exception as exc:
+            checks.append(("FAIL", "TCB / SMF / Pledge", str(exc)))
+
         passed = sum(1 for st, _, _ in checks if st == "PASS")
         failed = sum(1 for st, _, _ in checks if st == "FAIL")
         lines = [
@@ -447,7 +484,8 @@ class SystemAgent(BaseAgent):
     def do_smf_status(self) -> str:
         from onixos.core.smf_reincarnator import ServiceGraphManager
 
-        mgr = ServiceGraphManager(max_reincarnations=3)
+        rref = getattr(self, "_router_ref", None)
+        mgr = getattr(rref, "smf", None) or ServiceGraphManager(max_reincarnations=3)
         return mgr.format_svcs()
 
     def do_dtrace_summary(self) -> str:

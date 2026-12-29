@@ -2,6 +2,19 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] — Enforcement Real Unificado no Router (Pledge/Capsicum + seL4 + SMF/MINIX) & Doctor 10 Pilares
+### Adicionado
+- **Enforcement Real em Tempo de Execução no `Router` (`onixos/core/router.py`):**
+  - **OpenBSD `pledge(2)` + FreeBSD Capsicum ao vivo:** `router.pledge(...)` e `router.enter_capsicum()` restringem monotonicamente ações permitidas e bloqueiam chamadas fora das promessas em runtime com sonda DTrace `onix:pledge:check:deny`.
+  - **seL4 `CapabilityBroker` no fluxo de execução:** suporte nativo a `_cap_token` em `Action.args`, validando assinatura HMAC, atenuação de prefixo, TTL/usos e revogação em cascata antes da execução.
+  - **illumos SMF + MINIX 3 Reincarnation Server ao vivo:** exceções em agentes acionam automaticamente `smf.report_fault(fmri)` com auto-cura, contagem de reincarnações, transição para `maintenance` e publicação no `EventBus`.
+- **System Doctor Expandido para 10 Pilares (`onixos/agents/system_agent.py`):**
+  - Pilar 9: **Veriexec / SSV SHA-256** (verificação criptográfica real dos módulos do núcleo).
+  - Pilar 10: **TCB Memory-Safe (Asterinas) + SMF Service Graph + OpenBSD Pledge** integrados ao diagnóstico.
+- **Plan 9 9P Virtual Namespace Vivo (`onixos/core/plan9_vfs.py`):**
+  - Novos nós `/onix/pledge`, `/onix/caps` e `/onix/dtrace` conectados diretamente ao estado vivo do `Router`.
+- **Plano Multi-Ação `@auditoria-unix` (`onixos/core/prompt_engine.py`) + Monitor GUI (`Supervisor, SMF & DTrace`) + Instalador WSL `v2.5.0`.**
+
 ## [2.4.0] — Arquitetura de Sistemas de Base Unix / BSD / Plan 9 / illumos / MINIX 3
 ### Adicionado
 - **Pesquisa & Matriz de Sistemas Unix no GitHub (`docs/PESQUISA_GITHUB_UNIX.md`):**

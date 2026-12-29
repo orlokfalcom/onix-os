@@ -1,20 +1,44 @@
-"""Router - orquestrador validador com Supervisor (Circuit Breaker) e EventBus.
+"""Router - orquestrador Zero-Trust com Enforcement Real Unix/BSD + GitHub OS.
 
-Recebe um Intent, valida cada Action contra a politica, verifica saude do agente
-no Supervisor, registra na trilha de auditoria e publica eventos no EventBus.
-Um agente nunca derruba o sistema.
+Integra em tempo de execucao:
+- PermissionPolicy (RBAC + dominios Qubes/OpenBSD)
+- PledgeUnveilGuard (OpenBSD pledge(2)/unveil(2) + FreeBSD Capsicum)
+- CapabilityBroker (seL4 capabilities delegaveis/revogaveis via _cap_token)
+- ServiceGraphManager (illumos SMF + MINIX 3 Reincarnation Server em falhas)
+- AgentSupervisor (Circuit Breaker) + EventBus + AuditLog SHA-256 + DTrace Probes
 """
 
 import time
 
 from onixos.core.dtrace_probes import get_dtrace_engine
 from onixos.core.event_bus import EventBus
+from onixos.core.smf_reincarnator import ServiceGraphManager
 from onixos.core.supervisor import AgentSupervisor
+from onixos.security.capabilities import CapabilityBroker
 from onixos.security.permissions import PermissionPolicy
+from onixos.security.unix_pledge import PledgeUnveilGuard
+
+AGENT_FMRI_MAP = {
+    "files": "svc:/onix/agent-files:default",
+    "defense": "svc:/onix/agent-defense:default",
+    "secops": "svc:/onix/agent-secops:default",
+    "office": "svc:/onix/office-engine:default",
+}
 
 
 class Router:
-    def __init__(self, agents, policy=None, dry_run=False, audit_log=None, event_bus=None, supervisor=None):
+    def __init__(
+        self,
+        agents,
+        policy=None,
+        dry_run=False,
+        audit_log=None,
+        event_bus=None,
+        supervisor=None,
+        pledge_guard=None,
+        smf=None,
+        cap_broker=None,
+    ):
         if isinstance(agents, dict):
             self.agents = dict(agents)
         else:
@@ -24,6 +48,22 @@ class Router:
         self.audit_log = audit_log
         self.event_bus = event_bus or EventBus()
         self.supervisor = supervisor or AgentSupervisor(event_bus=self.event_bus)
+        self.pledge_guard = pledge_guard or PledgeUnveilGuard(domain=getattr(self.policy, "domain", "work"))
+        self.smf = smf or ServiceGraphManager(max_reincarnations=3)
+        self.cap_broker = cap_broker or CapabilityBroker()
+        for ag in self.agents.values():
+            try:
+                setattr(ag, "_router_ref", self)
+            except Exception:
+                pass
+
+    def pledge(self, promises) -> frozenset:
+        """Aplica restricao estritamente monotonica de promessas estilo OpenBSD pledge(2)."""
+        return self.pledge_guard.pledge(promises)
+
+    def enter_capsicum(self) -> None:
+        """Ativa capability mode estilo FreeBSD cap_enter()."""
+        self.pledge_guard.enter_capsicum_mode()
 
     def _audit(self, action, status: str, detail: str = "") -> None:
         self.event_bus.publish(
@@ -60,8 +100,29 @@ class Router:
                 results.append(msg)
                 continue
 
+            # Enforcement OpenBSD pledge(2) / FreeBSD Capsicum
+            ok_pl, pl_reason = self.pledge_guard.check_action(action.agent, action.verb)
+            if not ok_pl:
+                get_dtrace_engine().fire("onix:pledge:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
+                self._audit(action, "DENY", pl_reason)
+                results.append(pl_reason)
+                continue
+
+            # Enforcement opcional de capability delegavel estilo seL4 (_cap_token)
+            raw_args = dict(action.args or {})
+            cap_tok = raw_args.pop("_cap_token", None)
+            if cap_tok is not None:
+                res_hint = str(raw_args.get("path") or raw_args.get("src") or raw_args.get("dst") or "")
+                ok_cap, cap_reason = self.cap_broker.verify_and_consume(cap_tok, action.agent, action.verb, res_hint)
+                if not ok_cap:
+                    msg = "[NEGADO] seL4 capability - %s" % cap_reason
+                    get_dtrace_engine().fire("onix:sel4:cap:deny", 0.0, cap_reason)
+                    self._audit(action, "DENY", cap_reason)
+                    results.append(msg)
+                    continue
+
             if self.dry_run:
-                msg = "[DRY-RUN] %s.%s %s" % (action.agent, action.verb, action.args)
+                msg = "[DRY-RUN] %s.%s %s" % (action.agent, action.verb, raw_args)
                 self._audit(action, "DRY_RUN", desc)
                 results.append(msg)
                 continue
@@ -86,18 +147,39 @@ class Router:
                     results.append(msg)
                     continue
 
+            exec_action = action
+            if cap_tok is not None:
+                from onixos.core.intent import Action as _Action
+
+                exec_action = _Action(
+                    action.agent,
+                    action.verb,
+                    raw_args,
+                    requires_confirm=action.requires_confirm,
+                    description=action.description,
+                )
+
             t0 = time.monotonic()
             try:
-                out = str(agent.handle(action))
+                out = str(agent.handle(exec_action))
                 elapsed_ms = (time.monotonic() - t0) * 1000.0
                 get_dtrace_engine().fire("onix:router:%s:%s" % (action.agent, action.verb), elapsed_ms, desc)
                 self.supervisor.record_success(agent.name, elapsed_ms)
                 self._audit(action, "ALLOW", desc)
                 results.append(out)
-            except Exception as exc:  # isolamento de falhas + circuit breaker
+            except Exception as exc:  # isolamento de falhas + circuit breaker + MINIX 3 Reincarnation Server
                 elapsed_ms = (time.monotonic() - t0) * 1000.0
                 err_txt = "%s: %s" % (type(exc).__name__, exc)
                 self.supervisor.record_failure(agent.name, elapsed_ms, err_txt)
+                fmri = AGENT_FMRI_MAP.get(agent.name, "svc:/onix/policy-engine:default")
+                try:
+                    svc_res = self.smf.report_fault(fmri, err_txt[:60])
+                    self.event_bus.publish(
+                        "smf.%s" % svc_res["state"],
+                        {"fmri": fmri, "reincarnations": svc_res["reincarnations"], "agent": agent.name},
+                    )
+                except Exception:
+                    pass
                 msg = "[ERRO] %s" % err_txt
                 self._audit(action, "ERROR", err_txt)
                 results.append(msg)

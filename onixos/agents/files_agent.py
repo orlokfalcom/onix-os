@@ -312,7 +312,7 @@ class FilesAgent(BaseAgent):
         """Navega/le a arvore virtual 9P 'Everything is a File' (estilo Plan 9 / 9front)."""
         from onixos.core.plan9_vfs import Plan9VirtualFS
 
-        vfs = Plan9VirtualFS(config=self.config)
+        vfs = Plan9VirtualFS(config=self.config, router_ref=getattr(self, "_router_ref", None))
         try:
             return vfs.read(vpath or "/onix")
         except PermissionError as exc:

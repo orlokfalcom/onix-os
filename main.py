@@ -1497,7 +1497,75 @@ def run_selftest() -> int:
             )
 
         check("v2.3 GitHub OS Patterns (seL4 Caps, Flatcar Ignition, Haiku BFS, Asterinas TCB, GrapheneOS Ed25519, bootc)", t_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene)
+        def t_v25_live_router_enforcement_smf_doctor10_and_auditoria_unix():
+            from onixos.agents.base_agent import BaseAgent
+
+            class _FlakyAgent(BaseAgent):
+                name = "flaky"
+                description = "agente de teste de auto-cura SMF/MINIX"
+                capabilities = {"boom"}
+
+                def do_boom(self):
+                    raise RuntimeError("falha simulada")
+
+            td_e = os.path.join(tmpdir_root, "v25_live_enforce")
+            os.makedirs(td_e, exist_ok=True)
+            e_cfg = Config(
+                audit_log_path=os.path.join(td_e, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_e, "f.json"),
+                canary_db_path=os.path.join(td_e, "c.json"),
+            )
+            e_pol = PermissionPolicy(domain="work", role="operator")
+            e_al = AuditLog(e_cfg.audit_log_path)
+            ags = build_agents(e_cfg, audit_log=e_al, policy=e_pol)
+            ags.append(_FlakyAgent(e_cfg))
+            e_rt = Router(ags, e_pol, audit_log=e_al)
+
+            # 1) seL4 capability enforcement no Router
+            sample_f = os.path.join(td_e, "cap_doc.txt")
+            with open(sample_f, "w", encoding="utf-8") as fh:
+                fh.write("conteudo_sel4_ok\n")
+            c_root = e_rt.cap_broker.mint("files", "read", resource_prefix=td_e, ttl_seconds=60, max_uses=3)
+            c_child = e_rt.cap_broker.delegate(c_root["id"], resource_prefix=td_e, ttl_seconds=30, max_uses=2)
+            ok_cap_run = e_rt.execute(Intent("cap", "", [Action("files", "read", {"path": sample_f, "_cap_token": c_child})]))
+            e_rt.cap_broker.revoke(c_root["id"])
+            rev_cap_run = e_rt.execute(Intent("cap", "", [Action("files", "read", {"path": sample_f, "_cap_token": c_child})]))
+
+            # 2) SMF + MINIX 3 Reincarnation Server ao vivo em falhas de agente
+            e_rt.execute(Intent("flaky", "", [Action("flaky", "boom", {})]))
+            smf_after_fault = e_rt.smf._services["svc:/onix/policy-engine:default"]["reincarnations"]
+
+            # 3) Plan 9 9P vivo + System Doctor 10 Pilares + @auditoria-unix
+            o_9p_pl = e_rt.execute(StubCore().interpret("9p /onix/pledge"))
+            o_9p_dt = e_rt.execute(StubCore().interpret("9p /onix/dtrace"))
+            o_doc10 = e_rt.execute(StubCore().interpret("sistema doctor"))
+            o_ux_plan = e_rt.execute(PromptEngine().interpret(StubCore(), "@auditoria-unix"))
+
+            # 4) OpenBSD pledge(2) + FreeBSD Capsicum enforcement real no Router
+            e_rt.pledge("stdio rpath")
+            wr_blocked = e_rt.execute(
+                Intent("wr", "", [Action("files", "write", {"path": sample_f, "content": "x"})]),
+                confirm_fn=lambda _a: True,
+            )
+            e_rt.enter_capsicum()
+            net_blocked = e_rt.execute(StubCore().interpret("rede interfaces"))
+
+            return (
+                "conteudo_sel4_ok" in ok_cap_run
+                and "[NEGADO] seL4 capability" in rev_cap_run
+                and smf_after_fault >= 1
+                and "PledgeUnveilGuard" in o_9p_pl
+                and "DTrace Dynamic Probes" in o_9p_dt
+                and "total=10" in o_doc10
+                and "Veriexec / SSV SHA-256" in o_doc10
+                and "TCB / SMF / Pledge" in o_doc10
+                and "Atestacao Remota Ed25519" in o_ux_plan
+                and "[NEGADO] pledge(2)" in wr_blocked
+                and "[NEGADO] pledge(2)" in net_blocked
+            )
+
         check("v2.4 Unix/BSD Patterns (OpenBSD Pledge/Unveil, FreeBSD Capsicum, NetBSD Veriexec, illumos SMF/DTrace, MINIX, Plan 9 9P)", t_v24_unix_bsd_pledge_veriexec_smf_plan9_dtrace)
+        check("v2.5 Live Router Enforcement (Pledge/Capsicum, seL4 _cap_token, SMF Reincarnation, 9P Vivo, Doctor 10 Pilares, @auditoria-unix)", t_v25_live_router_enforcement_smf_doctor10_and_auditoria_unix)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

@@ -456,6 +456,50 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("DTrace Dynamic Probes", rt.execute(st.interpret("dtrace")))
         self.assertIn("Arquitetura Unix / BSD", rt.execute(st.interpret("unix")))
 
+    def test_v25_live_router_enforcement_doctor10_and_auditoria_unix(self):
+        from onixos.agents.base_agent import BaseAgent
+        from onixos.core.intent import Action, Intent
+        from onixos.core.prompt_engine import PromptEngine
+        from onixos.core.stub_core import StubCore
+
+        class _BoomAgent(BaseAgent):
+            name = "boom"
+            description = "teste SMF"
+            capabilities = {"fail"}
+
+            def do_fail(self):
+                raise RuntimeError("boom")
+
+        pol = PermissionPolicy(domain="work", role="operator")
+        ags = build_agents(self.cfg, audit_log=self.audit, policy=pol)
+        ags.append(_BoomAgent(self.cfg))
+        rt = Router(ags, pol, audit_log=self.audit)
+
+        sf = os.path.join(self.tmpdir, "cap.txt")
+        with open(sf, "w", encoding="utf-8") as fh:
+            fh.write("sel4_live_ok\n")
+        root_c = rt.cap_broker.mint("files", "read", resource_prefix=self.tmpdir, ttl_seconds=60, max_uses=3)
+        child_c = rt.cap_broker.delegate(root_c["id"], resource_prefix=self.tmpdir, ttl_seconds=30, max_uses=2)
+        self.assertIn("sel4_live_ok", rt.execute(Intent("c", "", [Action("files", "read", {"path": sf, "_cap_token": child_c})])))
+        rt.cap_broker.revoke(root_c["id"])
+        self.assertIn("[NEGADO] seL4 capability", rt.execute(Intent("c", "", [Action("files", "read", {"path": sf, "_cap_token": child_c})])))
+
+        rt.execute(Intent("f", "", [Action("boom", "fail", {})]))
+        self.assertGreaterEqual(rt.smf._services["svc:/onix/policy-engine:default"]["reincarnations"], 1)
+
+        st = StubCore()
+        doc10 = rt.execute(st.interpret("sistema doctor"))
+        self.assertIn("total=10", doc10)
+        self.assertIn("Veriexec / SSV SHA-256", doc10)
+        self.assertIn("TCB / SMF / Pledge", doc10)
+        self.assertIn("PledgeUnveilGuard", rt.execute(st.interpret("9p /onix/pledge")))
+        self.assertIn("Atestacao Remota Ed25519", rt.execute(PromptEngine().interpret(st, "@auditoria-unix")))
+
+        rt.pledge("stdio rpath")
+        self.assertIn("[NEGADO] pledge(2)", rt.execute(Intent("w", "", [Action("files", "write", {"path": sf, "content": "x"})]), confirm_fn=lambda _a: True))
+        rt.enter_capsicum()
+        self.assertIn("[NEGADO] pledge(2)", rt.execute(st.interpret("rede interfaces")))
+
 
 if __name__ == "__main__":
     unittest.main()

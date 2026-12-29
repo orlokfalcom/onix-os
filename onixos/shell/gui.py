@@ -1753,7 +1753,7 @@ class OnixDesktop:
             _, _, txt_net = make_tab("Rede & Portas")
             _, _, txt_hw = make_tab("Hardware & Discos")
             _, _, txt_l7 = make_tab("Firewall L7 & eBPF")
-            _, _, txt_sup = make_tab("Supervisor & EventBus")
+            _, _, txt_sup = make_tab("Supervisor, SMF & DTrace")
 
             pbar = tk.Frame(f_proc, bg=p["surface"])
             pbar.pack(fill=tk.X, before=h_proc)
@@ -1802,7 +1802,16 @@ class OnixDesktop:
                 run_action_async("process", "ports_map", {}, "portas/PID", lambda o1: run_action_async("network", "firewall_status", {}, "firewall", lambda o2: run_action_async("network", "vpn_wifi", {}, "VPN/Wi-Fi", lambda o3: run_action_async("network", "interfaces", {}, "interfaces", lambda o4: insert_colored(txt_net, o2 + "\n\n" + o3 + "\n\n" + o1 + "\n\n" + o4 + "\n", clear=True)))))
                 run_action_async("hardware", "inventory", {}, "inventario", lambda o1: run_action_async("hardware", "storage_health", {}, "discos", lambda o2: run_action_async("hardware", "power_status", {}, "energia", lambda o3: run_action_async("hardware", "media_bt", {}, "audio/BT", lambda o4: run_action_async("hardware", "usb_audit", {}, "USB", lambda o5: insert_colored(txt_hw, o1 + "\n\n" + o2 + "\n\n" + o3 + "\n\n" + o4 + "\n\n" + o5 + "\n", clear=True))))))
                 run_action_async("network", "l7_status", {}, "firewall L7", lambda o1: run_action_async("defense", "runtime_watch", {}, "eBPF watch", lambda o2: insert_colored(txt_l7, o1 + "\n\n" + o2 + "\n", clear=True)))
-                sup_txt = self.router.supervisor.report(self.router.agents.keys()) + "\n\n=== Ultimos Eventos (EventBus) ===\n"
+                sup_txt = (
+                    self.router.supervisor.report(self.router.agents.keys())
+                    + "\n\n"
+                    + self.router.smf.format_svcs()
+                    + "\n\n=== OpenBSD Pledge / seL4 Caps (Router Vivo) ===\n  "
+                    + self.router.pledge_guard.summary()
+                    + "\n  "
+                    + self.router.cap_broker.summary()
+                    + "\n\n=== Ultimos Eventos (EventBus) ===\n"
+                )
                 for ev in self.router.event_bus.recent(15):
                     sup_txt += "  %s [%-16s] %s\n" % (ev["ts"], ev["topic"], ev["payload"])
                 insert_colored(txt_sup, sup_txt, clear=True)
@@ -1873,7 +1882,7 @@ class OnixDesktop:
 
             for lbl, fn in (
                 ("Relatorio Executivo", lambda: run_sec("defense", "security_report", {"fmt": "text"}, "Relatorio Executivo")),
-                ("System Doctor (8 Pilares)", lambda: run_sec("system", "doctor", {}, "System Doctor")),
+                ("System Doctor (10 Pilares)", lambda: run_sec("system", "doctor", {}, "System Doctor (10 Pilares)")),
                 ("Imutabilidade & Geracoes", lambda: run_sec("system", "immutability_audit", {}, "Imutabilidade A/B")),
                 ("Identidade PAM & FIDO2", lambda: run_sec("defense", "identity_audit", {}, "Identidade PAM/FIDO2")),
                 ("Telemetria SOC & eBPF", lambda: run_sec("defense", "telemetry_soc", {}, "Telemetria SOC/eBPF")),
@@ -2459,7 +2468,7 @@ class OnixDesktop:
                 ("[APP] Central de Ajuda & Guias", lambda: launch_app("help")),
                 ("[WM]  Organizar Janelas em Cascata", lambda: (close_popups(), wm.arrange_cascade())),
                 ("[WM]  Organizar Janelas Lado a Lado (Tile)", lambda: (close_popups(), wm.arrange_tile())),
-                ("[DOCTOR] Executar System Doctor (8 Pilares)", lambda: (close_popups(), open_terminal("sistema doctor"))),
+                ("[DOCTOR] Executar System Doctor (10 Pilares)", lambda: (close_popups(), open_terminal("sistema doctor"))),
                 ("[GEN]    Imutabilidade A/B & Geracoes NixOS", lambda: (close_popups(), open_terminal("imutabilidade"))),
                 ("[PAM]    Auditoria de Identidade PAM & FIDO2", lambda: (close_popups(), open_terminal("identidade"))),
                 ("[SOC]    Telemetria SOC/eBPF & Anomalias", lambda: (close_popups(), open_terminal("telemetria"))),

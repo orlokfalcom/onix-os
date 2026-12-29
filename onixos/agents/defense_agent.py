@@ -865,6 +865,8 @@ class DefenseAgent(BaseAgent):
     def do_pledge_status(self) -> str:
         from onixos.security.unix_pledge import PledgeUnveilGuard
 
+        rref = getattr(self, "_router_ref", None)
+        live_guard = getattr(rref, "pledge_guard", None)
         dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
         guard = PledgeUnveilGuard(domain=dom)
         root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -878,13 +880,15 @@ class DefenseAgent(BaseAgent):
             guard.pledge("stdio rpath wpath")
         except PermissionError:
             widen_blocked = True
-        return "\n".join([
+        lines = [
             "=== OpenBSD pledge(2) / unveil(2) + FreeBSD Capsicum ===",
-            "  %s" % guard.summary(),
+            "  Sessao Ativa (Router): %s" % (live_guard.summary() if live_guard else "nao conectado"),
+            "  Auto-Teste Isolado   : %s" % guard.summary(),
             "  Acao leitura (rpath) : [%s] %s" % ("OK" if ok_rd else "FAIL", m_rd),
             "  Acao escrita (wpath) : [%s] %s" % ("BLOQUEADO" if not ok_wr else "ERRO", m_wr),
             "  Ampliacao monotonica : [%s] re-aquisicao de promessa descartada bloqueada" % ("BLOQUEADO" if widen_blocked else "ERRO"),
-        ])
+        ]
+        return "\n".join(lines)
 
     def do_veriexec_audit(self) -> str:
         from onixos.security.veriexec import VeriexecEngine

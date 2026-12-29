@@ -226,7 +226,7 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'System Doctor — Diagnóstico Profissional (8 Pilares)', cmd: 'sistema doctor' },
+    { label: 'System Doctor — Diagnóstico Profissional (10 Pilares)', cmd: 'sistema doctor' },
     { label: 'Leitura de Memória RAM, Swap & Armazenamento em Disco', cmd: 'memoria' },
     { label: 'Kali Linux SecOps & DFIR Suite (8 Categorias + Ferramentas)', cmd: 'kali' },
     { label: 'Kali: Auditoria de Portas Loopback (127.0.0.1)', cmd: 'kali ports 127.0.0.1' },
@@ -249,6 +249,8 @@
     { label: 'Plan 9 Namespace Virtual 9P (/onix)', cmd: '9p /onix' },
     { label: 'DTrace Sondas Dinâmicas & Histograma quantize()', cmd: 'dtrace' },
     { label: 'Auditoria de Arquitetura Unix / BSD / POSIX', cmd: 'unix' },
+    { label: 'Plano Unix/BSD Completo: @auditoria-unix', cmd: '@auditoria-unix' },
+    { label: 'Plan 9 9P: Estado Vivo Pledge (/onix/pledge)', cmd: '9p /onix/pledge' },
     { label: 'DNS Criptografado (DoH / DoT)', cmd: 'rede doh' },
     { label: 'Política VPN Kill-Switch', cmd: 'rede killswitch' },
     { label: 'Postura de Domínio Gaming / GPU (Vulkan/DX12)', cmd: 'gaming' },
@@ -417,7 +419,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.4.0 // CONCEPT SPATIAL SHELL + UNIX/BSD PATTERNS (13 Agentes)\n' +
+    '  ONIX OS v2.5.0 // CONCEPT SPATIAL SHELL + UNIX/BSD LIVE ENFORCEMENT\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );
