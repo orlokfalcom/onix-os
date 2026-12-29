@@ -161,6 +161,13 @@ MCP_TOOLS_SPEC = (
         "verb": "ips_status",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "onix_verify_ir_pack",
+        "description": "Verifica assinatura Ed25519 e hashes SHA-256 de um Pacote Forense IR (.zip) sob File Jail.",
+        "agent": "defense",
+        "verb": "verify_incident_bundle",
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    },
 )
 
 MCP_RESOURCES_SPEC = (

@@ -161,6 +161,64 @@ class TestCyberDefenseRedTeam(unittest.TestCase):
         finally:
             hub.shutdown()
 
+    def test_v55_behavioral_anti_ransomware_and_signed_forensic_ir_bundle(self):
+        import zipfile
+        from onixos.security.forensic_bundle import verify_incident_bundle
+
+        hub = OnixSystemHub.boot(self.cfg)
+        try:
+            # 0) Extensao hostil de ransomware (.lockbit) bloqueia instantaneamente em 1 tentativa
+            ext_out = hub.router.active_defense.inspect_file_mutation("move", target_path="contrato.pdf.lockbit")
+            self.assertTrue(ext_out["blocked"])
+            hub.router.active_defense.release_lockdown()
+
+            # 1) Ataque comportamental de ransomware: rajada de 12 escritas rapidas -> 12a bloqueada com Auto-Lockdown!
+            blocked_msg = ""
+            for i in range(12):
+                fp = os.path.join(self.tmpdir, "victim_%d.txt" % i)
+                _, out = hub.run("escrever %s : payload_ransom_%d" % (fp, i), confirm_fn=lambda _a: True)
+                if "[LOCKDOWN-RANSOMWARE]" in out:
+                    blocked_msg = out
+            self.assertIn("[LOCKDOWN-RANSOMWARE]", blocked_msg)
+            self.assertTrue(hub.router.active_defense.lockdown_active)
+            self.assertEqual(hub.router.active_defense.status()["defcon"], 1)
+
+            # 2) Mesmo em DEFCON 1 (LOCKDOWN), analista pode exportar Pacote Forense IR Assinado (Ed25519) sob s/N
+            ir_zip = os.path.join(self.tmpdir, "incident_evidences.zip")
+            _, exp_cancel = hub.run("forense-pack " + ir_zip, confirm_fn=lambda _a: False)
+            self.assertIn("[CANCELADO]", exp_cancel)
+            _, exp_ok = hub.run("forense-pack " + ir_zip, confirm_fn=lambda _a: True)
+            self.assertIn("[OK] Pacote Forense IR Assinado", exp_ok)
+            self.assertTrue(os.path.isfile(ir_zip))
+
+            # 3) Verificacao valida via CLI + MCP 19a ferramenta (onix_verify_ir_pack)
+            _, ver_ok = hub.run("forense-verificar " + ir_zip)
+            self.assertIn("Cadeia de Custodia Forense VALIDA", ver_ok)
+
+            mcp = OnixMCPServer(hub, allow_mutations=False)
+            tools = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+            self.assertGreaterEqual(len(tools), 19)
+            r_mcp_ver = mcp.handle_request({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "onix_verify_ir_pack", "arguments": {"path": ir_zip}},
+            })
+            self.assertFalse(r_mcp_ver["result"]["isError"])
+            self.assertIn("VALIDA", r_mcp_ver["result"]["content"][0]["text"])
+
+            # 4) Adulteracao de 1 evidencia dentro do ZIP deve ser detectada imediatamente!
+            tampered_zip = os.path.join(self.tmpdir, "tampered_ir.zip")
+            with zipfile.ZipFile(ir_zip, "r") as zin, zipfile.ZipFile(tampered_zip, "w") as zout:
+                for name in zin.namelist():
+                    blob = zin.read(name)
+                    if name == "ips_status.json":
+                        blob = blob + b"\n// TAMPERED"
+                    zout.writestr(name, blob)
+            ver_bad = verify_incident_bundle(tampered_zip)
+            self.assertFalse(ver_bad["ok"])
+            self.assertIn("adulterado:ips_status.json", ver_bad["mismatches"])
+        finally:
+            hub.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

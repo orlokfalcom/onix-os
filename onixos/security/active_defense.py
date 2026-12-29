@@ -12,11 +12,13 @@ Contra-medidas defensivas em tempo real (100% Python stdlib, zero dependencias):
 """
 
 import base64
+import math
 import re
 import threading
 import time
 import unicodedata
 import urllib.parse
+from collections import Counter
 
 BIDI_AND_ZW = frozenset({
     "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
@@ -185,18 +187,116 @@ def deep_threat_scan(text: str) -> dict:
     }
 
 
-class ActiveDefenseEngine:
-    """Motor IDS/IPS ativo com escala DEFCON 5..1 e Auto-Lockdown em ataques repetidos."""
+RANSOMWARE_EXTENSIONS = (
+    ".locked",
+    ".encrypted",
+    ".crypt",
+    ".crypted",
+    ".wnry",
+    ".wcry",
+    ".lockbit",
+    ".ryuk",
+    ".blackcat",
+    ".akira",
+    ".ransom",
+)
 
-    def __init__(self, window_seconds: float = 300.0, lockdown_threshold: int = 75):
+
+class ActiveDefenseEngine:
+    """Motor IDS/IPS ativo com escala DEFCON 5..1, Anti-Ransomware Comportamental e Auto-Lockdown."""
+
+    def __init__(
+        self,
+        window_seconds: float = 300.0,
+        lockdown_threshold: int = 75,
+        ransomware_burst_window: float = 5.0,
+        ransomware_burst_limit: int = 12,
+        ransomware_entropy_threshold: float = 7.5,
+    ):
         self.window_seconds = float(window_seconds)
         self.lockdown_threshold = int(lockdown_threshold)
+        self.ransomware_burst_window = float(ransomware_burst_window)
+        self.ransomware_burst_limit = int(ransomware_burst_limit)
+        self.ransomware_entropy_threshold = float(ransomware_entropy_threshold)
         self._lock = threading.RLock()
         self._events = []
+        self._mutation_times = []
         self._lockdown = False
         self._lockdown_reason = ""
         self._lockdown_since_utc = ""
         self._total_blocked = 0
+
+    @staticmethod
+    def _shannon_entropy(data: bytes) -> float:
+        if not data:
+            return 0.0
+        n = float(len(data))
+        counts = Counter(data)
+        return -sum((c / n) * math.log2(c / n) for c in counts.values())
+
+    def inspect_file_mutation(
+        self,
+        verb: str,
+        target_path: str = "",
+        content: str = "",
+        event_bus=None,
+    ) -> dict:
+        """Detector comportamental anti-ransomware (extensao hostil + alta entropia + rajada)."""
+        low_path = str(target_path or "").strip().lower()
+        for bad_ext in RANSOMWARE_EXTENSIONS:
+            if low_path.endswith(bad_ext):
+                res = self.record_incident(
+                    "ransomware_extension_target",
+                    "CRITICAL",
+                    "%s em alvo com extensao de ransomware (%s)" % (verb, bad_ext),
+                    source="ransomware_guard",
+                    event_bus=event_bus,
+                )
+                self.trigger_lockdown(
+                    "Anti-Ransomware: extensao hostil (%s) bloqueada preventivamente" % bad_ext,
+                    event_bus=event_bus,
+                )
+                return {"blocked": True, "reason": "extensao de ransomware (%s)" % bad_ext, "incident": res}
+
+        now = time.monotonic()
+        with self._lock:
+            cutoff = now - self.ransomware_burst_window
+            self._mutation_times = [t for t in self._mutation_times if t >= cutoff]
+            self._mutation_times.append(now)
+            burst_count = len(self._mutation_times)
+
+        raw_b = content.encode("utf-8", errors="ignore") if isinstance(content, str) else bytes(content or b"")
+        ent = self._shannon_entropy(raw_b) if len(raw_b) >= 256 else 0.0
+
+        if ent >= self.ransomware_entropy_threshold:
+            res = self.record_incident(
+                "ransomware_high_entropy_write",
+                "CRITICAL",
+                "%s em %s (entropia=%.2f bits/byte)" % (verb, target_path[:60], ent),
+                source="ransomware_guard",
+                event_bus=event_bus,
+            )
+            self.trigger_lockdown(
+                "Anti-Ransomware: escrita de alta entropia (%.2f bits/byte) bloqueada" % ent,
+                event_bus=event_bus,
+            )
+            return {"blocked": True, "reason": "alta entropia (%.2f bits/byte)" % ent, "incident": res}
+
+        if burst_count >= self.ransomware_burst_limit:
+            res = self.record_incident(
+                "ransomware_burst_behavior",
+                "CRITICAL",
+                "%d mutacoes em %.0fs (ultimo=%s)" % (burst_count, self.ransomware_burst_window, target_path[:50]),
+                source="ransomware_guard",
+                event_bus=event_bus,
+            )
+            self.trigger_lockdown(
+                "Anti-Ransomware: rajada de %d mutacoes de arquivo em %.0fs" % (burst_count, self.ransomware_burst_window),
+                event_bus=event_bus,
+            )
+            return {"blocked": True, "reason": "rajada comportamental (%d mutacoes)" % burst_count, "incident": res}
+
+        return {"blocked": False, "burst_count": burst_count, "entropy": round(ent, 3)}
 
     def _prune_locked(self, now: float) -> None:
         cutoff = now - self.window_seconds
@@ -266,6 +366,7 @@ class ActiveDefenseEngine:
             self._lockdown_reason = ""
             self._lockdown_since_utc = ""
             self._events.clear()
+            self._mutation_times.clear()
         if event_bus is not None:
             event_bus.publish("ips.release", {"status": "normal"})
         return self.status()

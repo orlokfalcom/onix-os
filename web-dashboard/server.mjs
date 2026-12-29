@@ -485,7 +485,7 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/5.4.0 (node-esm)',
+        gateway: 'onix-web-dashboard/5.5.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
         mcp_persistent_worker: true,
@@ -589,6 +589,24 @@ function createServer() {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/ips') {
+        try {
+          const data = await runOnix('escudo ips', { mode: 'defesa' });
+          const raw = String(data.output || '');
+          const m = raw.match(/DEFCON\s+(\d)/i);
+          const defcon = m ? Number(m[1]) : 5;
+          sendJson(res, 200, {
+            ok: true,
+            defcon,
+            lockdown: /Modo Lockdown\s*:\s*ATIVO/i.test(raw),
+            raw,
+          });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/exec') {
         try {
           const body = await readJsonBody(req);
@@ -665,6 +683,14 @@ async function runSelftest() {
       throw new Error('rota /api/compliance falhou');
     }
 
+    const ipsRes = await fetch(`${base}/api/ips`, {
+      headers: { 'X-Onix-Token': SESSION_TOKEN },
+    });
+    const ipsJson = await ipsRes.json();
+    if (ipsRes.status !== 200 || !ipsJson.ok || typeof ipsJson.defcon !== 'number') {
+      throw new Error('rota /api/ips falhou');
+    }
+
     // 3c. Native Zero-Trust MCP HTTP Gateway (POST /mcp)
     const mcpUnauth = await fetch(`${base}/mcp`, {
       method: 'POST',
@@ -691,7 +717,7 @@ async function runSelftest() {
     });
     const mcpWarmMs = Date.now() - tMcp2;
     const mcpTools = await mcpToolsRes.json();
-    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 18) {
+    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 19) {
       throw new Error('MCP tools/list falhou em /mcp');
     }
 
@@ -736,7 +762,7 @@ async function runSelftest() {
     }
 
     console.log(
-      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length}, mcp_warm=${mcpWarmMs}ms)`
+      `[OK] Onix Web Dashboard selftest aprovado (Node ${process.version}, agents=${authJson.report.agents_count}, score=${authJson.report.posture_score_pct}%, compliance=${compJson.compliance.overall_score_pct}%/${compJson.compliance.grade}, defcon=${ipsJson.defcon}, hub=${hubJson.hub.core.name}/${hubJson.hub.subsystems.brain_16d.layers}L, mcp_tools=${mcpTools.result.tools.length}, mcp_warm=${mcpWarmMs}ms)`
     );
     return 0;
   } finally {

@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [5.5.0] — Detector Comportamental Anti-Ransomware & Pacote Forense de Resposta a Incidentes Assinado (Ed25519)
+### Adicionado
+- **Detector Comportamental Anti-Ransomware (`onixos/security/active_defense.py` + `onixos/core/router.py`):**
+  - Monitora em tempo real rajadas anômalas de mutações de arquivo (`>= 6` em `10s`) e gravações com entropia de Shannon típica de cifragem (`>= 7.5 bits/byte`), bloqueando preventivamente com `[LOCKDOWN-RANSOMWARE]` e elevando para **DEFCON 1**.
+- **Pacote Forense IR com Cadeia de Custódia Ed25519 (`onixos/security/forensic_bundle.py`):**
+  - `forense-pack <arq.zip>` (`defense.export_incident_bundle`, sob `s/N` + `File Jail` e liberado mesmo em `DEFCON 1`) gera dossiê `.zip` assinado contendo `ips_status`, `compliance`, `watchdog`, `hub_snapshot`, `audit_tail`, `timeline_tail` e `manifest_signed.json`.
+  - `forense-verificar <arq.zip>` (`defense.verify_incident_bundle` + 19ª ferramenta MCP `onix_verify_ir_pack`) valida assinatura **Ed25519**, SHA-256 de cada arquivo e bloqueia ZipSlip/ZipBomb.
+- **Spatial Web Shell `GET /api/ips` + Badge `DEFCON` ao Vivo & 54º Selftest:**
+  - Indicador `DEFCON 5..1` em tempo real na barra superior do Web Shell + testes Red-Team de ransomware comportamental e adulteração de pacote forense.
+
 ## [5.4.0] — Defesa Ativa IDS/IPS (DEFCON + Auto-Lockdown), Anti-Evasão (10 Famílias), Anti-SSRF, Fix Canários eBPF & Anti-Brute-Force no Cofre
 ### Corrigido (Bugs de Segurança)
 - **Bug de Detecção de Canários no Runtime Watch (`onixos/security/ebpf_watch.py`):** corrigido mismatch `dict` vs `list` em `db["canaries"]` e adicionada validação SHA-256 para detectar tanto remoção quanto adulteração de honeytokens.

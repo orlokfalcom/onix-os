@@ -1,6 +1,6 @@
 {
   "schema": "onix-brain-plasticity/1.0",
-  "consolidated_utc": "2026-12-29T15:42:36Z",
+  "consolidated_utc": "2026-12-29T15:48:47Z",
   "session_passes": 1,
   "hebbian": {
     "semantica": 0.0,
@@ -14,15 +14,15 @@
     "ciber_imunidade": 0.0,
     "evolucao_quantica": 0.0,
     "memoria_episodica": 0.0,
-    "motora_procedural": 0.0588,
+    "motora_procedural": 0.0864,
     "atencao_saliencia": 0.0,
     "motivacao_recompensa": 0.0,
     "interocepcao_homeostase": 0.0,
     "imaginacao_dmn": 0.0
   },
   "neuromodulators": {
-    "DA": 0.93,
-    "ACh": 0.77,
+    "DA": 0.935,
+    "ACh": 0.775,
     "NE": 0.92
   }
 }

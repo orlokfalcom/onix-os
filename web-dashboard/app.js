@@ -70,11 +70,20 @@
 
   async function refreshReport() {
     try {
-      const [res, hubRes] = await Promise.all([
+      const [res, hubRes, ipsRes] = await Promise.all([
         fetch('/api/report', { headers: { 'X-Onix-Token': TOKEN } }),
         fetch('/api/hub', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
+        fetch('/api/ips', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
       ]);
       const data = await res.json();
+      if (ipsRes && ipsRes.ok) {
+        const idata = await ipsRes.json().catch(() => null);
+        const dEl = document.getElementById('badge-defcon');
+        if (dEl && idata && idata.ok) {
+          dEl.textContent = idata.lockdown ? `DEFCON 1 (LOCKDOWN)` : `DEFCON ${idata.defcon}`;
+          dEl.className = `pill ${idata.defcon <= 2 || idata.lockdown ? 'pill-warn' : 'pill-ok'}`;
+        }
+      }
       if (hubRes && hubRes.ok) {
         const hdata = await hubRes.json().catch(() => null);
         const h = hdata && hdata.ok ? hdata.hub : null;
@@ -276,8 +285,9 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v5.4 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
-    { label: 'Active Defense IDS/IPS — Nível DEFCON & Auto-Lockdown', cmd: 'escudo ips' },
+    { label: 'Hub Unificado v5.5 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Active Defense IDS/IPS — DEFCON, Anti-Ransomware & Auto-Lockdown', cmd: 'escudo ips' },
+    { label: 'Pacote Forense IR — Verificar Cadeia de Custódia Ed25519', cmd: 'forense-verificar onix_ir_bundle.zip' },
     { label: 'Plan 9 9P: /onix/ips (Estado IDS/IPS)', cmd: '9p /onix/ips' },
     { label: 'Conformidade Internacional — NIST SP 800-207 / OWASP / ISO 27001 / CIS v8', cmd: 'compliance' },
     { label: 'Plano Executivo CISO — @auditoria-executiva', cmd: '@auditoria-executiva' },
@@ -492,7 +502,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v5.4.0 // ACTIVE CYBER DEFENSE IPS, TIME-TRAVEL & MCP (18)\n' +
+    '  ONIX OS v5.5.0 // ANTI-RANSOMWARE IPS, FORENSIC IR PACK & MCP (19)\n' +
     '  Dica: Ctrl+K Command Palette | COMP, TIME ou MCP no Dock | OFFICE.\n' +
     '====================================================================\n'
   );

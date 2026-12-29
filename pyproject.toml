@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onix-os"
-version = "5.4.0"
+version = "5.5.0"
 description = "AI-Native Zero-Trust Operating System Layer with Time-Travel Rollback/Replay, Native MCP Kernel, 16D Brain, Office Pro and Standalone Installer"
 readme = "README.md"
 license = { file = "LICENSE" }

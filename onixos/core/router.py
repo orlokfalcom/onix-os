@@ -46,6 +46,8 @@ LOCKDOWN_SAFE_VERBS = frozenset({
     "pledge_status",
     "veriexec_audit",
     "plan9_read",
+    "export_incident_bundle",
+    "verify_incident_bundle",
 })
 
 
@@ -220,6 +222,24 @@ class Router:
                     requires_confirm=action.requires_confirm,
                     description=action.description,
                 )
+
+            # Detector comportamental Anti-Ransomware em tempo real (rajada de mutacoes + alta entropia)
+            if exec_action.agent == "files" and exec_action.verb in ("write", "move"):
+                a_args = exec_action.args or {}
+                rw_res = self.active_defense.inspect_file_mutation(
+                    exec_action.verb,
+                    target_path=str(a_args.get("path") or a_args.get("dst") or ""),
+                    content=str(a_args.get("content") or ""),
+                    event_bus=self.event_bus,
+                )
+                if rw_res.get("blocked"):
+                    msg = "[LOCKDOWN-RANSOMWARE] %s bloqueado preventivamente (%s). Use 'timeline' + 'rollback' se necessario." % (
+                        desc, rw_res.get("reason", "comportamento anomalo")
+                    )
+                    self._audit(exec_action, "DENY", "ransomware_guard:" + str(rw_res.get("reason", "")))
+                    self._record_tt(exec_action, "DENY", 0.0, None, msg)
+                    results.append(msg)
+                    continue
 
             pre_snaps = []
             if self.time_travel is not None:

@@ -44,6 +44,7 @@ HELP_TEXT = (
     "  cabecalho <arquivo>\n"
     "Contra-espionagem e contra-medidas:\n"
     "  escudo isca [pasta] | verificar | analisar <texto> | persistencia | exfiltracao | matriz | ips | lockdown | liberar\n"
+    "  forense-pack <arq.zip> | forense-verificar <arq.zip>\n"
     "Base Linux / hardening / forense:\n"
     "  linux info | servicos | kernel | forense | privacidade | recursos | systemd | compat\n"
     "Prompts avancados:\n"
@@ -832,6 +833,13 @@ class StubCore(AICore):
         elif cmd in ("ips", "defcon"):
             intent.reply = "Consultando Motor IDS/IPS Ativo (DEFCON / Auto-Lockdown)..."
             intent.actions.append(Action("shield", "ips_status", {}, description="status IPS ativo"))
+        elif cmd in ("forense-pack", "ir-pack"):
+            out_z = rest.strip() or "onix_ir_bundle.zip"
+            intent.reply = "Exportando Pacote Forense IR Assinado (Ed25519) para %s..." % out_z
+            intent.actions.append(Action("defense", "export_incident_bundle", {"path": out_z}, description="exportar pacote forense %s" % out_z))
+        elif cmd in ("forense-verificar", "ir-verify") and rest:
+            intent.reply = "Verificando Cadeia de Custodia Ed25519 + SHA-256 de %s..." % rest
+            intent.actions.append(Action("defense", "verify_incident_bundle", {"path": rest}, description="verificar pacote forense %s" % rest))
         elif cmd == "linux":
             sub = rest.split()[0].lower() if rest else "info"
             mapping = {

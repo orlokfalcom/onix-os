@@ -2233,7 +2233,57 @@ def run_selftest() -> int:
                 hub.shutdown()
 
         check("v5.3 Persistent Ed25519 Time-Travel + Prune, Hybrid 64D Memory + REM Auto-Save & Desktop Widgets", t_v53_persistent_ed25519_prune_hybrid64d_rem_autosave_and_widgets)
+        def t_v55_anti_ransomware_burst_and_signed_forensic_ir_bundle():
+            import zipfile
+            from onixos.core.mcp_server import OnixMCPServer
+            from onixos.core.system_hub import OnixSystemHub
+            from onixos.security.forensic_bundle import verify_incident_bundle
+
+            td_55 = os.path.join(tmpdir_root, "v55_ir_ransom")
+            os.makedirs(td_55, exist_ok=True)
+            c55 = Config(
+                audit_log_path=os.path.join(td_55, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_55, "f.json"),
+                canary_db_path=os.path.join(td_55, "c.json"),
+                file_jail_roots=[td_55],
+            )
+            hub = OnixSystemHub.boot(c55)
+            try:
+                blocked = ""
+                for i in range(12):
+                    fp = os.path.join(td_55, "f_%d.txt" % i)
+                    _, o = hub.run("escrever %s : dado_%d" % (fp, i), confirm_fn=lambda _a: True)
+                    if "[LOCKDOWN-RANSOMWARE]" in o:
+                        blocked = o
+                ir_zip = os.path.join(td_55, "ir_pack.zip")
+                _, o_exp = hub.run("forense-pack " + ir_zip, confirm_fn=lambda _a: True)
+                _, o_ver = hub.run("forense-verificar " + ir_zip)
+
+                bad_zip = os.path.join(td_55, "ir_tampered.zip")
+                with zipfile.ZipFile(ir_zip, "r") as zin, zipfile.ZipFile(bad_zip, "w") as zout:
+                    for nm in zin.namelist():
+                        data = zin.read(nm)
+                        if nm == "compliance.json":
+                            data += b" "
+                        zout.writestr(nm, data)
+                v_bad = verify_incident_bundle(bad_zip)
+
+                mcp = OnixMCPServer(hub, allow_mutations=False)
+                tools = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+                return (
+                    "[LOCKDOWN-RANSOMWARE]" in blocked
+                    and hub.router.active_defense.lockdown_active
+                    and "[OK] Pacote Forense IR Assinado" in o_exp
+                    and "Cadeia de Custodia Forense VALIDA" in o_ver
+                    and v_bad["ok"] is False
+                    and "adulterado:compliance.json" in v_bad["mismatches"]
+                    and len(tools) >= 19
+                )
+            finally:
+                hub.shutdown()
+
         check("v5.4 Active Cyber Defense IDS/IPS Auto-Lockdown, Anti-Evasion D8+, Anti-SSRF, Canary Watch Fix & Vault Anti-Brute-Force", t_v54_active_cyber_defense_ips_anti_evasion_ssrf_canaries_and_vault_bf)
+        check("v5.5 Behavioral Anti-Ransomware Guard, Signed Ed25519 Forensic IR Bundle & MCP 19 Tools", t_v55_anti_ransomware_burst_and_signed_forensic_ir_bundle)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

@@ -119,6 +119,8 @@ class DefenseAgent(BaseAgent):
         "otel_export",
         "runtime_watch",
         "compliance_audit",
+        "export_incident_bundle",
+        "verify_incident_bundle",
         "fleet_status",
         "fido2_status",
         "tcb_audit",
@@ -1030,3 +1032,41 @@ class DefenseAgent(BaseAgent):
         rref = getattr(self, "_router_ref", None)
         res = evaluate_compliance(hub=hub, config=self.config, router=rref, audit_log=self.audit_log)
         return format_compliance_report(res, fmt=fmt)
+
+    def do_export_incident_bundle(self, path: str = "onix_ir_bundle.zip") -> str:
+        from onixos.security.forensic_bundle import export_incident_bundle
+
+        target = _resolve(path or "onix_ir_bundle.zip")
+        if not target.lower().endswith(".zip"):
+            target += ".zip"
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        hub = getattr(self, "_hub_ref", None)
+        rref = getattr(self, "_router_ref", None)
+        res = export_incident_bundle(target, hub=hub, config=self.config, router=rref, audit_log=self.audit_log)
+        return "\n".join([
+            "[OK] Pacote Forense IR Assinado (Ed25519) exportado: %s (%d bytes)" % (res["path"], res["size_bytes"]),
+            "  Evidencias : %d arquivos | DEFCON %s | Compliance %.1f%%" % (res["evidences_count"], res["defcon"], res["compliance_score_pct"]),
+            "  Public Key : %s" % res["public_key_hex"],
+        ])
+
+    def do_verify_incident_bundle(self, path: str = "") -> str:
+        from onixos.security.forensic_bundle import verify_incident_bundle
+
+        if not str(path or "").strip():
+            return "[ERRO] informe o caminho do pacote forense (ex.: forense-verificar onix_ir_bundle.zip)"
+        target = _resolve(path)
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        res = verify_incident_bundle(target)
+        if not res["ok"]:
+            return "[ALERTA] Pacote Forense IR INVALIDO: %s (divergencias=%s)" % (
+                res.get("error", "adulteracao detectada"), ", ".join(res.get("mismatches", [])) or "-"
+            )
+        return "\n".join([
+            "[OK] Cadeia de Custodia Forense VALIDA (Ed25519 + SHA-256): %s" % res["path"],
+            "  Schema     : %s | Criado: %s | DEFCON %s" % (res["schema"], res["created_utc"], res["defcon"]),
+            "  Verificados: %d/%d arquivos integros | PubKey: %s" % (res["checked"], res["checked"], res["public_key_hex"][:32] + "..."),
+        ])
