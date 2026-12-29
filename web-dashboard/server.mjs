@@ -13,6 +13,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -76,11 +77,23 @@ function timingSafeCompare(a, b) {
 
 function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role = '' } = {}) {
   return new Promise((resolve, reject) => {
-    const safeMode = ['padrao', 'defesa', 'linux', 'conciso'].includes(mode) ? mode : 'defesa';
+    const safeMode = ['padrao', 'defesa', 'linux', 'kali', 'conciso'].includes(mode) ? mode : 'defesa';
     const rawDom = String(domain || process.env.ONIX_DOMAIN || '').trim().toLowerCase();
     const rawRole = String(role || process.env.ONIX_ROLE || '').trim().toLowerCase();
-    const args = [...PYTHON_CMD.prefixArgs, MAIN_PY, '--mode', safeMode];
-    if (['work', 'vault', 'untrusted', 'soc'].includes(rawDom)) {
+    const args = [...PYTHON_CMD.prefixArgs, MAIN_PY];
+
+    // Usa configuracao do sistema (/etc/onix/onix.json) quando instalado em /opt ou via ONIX_CONFIG
+    const cfgPath =
+      process.env.ONIX_CONFIG ||
+      (process.platform !== 'win32' && PROJECT_ROOT.startsWith('/opt/') && fs.existsSync('/etc/onix/onix.json')
+        ? '/etc/onix/onix.json'
+        : '');
+    if (cfgPath && fs.existsSync(cfgPath)) {
+      args.push('--config', cfgPath);
+    }
+
+    args.push('--mode', safeMode);
+    if (['work', 'vault', 'untrusted', 'soc', 'gaming'].includes(rawDom)) {
       args.push('--domain', rawDom);
     }
     if (['viewer', 'auditor', 'operator', 'admin'].includes(rawRole)) {
@@ -89,11 +102,22 @@ function runOnix(command, { mode = 'defesa', dryRun = false, domain = '', role =
     args.push('--exec', String(command || ''), '--json');
     if (dryRun) args.push('--dry-run');
 
+    // Garante diretorio de auditoria gravavel caso o projeto esteja em /opt somente-leitura
+    const childEnv = { ...process.env };
+    if (!cfgPath && !childEnv.ONIX_AUDIT_LOG) {
+      try {
+        fs.accessSync(PROJECT_ROOT, fs.constants.W_OK);
+      } catch {
+        childEnv.ONIX_AUDIT_LOG = path.join(os.tmpdir(), 'onix_web_audit.jsonl');
+      }
+    }
+
     execFile(
       PYTHON_CMD.bin,
       args,
       {
         cwd: PROJECT_ROOT,
+        env: childEnv,
         timeout: 20000,
         maxBuffer: 2 * 1024 * 1024,
         windowsHide: true,

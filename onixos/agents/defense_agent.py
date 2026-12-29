@@ -120,6 +120,9 @@ class DefenseAgent(BaseAgent):
         "runtime_watch",
         "fleet_status",
         "fido2_status",
+        "tcb_audit",
+        "attestation",
+        "cap_status",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -818,3 +821,41 @@ class DefenseAgent(BaseAgent):
         for cname, cok, detail in res.get("checks", []):
             lines.append("  [%s] %-20s : %s" % ("PASS" if cok else "FAIL", cname, detail))
         return "\n".join(lines)
+
+    def do_tcb_audit(self) -> str:
+        from onixos.security.attestation import format_tcb_report
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        return format_tcb_report(root_dir)
+
+    def do_attestation(self) -> str:
+        from onixos.security.attestation import generate_attestation_quote, verify_attestation_quote
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        quote, pub = generate_attestation_quote(root_dir, config=self.config, audit_log=self.audit_log)
+        ok, vmsg = verify_attestation_quote(quote, pub)
+        p = quote["payload"]
+        return "\n".join([
+            "=== Atestacao Remota Ed25519 (estilo GrapheneOS Auditor) ===",
+            "  Status Verificacao : [%s] %s" % ("OK" if ok else "FAIL", vmsg),
+            "  Sistema / Versao   : %s v%s (dom=%s, role=%s)" % (p["system"], p["version"], p["domain"], p["role"]),
+            "  SBOM Raiz SHA-256  : %s (%d componentes)" % (p["sbom_sha256"][:24], p["components_count"]),
+            "  Memory-Safe TCB    : %.2f%% | Cadeia Auditoria=%s (%d eventos)" % (p["memory_safe_pct"], p["audit_chain_ok"], p["audit_events"]),
+            "  Assinatura Ed25519 : %s..." % quote["signature"][:32],
+        ])
+
+    def do_cap_status(self) -> str:
+        from onixos.security.capabilities import CapabilityBroker
+
+        br = CapabilityBroker()
+        root_c = br.mint("files", "read", resource_prefix="/var/onix", ttl_seconds=120, max_uses=5)
+        child_c = br.delegate(root_c["id"], resource_prefix="/var/onix/docs", ttl_seconds=60, max_uses=2)
+        ok1, m1 = br.verify_and_consume(child_c, "files", "read", "/var/onix/docs/nota.txt")
+        rev_n = br.revoke(root_c["id"])
+        ok2, m2 = br.verify_and_consume(child_c, "files", "read", "/var/onix/docs/nota.txt")
+        return "\n".join([
+            "=== Motor de Capabilities Delegaveis (estilo seL4) ===",
+            "  %s" % br.summary(),
+            "  Delegacao atenuada : [%s] %s" % ("OK" if ok1 else "FAIL", m1),
+            "  Revogacao cascata  : %d revogada(s) -> reuso [%s] (%s)" % (rev_n, "BLOQUEADO" if not ok2 else "ERRO", m2),
+        ])

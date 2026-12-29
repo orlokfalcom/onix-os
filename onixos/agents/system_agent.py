@@ -215,6 +215,7 @@ class SystemAgent(BaseAgent):
         "generation_create",
         "generation_diff",
         "generation_rollback",
+        "ignition_template",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -434,3 +435,8 @@ class SystemAgent(BaseAgent):
         return "[OK] Rollback verificado concluido: %s -> %s (sha256=%s)" % (
             res["previous"] or "nenhuma", res["active"], res["sha256"][:16]
         )
+
+    def do_ignition_template(self) -> str:
+        from onixos.core.ignition import format_ignition_json
+
+        return format_ignition_json(self.config)
