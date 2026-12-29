@@ -1663,14 +1663,59 @@ def run_selftest() -> int:
                     and len(hub.security_alerts) >= 1
                     and "resultado = 20" in calc_ast["explanation"]
                     and "Sintese Onix IA 16D" in doc_sum
-                    and "ONIX OS v3.0.0 - SYSTEM DOCTOR" in o_full
+                    and "ONIX OS v3.1.0 - SYSTEM DOCTOR" in o_full
                     and "DTrace Dynamic Probes" in o_full
                 )
             finally:
                 hub.shutdown()
 
         check("v2.6 Onix IA 16D Brain Import (OnixCore 512L, Semantic NL->Action, D8 Immunity, AST Math, D10 Memory, FTS5)", t_v26_onix_ia_16d_brain_import_and_onix_core)
+        def t_v31_brain_precision_ner_hebbian_and_cache_opt():
+            from onixos.core.system_hub import OnixSystemHub
+
+            td_31 = os.path.join(tmpdir_root, "v31_brain_opt")
+            os.makedirs(td_31, exist_ok=True)
+            c31 = Config(
+                audit_log_path=os.path.join(td_31, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_31, "f.json"),
+                canary_db_path=os.path.join(td_31, "c.json"),
+            )
+            hub = OnixSystemHub.boot(c31)
+            try:
+                # 1) RAG limpo sem falso positivo de stop-words
+                _, r_lin = hub.run("o que e linux?")
+                _, r_cri = hub.run("o que e criptografia?")
+                # 2) Matematica AST composta completa (nao parcial!)
+                _, r_math = hub.run("calcule (25 * 4) + sqrt(144)")
+                # 3) Sequencia logica D1 limpa (sem poluicao de enciclopedia)
+                _, r_seq = hub.run("qual o proximo numero 2, 6, 12, 20, 30?")
+                # 4) Resumo extrativo direto
+                _, r_sum = hub.run("resuma: A seguranca Zero-Trust exige verificacao continua. Cada acao passa por politica central. Auditoria SHA-256 garante integridade.")
+                # 5) NER local -> Actions com argumentos reais
+                it_hash = hub.core.interpret("identifique o hash " + "a" * 64)
+                it_app = hub.core.interpret("abra o bloco de notas")
+                it_dir = hub.core.interpret("listar arquivos da pasta docs")
+                it_bfs = hub.core.interpret("buscar arquivos python")
+                # 6) Plasticidade Hebbiana online & Working Memory ativos
+                st_live = hub.core.brain.status()
+                return (
+                    "Linux" in r_lin and "Biologia" not in r_lin
+                    and "Criptografia" in r_cri and "Biologia" not in r_cri
+                    and "= 112" in r_math
+                    and "42" in r_seq and "Enciclopedia" not in r_seq
+                    and "Resumo Extrativo TF-IDF" in r_sum and "Enciclopedia" not in r_sum
+                    and len(it_hash.actions) == 1 and (it_hash.actions[0].agent, it_hash.actions[0].verb) == ("secops", "hash_id")
+                    and len(it_app.actions) == 1 and it_app.actions[0].args.get("app") == "notepad"
+                    and len(it_dir.actions) == 1 and it_dir.actions[0].args.get("path") == "docs"
+                    and len(it_bfs.actions) == 1 and it_bfs.actions[0].verb == "meta_query"
+                    and st_live["session_passes"] >= 4
+                    and st_live["working_memory_turns"] >= 4
+                )
+            finally:
+                hub.shutdown()
+
         check("v3.0 Unified OnixSystemHub (8 Subsistemas, Office<->Brain 16D, 9P /onix/hub, EventBus Alerts, @sistema-completo)", t_v30_unified_system_hub_office_brain_and_full_pipeline)
+        check("v3.1 Brain 16D Precision (Stop-Words/BM25, Compound AST Math, NER Entities, Hebbian Plasticity & Perf Cache)", t_v31_brain_precision_ner_hebbian_and_cache_opt)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

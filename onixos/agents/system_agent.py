@@ -500,14 +500,21 @@ class SystemAgent(BaseAgent):
 
     def do_unix_audit(self) -> str:
         import shutil
+        import time as _time
 
         sys_p = platform.system()
         rel = platform.release()
         is_posix = os.name == "posix"
         bsd_like = any(k in sys_p.lower() for k in ("freebsd", "openbsd", "netbsd", "dragonfly", "darwin", "sunos"))
-        tools = {}
-        for bin_name in ("zfs", "zpool", "btrfs", "pfctl", "nft", "dtrace", "ktrace", "strace", "jls", "svcs", "bwrap"):
-            tools[bin_name] = bool(shutil.which(bin_name))
+        cache = getattr(self, "_unix_tools_cache", None)
+        now = _time.monotonic()
+        if cache is not None and (now - cache[0]) < 30.0:
+            tools = cache[1]
+        else:
+            tools = {}
+            for bin_name in ("zfs", "zpool", "btrfs", "pfctl", "nft", "dtrace", "ktrace", "strace", "jls", "svcs", "bwrap"):
+                tools[bin_name] = bool(shutil.which(bin_name))
+            self._unix_tools_cache = (now, tools)
         cow_fs = [k for k in ("zfs", "btrfs") if tools[k]]
         sandboxes = []
         if sys_p == "Linux":
@@ -533,6 +540,10 @@ class SystemAgent(BaseAgent):
         return "\n".join(lines)
 
     def do_brain_status(self) -> str:
+        hub = getattr(self, "_hub_ref", None)
+        live_brain = getattr(getattr(hub, "core", None), "brain", None) if hub is not None else None
+        if live_brain is not None:
+            return live_brain.format_status()
         from onixos.brain import OnixBrain
 
         return OnixBrain().format_status()

@@ -70,10 +70,21 @@
 
   async function refreshReport() {
     try {
-      const res = await fetch('/api/report', {
-        headers: { 'X-Onix-Token': TOKEN },
-      });
+      const [res, hubRes] = await Promise.all([
+        fetch('/api/report', { headers: { 'X-Onix-Token': TOKEN } }),
+        fetch('/api/hub', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
+      ]);
       const data = await res.json();
+      if (hubRes && hubRes.ok) {
+        const hdata = await hubRes.json().catch(() => null);
+        const h = hdata && hdata.ok ? hdata.hub : null;
+        const bEl = document.getElementById('badge-brain');
+        if (bEl && h && h.subsystems) {
+          const br = h.subsystems.brain_16d || {};
+          const rs = h.subsystems.resources || {};
+          bEl.textContent = `16D/${br.layers || 512}L | RAM ${rs.ram_pct ?? '--'}% | DSK ${rs.disk_pct ?? '--'}%`;
+        }
+      }
       if (!data.ok || !data.report) return;
       const r = data.report;
 
@@ -424,7 +435,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v3.0.0 // UNIFIED AI-NATIVE ZERO-TRUST OS (HUB + 16D + UNIX + KALI)\n' +
+    '  ONIX OS v3.1.0 // UNIFIED AI-NATIVE OS (16D BRAIN + NER + BM25 + HUB)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Onix OS - Instalador WSL2 / WSLg v3.0.0 (Clean-Upgrade + Rollback + WSLg Start Menu)
+# Onix OS - Instalador WSL2 / WSLg v3.1.0 (Clean-Upgrade + Rollback + WSLg Start Menu)
 #
 # Recursos:
 #   - Clean-Upgrade com snapshot comprimido da versao anterior e rollback em 1 comando (onix-rollback)
@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-VERSION="3.0.0"
+VERSION="3.1.0"
 TARGET_DIR="/opt/onixos"
 DATA_DIR="/var/onix"
 CONF_DIR="/etc/onix"

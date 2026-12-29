@@ -2,6 +2,18 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] — Precisão Cognitiva do Cérebro 16D (Stop-Words/BM25, AST Composto, NER, Hebbiano) & Otimização de Performance
+### Aprimorado
+- **Cérebro Onix IA 16D (`onixos/brain/` + `integrations/onix_core.py`):**
+  - **Filtro de Stop-Words PT/EN + Ranking de Título/BM25 (`offline_cortex.py`):** corrigiu falsos positivos no FTS5 (`"o que e linux?"` e `"o que e criptografia?"` agora retornam conhecimento exato de Linux/Criptografia em vez de ruído).
+  - **Base de Conhecimento Nativa do Onix OS (`ONIX_OS_KB`):** respostas precisas sobre Onix OS, Zero-Trust, 16D, Linux, Criptografia, OpenBSD `pledge`/`unveil`, NetBSD Veriexec, illumos SMF, MINIX 3, Plan 9 9P e Kali SecOps.
+  - **Avaliador Matemático AST Composto (`extract_and_eval_math`):** resolve expressões compostas completas (ex.: `"calcule (25 * 4) + sqrt(144)"` → `112`), sem poluir respostas exatas (matemática, sequências D1 e resumos) com artigos irrelevantes.
+  - **NER Local no Roteador Semântico (`semantic_router.py`):** extrai automaticamente entidades em frases naturais — hashes (`"identifique o hash ..."` → `secops.hash_id`), apps (`"abra o bloco de notas"` → `apps.open("notepad")`), pastas (`"listar arquivos da pasta docs"` → `files.list("docs")`), filtros BFS (`"buscar arquivos python"`) e resumos (`"resuma: ..."`).
+  - **Plasticidade Hebbiana Online + Working Memory (`connectome_16d.py`, `brain/__init__.py`):** atualiza `session_passes`, pesos Hebbianos com homeostase e mantém memória de trabalho dos últimos 12 turnos.
+- **Performance & Spatial Web Shell:**
+  - Cache TTL de 30s em `kali_tools_inventory()`, `compute_tcb_metrics()` e `system.unix_audit`, acelerando drasticamente consultas repetidas de `kali`, `unix`, `hub` e `doctor`.
+  - Spatial Web Shell (`app.js` / `index.html`) conectado ao vivo em `GET /api/hub`, exibindo o badge **`16D/512L | RAM X% | DSK Y%`** na barra superior.
+
 ## [3.0.0] — Integração Total do Ecossistema (`OnixSystemHub` + Brain 16D + Office + Unix/BSD + Kali + Web `/api/hub`)
 ### Adicionado
 - **Barramento Central Unificado (`onixos/core/system_hub.py` — `OnixSystemHub`):**

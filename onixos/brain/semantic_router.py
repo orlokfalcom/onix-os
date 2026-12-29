@@ -35,7 +35,7 @@ COGNITIVE_DOMAINS = {
         "keywords": ("linux", "unix", "bsd", "windows", "python", "algoritmo", "kernel", "memoria", "disco", "cpu", "ram", "api", "software", "onix"),
     },
     "ciberseguranca": {
-        "label": "Cibersegurança & Zero-Trust",
+        "label": "Ciberseguranca & Zero-Trust",
         "keywords": ("firewall", "seguranca", "criptografia", "sha-256", "owasp", "pentest", "kali", "vulnerabilidade", "pledge", "veriexec", "hash", "malware"),
     },
     "matematica": {

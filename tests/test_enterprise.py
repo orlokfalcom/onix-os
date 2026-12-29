@@ -566,6 +566,41 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         finally:
             hub.shutdown()
 
+    def test_v31_brain_precision_ner_hebbian_and_no_rag_pollution(self):
+        from onixos.core.system_hub import OnixSystemHub
+
+        hub = OnixSystemHub.boot(self.cfg)
+        try:
+            _, r_lin = hub.run("o que e linux?")
+            self.assertIn("Linux", r_lin)
+            self.assertNotIn("Biologia", r_lin)
+
+            _, r_cri = hub.run("o que e criptografia?")
+            self.assertIn("Criptografia", r_cri)
+            self.assertNotIn("Biologia", r_cri)
+
+            _, r_math = hub.run("calcule (25 * 4) + sqrt(144)")
+            self.assertIn("= 112", r_math)
+
+            _, r_seq = hub.run("qual o proximo numero 2, 6, 12, 20, 30?")
+            self.assertIn("42", r_seq)
+            self.assertNotIn("Enciclopedia", r_seq)
+
+            _, r_sum = hub.run("resuma: Zero-Trust valida cada acao. Auditoria SHA-256 protege integridade.")
+            self.assertIn("Resumo Extrativo TF-IDF", r_sum)
+            self.assertNotIn("Enciclopedia", r_sum)
+
+            self.assertEqual(hub.core.interpret("identifique o hash " + "b" * 64).actions[0].verb, "hash_id")
+            self.assertEqual(hub.core.interpret("abra o bloco de notas").actions[0].args["app"], "notepad")
+            self.assertEqual(hub.core.interpret("listar arquivos da pasta docs").actions[0].args["path"], "docs")
+            self.assertEqual(hub.core.interpret("buscar arquivos python").actions[0].verb, "meta_query")
+
+            st = hub.core.brain.status()
+            self.assertGreaterEqual(st["session_passes"], 4)
+            self.assertGreaterEqual(st["working_memory_turns"], 4)
+        finally:
+            hub.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

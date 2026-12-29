@@ -15,6 +15,7 @@ import shutil
 import socket
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -81,8 +82,14 @@ def _detect_kali_os() -> dict:
     }
 
 
-def kali_tools_inventory() -> dict:
-    """Mapeia ferramentas disponiveis agrupadas pelas 8 categorias oficiais do Kali Linux."""
+_KALI_INV_CACHE = {"ts": 0.0, "data": None}
+
+
+def kali_tools_inventory(use_cache: bool = True) -> dict:
+    """Mapeia ferramentas disponiveis agrupadas pelas 8 categorias oficiais do Kali Linux (com cache TTL 30s)."""
+    now = time.monotonic()
+    if use_cache and _KALI_INV_CACHE["data"] is not None and (now - _KALI_INV_CACHE["ts"]) < 30.0:
+        return _KALI_INV_CACHE["data"]
     os_info = _detect_kali_os()
     cats = {}
     found_total = 0
@@ -99,12 +106,15 @@ def kali_tools_inventory() -> dict:
             else:
                 missing.append(t)
         cats[cat] = {"present": present, "missing": missing}
-    return {
+    res = {
         **os_info,
         "categories": cats,
         "found_count": found_total,
         "checked_count": checked_total,
     }
+    _KALI_INV_CACHE["ts"] = now
+    _KALI_INV_CACHE["data"] = res
+    return res
 
 
 def format_kali_status() -> str:

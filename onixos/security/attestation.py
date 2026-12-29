@@ -10,9 +10,16 @@ from onixos.security.signing import generate_sbom
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist"}
 
 
-def compute_tcb_metrics(root_dir: str) -> dict:
-    """Calcula proporcao de codigo memory-safe (Python/Rust) vs. C11 TCB minimo (estilo Asterinas)."""
+_TCB_CACHE = {}
+
+
+def compute_tcb_metrics(root_dir: str, use_cache: bool = True) -> dict:
+    """Calcula proporcao de codigo memory-safe (Python/Rust) vs. C11 TCB minimo (com cache TTL 30s)."""
     base = os.path.abspath(root_dir)
+    now = time.monotonic()
+    cached = _TCB_CACHE.get(base)
+    if use_cache and cached is not None and (now - cached[0]) < 30.0:
+        return dict(cached[1])
     loc = {"python": 0, "rust": 0, "c11": 0, "csharp": 0, "js": 0, "shell": 0}
     ext_map = {
         ".py": "python",
@@ -45,7 +52,7 @@ def compute_tcb_metrics(root_dir: str) -> dict:
     unsafe_loc = loc["c11"]
     total_code = max(1, safe_loc + unsafe_loc)
     safe_pct = round((safe_loc / float(total_code)) * 100.0, 2)
-    return {
+    res = {
         "files_audited": files_cnt,
         "loc": loc,
         "memory_safe_loc": safe_loc,
@@ -53,6 +60,8 @@ def compute_tcb_metrics(root_dir: str) -> dict:
         "memory_safe_pct": safe_pct,
         "external_dependencies": 0,
     }
+    _TCB_CACHE[base] = (now, res)
+    return dict(res)
 
 
 def format_tcb_report(root_dir: str) -> str:
