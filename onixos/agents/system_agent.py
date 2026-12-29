@@ -226,6 +226,10 @@ class SystemAgent(BaseAgent):
         "platform_compat",
         "nu_table",
         "voice_d7",
+        "timeline",
+        "time_rollback",
+        "time_replay",
+        "mcp_status",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -633,3 +637,51 @@ class SystemAgent(BaseAgent):
             "  Texto Sintet. : %s" % sample[:100],
             "  Buffer WAV    : %d bytes (RIFF/PCM 16-bit 16kHz valido=%s)" % (len(wav_bytes), "SIM" if wav_bytes.startswith(b"RIFF") else "NAO"),
         ])
+
+    def _get_time_travel(self):
+        rref = getattr(self, "_router_ref", None)
+        tt = getattr(rref, "time_travel", None)
+        if tt is not None:
+            return tt
+        from onixos.core.time_travel import TimeTravelEngine
+
+        base = getattr(self.config, "audit_log_path", ".onix_audit.jsonl") if self.config else ".onix_audit.jsonl"
+        return TimeTravelEngine(os.path.join(os.path.dirname(os.path.abspath(base)), ".onix_timetravel"))
+
+    def do_timeline(self, limit: int = 12) -> str:
+        return self._get_time_travel().format_timeline(limit=int(limit or 12))
+
+    def do_time_rollback(self, step_id: str = "") -> str:
+        if not str(step_id or "").strip():
+            return "[ERRO] informe o step_id (ex.: rollback step-0001)"
+        try:
+            res = self._get_time_travel().rollback(str(step_id).strip(), config=self.config)
+            return "[OK] Time-Travel Rollback concluido (%s | %s): %s" % (
+                res["step_id"],
+                res["original_action"],
+                ", ".join(res["restored"]) or "sem alteracoes",
+            )
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_time_replay(self, step_id: str = "", domain: str = "", role: str = "") -> str:
+        if not str(step_id or "").strip():
+            return "[ERRO] informe o step_id (ex.: replay step-0001 untrusted)"
+        rref = getattr(self, "_router_ref", None)
+        if rref is None:
+            return "[ERRO] Router indisponivel para replay deterministico"
+        try:
+            rep = self._get_time_travel().replay(str(step_id).strip(), rref, domain=domain, role=role, dry_run=True)
+            return "\n".join([
+                "=== Time-Travel Replay Deterministico (%s) ===" % rep["step_id"],
+                "  Original : status=%s | dom=%s | role=%s" % (rep["original_status"], rep["original_domain"], rep["original_role"]),
+                "  Replay   : dry_run=%s | dom=%s | role=%s" % (rep["dry_run"], rep["replay_domain"], rep["replay_role"]),
+                "  Resultado: %s" % rep["replay_output"],
+            ])
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_mcp_status(self) -> str:
+        from onixos.core.mcp_server import format_mcp_status
+
+        return format_mcp_status(allow_mutations=False)

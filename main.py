@@ -115,6 +115,21 @@ def main(argv=None) -> int:
         help="mostra o plano sem executar (use com --exec)",
     )
     parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="inicia servidor MCP (Model Context Protocol JSON-RPC 2.0) sobre stdio",
+    )
+    parser.add_argument(
+        "--mcp-once",
+        action="store_true",
+        help="processa uma unica requisicao MCP JSON-RPC 2.0 de stdin e sai (usado por HTTP /mcp)",
+    )
+    parser.add_argument(
+        "--mcp-allow-write",
+        action="store_true",
+        help="habilita mutacoes MCP com auto-checkpoint Time-Travel (padrao: somente-leitura)",
+    )
+    parser.add_argument(
         "--selftest",
         action="store_true",
         help="roda a bateria completa de testes",
@@ -156,6 +171,26 @@ def main(argv=None) -> int:
     audit_log = hub.audit_log
     router = hub.router
     prompt_engine = hub.prompt_engine
+
+    if args.mcp or args.mcp_once:
+        from onixos.core.mcp_server import OnixMCPServer
+
+        srv = OnixMCPServer(hub, allow_mutations=bool(args.mcp_allow_write))
+        try:
+            if args.mcp_once:
+                raw_in = sys.stdin.read().strip()
+                try:
+                    req = json.loads(raw_in) if raw_in else {}
+                except json.JSONDecodeError:
+                    resp = srv._err(None, -32700, "Parse error: JSON invalido")
+                else:
+                    resp = srv.handle_request(req)
+                if resp is not None:
+                    print(json.dumps(resp, ensure_ascii=False))
+                return 0
+            return srv.serve_stdio()
+        finally:
+            core.shutdown()
 
     if args.doctor:
         try:

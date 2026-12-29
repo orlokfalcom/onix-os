@@ -39,6 +39,7 @@ class Router:
         pledge_guard=None,
         smf=None,
         cap_broker=None,
+        time_travel=None,
     ):
         if isinstance(agents, dict):
             self.agents = dict(agents)
@@ -52,6 +53,7 @@ class Router:
         self.pledge_guard = pledge_guard or PledgeUnveilGuard(domain=getattr(self.policy, "domain", "work"))
         self.smf = smf or ServiceGraphManager(max_reincarnations=3)
         self.cap_broker = cap_broker or CapabilityBroker()
+        self.time_travel = time_travel
         for ag in self.agents.values():
             try:
                 setattr(ag, "_router_ref", self)
@@ -65,6 +67,24 @@ class Router:
     def enter_capsicum(self) -> None:
         """Ativa capability mode estilo FreeBSD cap_enter()."""
         self.pledge_guard.enter_capsicum_mode()
+
+    def _record_tt(self, action, status: str, elapsed_ms: float = 0.0, pre_snaps=None, summary: str = "") -> None:
+        if self.time_travel is None:
+            return
+        if action.verb in ("timeline", "time_replay", "mcp_status"):
+            return
+        try:
+            self.time_travel.record_step(
+                action,
+                status=status,
+                domain=getattr(self.policy, "domain", "work"),
+                role=getattr(self.policy, "role", "operator"),
+                elapsed_ms=elapsed_ms,
+                pre_snapshots=pre_snaps,
+                summary=summary,
+            )
+        except Exception as exc:
+            log_recoverable("router.time_travel", "falha ao registrar passo Time-Travel", exc)
 
     def _audit(self, action, status: str, detail: str = "") -> None:
         self.event_bus.publish(
@@ -98,6 +118,7 @@ class Router:
                 msg = "[NEGADO] %s - %s" % (desc, reason)
                 get_dtrace_engine().fire("onix:policy:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
                 self._audit(action, "DENY", reason)
+                self._record_tt(action, "DENY", 0.0, None, reason)
                 results.append(msg)
                 continue
 
@@ -106,6 +127,7 @@ class Router:
             if not ok_pl:
                 get_dtrace_engine().fire("onix:pledge:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
                 self._audit(action, "DENY", pl_reason)
+                self._record_tt(action, "DENY", 0.0, None, pl_reason)
                 results.append(pl_reason)
                 continue
 
@@ -145,6 +167,7 @@ class Router:
                 if not ok:
                     msg = "[CANCELADO] %s" % desc
                     self._audit(action, "CANCEL", desc)
+                    self._record_tt(action, "CANCEL", 0.0, None, desc)
                     results.append(msg)
                     continue
 
@@ -160,6 +183,13 @@ class Router:
                     description=action.description,
                 )
 
+            pre_snaps = []
+            if self.time_travel is not None:
+                try:
+                    pre_snaps = self.time_travel.capture_pre_state(exec_action)
+                except Exception as exc_tt:
+                    log_recoverable("router.time_travel", "falha ao capturar pre-estado", exc_tt)
+
             t0 = time.monotonic()
             try:
                 out = str(agent.handle(exec_action))
@@ -167,6 +197,7 @@ class Router:
                 get_dtrace_engine().fire("onix:router:%s:%s" % (action.agent, action.verb), elapsed_ms, desc)
                 self.supervisor.record_success(agent.name, elapsed_ms)
                 self._audit(action, "ALLOW", desc)
+                self._record_tt(exec_action, "ALLOW", elapsed_ms, pre_snaps, out[:160])
                 results.append(out)
             except Exception as exc:  # isolamento de falhas + circuit breaker + MINIX 3 Reincarnation Server
                 elapsed_ms = (time.monotonic() - t0) * 1000.0
@@ -183,6 +214,7 @@ class Router:
                     log_recoverable("router.smf", "falha ao reportar erro ao SMF", exc_smf)
                 msg = "[ERRO] %s" % err_txt
                 self._audit(action, "ERROR", err_txt)
+                self._record_tt(exec_action, "ERROR", elapsed_ms, None, err_txt)
                 results.append(msg)
 
         return "\n".join(results)

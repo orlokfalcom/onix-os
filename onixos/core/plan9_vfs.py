@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -69,6 +69,8 @@ class Plan9VirtualFS:
             "/onix/watchdog": self._read_watchdog,
             "/onix/ecosystem": self._read_ecosystem,
             "/onix/platform": self._read_platform,
+            "/onix/timeline": self._read_timeline,
+            "/onix/mcp": self._read_mcp,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -174,6 +176,20 @@ class Plan9VirtualFS:
         from onixos.core.platform_compat import format_platform_report
 
         return format_platform_report()
+
+    def _read_timeline(self) -> str:
+        tt = getattr(self.router_ref, "time_travel", None) if self.router_ref is not None else None
+        if tt is not None:
+            return tt.format_timeline(limit=12)
+        from onixos.core.time_travel import TimeTravelEngine
+
+        base = getattr(self.config, "audit_log_path", ".onix_audit.jsonl") if self.config else ".onix_audit.jsonl"
+        return TimeTravelEngine(os.path.join(os.path.dirname(os.path.abspath(base)), ".onix_timetravel")).format_timeline(limit=12)
+
+    def _read_mcp(self) -> str:
+        from onixos.core.mcp_server import format_mcp_status
+
+        return format_mcp_status(allow_mutations=False)
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

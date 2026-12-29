@@ -36,7 +36,8 @@ HELP_TEXT = (
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
-    "  Hub Unificado v4.0 : hub [json] | watchdog | ferramentas | plataforma | nu <tab> | rg <rx> | voz <txt>\n"
+    "  Hub Unificado v5.0 : hub [json] | watchdog | ferramentas | plataforma | nu <tab> | rg <rx> | voz <txt>\n"
+    "  Time-Travel & MCP  : timeline [n] | rollback <step> | replay <step> [dom] [role] | mcp\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -489,6 +490,24 @@ class StubCore(AICore):
         elif cmd in ("watchdog", "vigia"):
             intent.reply = "Executando ciclo de Watchdog & Auto-Cura SMF..."
             intent.actions.append(Action("system", "watchdog", {"auto_heal": True}, description="executar SystemWatchdog"))
+        elif cmd in ("timeline", "linha-do-tempo", "timetravel"):
+            lim = int(rest) if rest.isdigit() else 12
+            intent.reply = "Consultando linha do tempo Time-Travel (%d passos)..." % lim
+            intent.actions.append(Action("system", "timeline", {"limit": lim}, description="timeline %d passos" % lim))
+        elif cmd in ("rollback", "desfazer") and rest:
+            sid = rest.split()[0].strip()
+            intent.reply = "Executando Time-Travel Rollback atomico para %s..." % sid
+            intent.actions.append(Action("system", "time_rollback", {"step_id": sid}, description="rollback %s" % sid))
+        elif cmd in ("replay", "reexecutar") and rest:
+            rp = rest.split()
+            sid = rp[0].strip()
+            dom_r = rp[1].strip() if len(rp) > 1 else ""
+            role_r = rp[2].strip() if len(rp) > 2 else ""
+            intent.reply = "Executando Replay Deterministico de %s..." % sid
+            intent.actions.append(Action("system", "time_replay", {"step_id": sid, "domain": dom_r, "role": role_r}, description="replay %s" % sid))
+        elif cmd == "mcp":
+            intent.reply = "Consultando Servidor & Sandbox MCP Zero-Trust..."
+            intent.actions.append(Action("system", "mcp_status", {}, description="status servidor MCP"))
         elif cmd in ("ferramentas", "ecosystem", "tools"):
             intent.reply = "Consultando Ecossistema Universal de 20+ Ferramentas (NATIVE + STDLIB)..."
             intent.actions.append(Action("system", "ecosystem_status", {}, description="status ecossistema ferramentas"))

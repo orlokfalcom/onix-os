@@ -42,6 +42,7 @@ VERB_PROMISE_MAP = {
     "mkdir": "cpath",
     "copy": "wpath",
     "move": "wpath",
+    "time_rollback": "wpath",
     "open": "exec",
     "seal": "vault",
     "unseal": "vault",

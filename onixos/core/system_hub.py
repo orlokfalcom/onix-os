@@ -22,8 +22,10 @@ from onixos import __version__
 from onixos.agents import build_agents
 from onixos.core.dtrace_probes import get_dtrace_engine
 from onixos.core.logging_core import log_recoverable
+from onixos.core.mcp_server import MCP_PROTOCOL_VERSION, MCP_TOOLS_SPEC
 from onixos.core.prompt_engine import PromptEngine
 from onixos.core.router import Router
+from onixos.core.time_travel import TimeTravelEngine
 from onixos.core.watchdog import SystemWatchdog
 from onixos.core_loader import load_core
 from onixos.security.audit import AuditLog
@@ -45,6 +47,7 @@ class OnixSystemHub:
         self.booted_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         self.security_alerts = []
         self.watchdog = SystemWatchdog()
+        self.time_travel = getattr(router, "time_travel", None)
 
         # Conecta referencia do Hub ao Router e a todos os agentes
         setattr(self.router, "_hub_ref", self)
@@ -73,7 +76,9 @@ class OnixSystemHub:
         policy = PermissionPolicy(domain=config.security_domain, role=config.role)
         audit_log = AuditLog(config.audit_log_path)
         agents = build_agents(config, audit_log=audit_log, policy=policy)
-        router = Router(agents, policy, dry_run=dry_run, audit_log=audit_log)
+        tt_dir = os.path.join(os.path.dirname(os.path.abspath(config.audit_log_path)), ".onix_timetravel")
+        tt_engine = TimeTravelEngine(tt_dir)
+        router = Router(agents, policy, dry_run=dry_run, audit_log=audit_log, time_travel=tt_engine)
         prompt_engine = PromptEngine(mode=mode or config.default_mode)
         return cls(config, core, origin, policy, audit_log, router, prompt_engine)
 
@@ -103,9 +108,11 @@ class OnixSystemHub:
         mem = get_memory_stats()
         dsk = get_disk_stats(getattr(self.config, "workdir", ".") or ".")
         dt = get_dtrace_engine().stats()
+        tt_steps = self.time_travel.list_steps(limit=200) if self.time_travel is not None else []
+        tt_undo = sum(1 for x in tt_steps if x.get("undo_ready"))
 
         return {
-            "schema": "onix-system-hub/3.0",
+            "schema": "onix-system-hub/5.0",
             "system": getattr(self.config, "system_name", "Onix OS"),
             "version": __version__,
             "booted_utc": self.booted_utc,
@@ -160,6 +167,16 @@ class OnixSystemHub:
                     "ram_pct": mem.get("pct", 0),
                     "disk_pct": dsk.get("pct", 0),
                 },
+                "time_travel": {
+                    "ok": self.time_travel is not None,
+                    "steps": len(tt_steps),
+                    "undo_ready": tt_undo,
+                },
+                "mcp_zero_trust": {
+                    "ok": True,
+                    "protocol": MCP_PROTOCOL_VERSION,
+                    "tools_count": len(MCP_TOOLS_SPEC),
+                },
             },
         }
 
@@ -174,10 +191,12 @@ class OnixSystemHub:
         g = s["github_os"]
         n = s["native_ffi"]
         r = s["resources"]
+        tt = s["time_travel"]
+        mc = s["mcp_zero_trust"]
         nat_list = [k.upper() for k in ("c11", "rust", "csharp") if n[k]] or ["PYTHON-STDLIB"]
         return "\n".join([
             "====================================================================",
-            "  ONIX OS v%s - HUB UNIFICADO (8 SUBSISTEMAS INTEGRADOS)" % m["version"],
+            "  ONIX OS v%s - HUB UNIFICADO (10 SUBSISTEMAS INTEGRADOS)" % m["version"],
             "====================================================================",
             "  Nucleo IA Ativo   : %s (origem=%s) | Plataforma: %s" % (m["core"]["name"], m["core"]["origin"], m["platform"]),
             "  Zero-Trust Ativo  : dom=%s | role=%s | SHA-256=%s (%d eventos)"
@@ -193,6 +212,10 @@ class OnixSystemHub:
             "  [6] Kali SecOps   : %d categorias DFIR/SecOps + Loopback Guard + Undercover" % s["kali_secops"]["categories"],
             "  [7] Nativos FFI   : %s + Spatial Web Shell Loopback" % " + ".join(nat_list),
             "  [8] Recursos Host : RAM=%s%% | Disco=%s%% | Alertas EventBus=%d" % (r["ram_pct"], r["disk_pct"], sec["security_alerts"]),
+            "  [9] Time-Travel   : %d passo(s) encadeados SHA-256 | %d checkpoint(s) reversiveis (Undo/Replay)"
+            % (tt["steps"], tt["undo_ready"]),
+            "  [10] MCP Kernel   : MCP %s | %d ferramentas Zero-Trust (stdio + HTTP POST /mcp)"
+            % (mc["protocol"], mc["tools_count"]),
             "====================================================================",
         ])
 
