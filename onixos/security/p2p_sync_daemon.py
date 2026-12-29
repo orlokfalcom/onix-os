@@ -14,6 +14,7 @@ import os
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from onixos.security.ed25519 import generate_keypair, public_key_from_seed, sign, verify
@@ -177,8 +178,16 @@ class P2PSyncPeer:
             method="POST",
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp2:
-            res = json.loads(resp2.read(2 * 1024 * 1024).decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp2:
+                res = json.loads(resp2.read(2 * 1024 * 1024).decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read(4096).decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            raise PermissionError("P2P HTTP %d: %s" % (exc.code, err_body))
         if not res.get("ok"):
             raise PermissionError(res.get("error", "falha no pull P2P"))
         raw_txt = str(res["bundle_json"])

@@ -103,7 +103,7 @@ def verify_formal_invariants(agents_dict: dict = None) -> dict:
         violations.append("INV5: capability single-use falhou (ok_a=%s ok_b=%s)" % (ok_a, ok_b))
 
     tok_rev = cb.mint("files", "read", resource_prefix="README.md", max_uses=5, ttl_seconds=60)
-    cb.revoke(tok_rev)
+    cb.revoke(tok_rev["id"])
     ok_r, _ = cb.verify_and_consume(tok_rev, "files", "read", "README.md")
     states_checked += 1
     if ok_r:
