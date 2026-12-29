@@ -1233,6 +1233,20 @@ async function runSelftest() {
     const scopedDenyJson = await scopedDeny.json();
     if (scopedDenyJson.error?.code !== -32003) throw new Error('token MCP com escopo nao bloqueou ferramenta fora da whitelist');
 
+    const revRes = await fetch(`${base}/api/mcp-tokens`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ token: tokJson.token }),
+    });
+    const revJson = await revRes.json();
+    if (!revJson.ok || !revJson.revoked) throw new Error('revogacao DELETE /api/mcp-tokens falhou');
+    const postRev = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': tokJson.token },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 101, method: 'ping' }),
+    });
+    if (postRev.status !== 403) throw new Error('token MCP revogado deveria retornar 403');
+
     const aprReq = await fetch(`${base}/api/approvals/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
