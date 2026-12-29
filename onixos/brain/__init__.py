@@ -125,7 +125,7 @@ class OnixBrain:
             lines.append("  [#%s | score=%.2f | tags=%s] %s" % (h["id"], h["score"], h["tags"] or "-", str(h["content"])[:160]))
         return "\n".join(lines)
 
-    def think(self, query: str) -> dict:
+    def think(self, query: str, explain: bool = False) -> dict:
         """Processa consulta no Connectoma 16D + D8 + Follow-up Contextual + Resumo + Logica + Matematica + KB/RAG."""
         q = str(query or "").strip()
         q_low = q.lower()
@@ -223,6 +223,23 @@ class OnixBrain:
         header = "[Onix IA 16D | %s:%s | D8=%s | %.2fms]" % (
             prop["dominant_id"], prop["dominant_key"], d8["risk_level"], prop["latency_ms"]
         )
+        explanation = None
+        if explain:
+            top_dims = prop.get("top_dimensions") or [(prop["dominant_id"], prop["dominant_name"], prop["coherence"])]
+            conf = round(min(0.99, 0.55 + 0.15 * bool(solved_exact) + 0.1 * bool(kb_hits or wiki_hits) + 0.2 * float(prop["coherence"])), 3)
+            explanation = {
+                "route": route_tag,
+                "confidence": conf,
+                "dominant_dimension": "%s (%s)" % (prop["dominant_id"], prop["dominant_name"]),
+                "top_dimensions": top_dims[:3],
+                "sources": {"kb": len(kb_hits), "wiki": len(wiki_hits), "memory_d10": len(mem_hits)},
+                "d8_risk": d8["risk_level"],
+                "coherence": prop["coherence"],
+            }
+            parts.append(
+                "[Explicabilidade 16D] rota=%s | confianca=%.2f | coerencia=%.3f | fontes(KB=%d, Wiki=%d, D10=%d)"
+                % (route_tag, conf, prop["coherence"], len(kb_hits), len(wiki_hits), len(mem_hits))
+            )
         return {
             "reply": header + "\n" + "\n".join(parts),
             "connectome": prop,
@@ -232,6 +249,7 @@ class OnixBrain:
             "kb_hits": len(kb_hits),
             "memory_hits": len(mem_hits),
             "route": route_tag,
+            "explanation": explanation,
         }
 
 

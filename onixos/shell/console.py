@@ -181,15 +181,27 @@ class Console:
 
             def _completer(text, state):
                 matches = [w for w in COMPLETION_WORDS if w.startswith(text)]
+                # Completa IDs reais da timeline Time-Travel (step-XXXX)
+                if text.startswith("step-") and getattr(self.router, "time_travel", None) is not None:
+                    try:
+                        for row in self.router.time_travel.list_steps(limit=40):
+                            sid = str(row.get("step_id", ""))
+                            if sid.startswith(text) and sid not in matches:
+                                matches.append(sid)
+                    except Exception:
+                        pass
                 if not matches and text:
-                    # Completa caminhos locais
+                    # Completa caminhos locais respeitando File Jail quando ativo
+                    from onixos.security.permissions import check_file_jail
+
                     dirname = os.path.dirname(text) or "."
                     prefix = os.path.basename(text)
                     try:
                         for entry in sorted(os.listdir(dirname)):
                             if entry.startswith(prefix):
                                 cand = os.path.join(dirname, entry) if dirname != "." else entry
-                                matches.append(cand)
+                                if not check_file_jail(self.config, os.path.abspath(cand)):
+                                    matches.append(cand)
                     except OSError:
                         pass
                 return matches[state] if state < len(matches) else None

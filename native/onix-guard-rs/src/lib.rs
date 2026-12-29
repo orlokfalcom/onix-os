@@ -271,6 +271,74 @@ pub unsafe extern "C" fn onix_hmac_sha256_hex(
     0
 }
 
+fn hmac_sha256_raw(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    let mut k_block = [0u8; 64];
+    if key.len() > 64 {
+        let kh = sha256_digest(key);
+        k_block[..32].copy_from_slice(&kh);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = Vec::with_capacity(64 + msg.len());
+    let mut opad = Vec::with_capacity(64 + 32);
+    for &b in &k_block {
+        ipad.push(b ^ 0x36);
+        opad.push(b ^ 0x5c);
+    }
+    ipad.extend_from_slice(msg);
+    let inner = sha256_digest(&ipad);
+    opad.extend_from_slice(&inner);
+    let mac = sha256_digest(&opad);
+    unsafe { onix_secure_zero(k_block.as_mut_ptr(), k_block.len()); }
+    mac
+}
+
+/// Computes RFC 2898 PBKDF2-HMAC-SHA256 (32-byte key -> 64 hex chars + NUL) without external crates.
+#[no_mangle]
+pub unsafe extern "C" fn onix_pbkdf2_hmac_sha256_hex(
+    pass_ptr: *const u8,
+    pass_len: usize,
+    salt_ptr: *const u8,
+    salt_len: usize,
+    iterations: u32,
+    out_hex: *mut u8,
+    out_len: usize,
+) -> i32 {
+    if out_hex.is_null() || out_len < 65 || iterations == 0 || iterations > 5_000_000 {
+        return -1;
+    }
+    let pass = if pass_ptr.is_null() || pass_len == 0 {
+        &[][..]
+    } else {
+        slice::from_raw_parts(pass_ptr, pass_len)
+    };
+    let salt = if salt_ptr.is_null() || salt_len == 0 {
+        &[][..]
+    } else {
+        slice::from_raw_parts(salt_ptr, salt_len)
+    };
+    let mut salt_blk = Vec::with_capacity(salt.len() + 4);
+    salt_blk.extend_from_slice(salt);
+    salt_blk.extend_from_slice(&1u32.to_be_bytes());
+    let mut u = hmac_sha256_raw(pass, &salt_blk);
+    let mut dk = u;
+    for _ in 1..iterations {
+        u = hmac_sha256_raw(pass, &u);
+        for i in 0..32 {
+            dk[i] ^= u[i];
+        }
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let out = slice::from_raw_parts_mut(out_hex, 65);
+    for (i, &b) in dk.iter().enumerate() {
+        out[i * 2] = HEX[(b >> 4) as usize];
+        out[i * 2 + 1] = HEX[(b & 0x0f) as usize];
+    }
+    out[64] = 0;
+    onix_secure_zero(dk.as_mut_ptr(), dk.len());
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +368,25 @@ mod tests {
         unsafe {
             let f = onix_scan_trojan_source(sample.as_ptr(), sample.len());
             assert_ne!(f & FLAG_BIDI_OVERRIDE, 0);
+        }
+    }
+
+    #[test]
+    fn test_pbkdf2_rfc6070_vector() {
+        let mut out = [0u8; 65];
+        unsafe {
+            let rc = onix_pbkdf2_hmac_sha256_hex(
+                b"password".as_ptr(),
+                8,
+                b"salt".as_ptr(),
+                4,
+                1,
+                out.as_mut_ptr(),
+                65,
+            );
+            assert_eq!(rc, 0);
+            let hex = std::str::from_utf8(&out[..64]).unwrap();
+            assert_eq!(hex, "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
         }
     }
 }

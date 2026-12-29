@@ -32,6 +32,12 @@ from onixos.security.vault import decrypt_secret, encrypt_secret
 
 CELL_REF_RE = re.compile(r"\b([A-Za-z]{1,2})([1-9]\d{0,2})\b(?!\s*\()")
 RANGE_RE = re.compile(r"\b([A-Za-z]{1,2})([1-9]\d{0,2})\s*:\s*([A-Za-z]{1,2})([1-9]\d{0,2})\b")
+SHEET_RANGE_RE = re.compile(
+    r"(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))!([A-Za-z]{1,2})([1-9]\d{0,2})\s*:\s*([A-Za-z]{1,2})([1-9]\d{0,2})\b"
+)
+SHEET_CELL_RE = re.compile(
+    r"(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))!([A-Za-z]{1,2})([1-9]\d{0,2})\b"
+)
 
 
 def _is_formula_error(val) -> bool:
@@ -227,11 +233,95 @@ class OnixWriterDoc:
             styles=data.get("styles") or {},
         )
 
+    def table_of_contents(self) -> list:
+        """Extrai sumario estruturado (TOC) a partir dos cabecalhos Markdown (#, ##, ###)."""
+        toc = []
+        in_code = False
+        for raw_ln in self.body.splitlines():
+            ln = raw_ln.strip()
+            if ln.startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code:
+                continue
+            for lvl, pref in ((1, "# "), (2, "## "), (3, "### ")):
+                if ln.startswith(pref):
+                    txt = ln[len(pref) :].strip()
+                    slug = re.sub(r"[^a-z0-9]+", "-", txt.lower()).strip("-") or ("sec-%d" % (len(toc) + 1))
+                    toc.append({"level": lvl, "title": txt, "anchor": slug})
+                    break
+        return toc
+
+    def sign_ed25519(self, private_key_hex: str) -> dict:
+        """Assina o documento inteiro (titulo + corpo + SHA-256) com Ed25519."""
+        from onixos.security.ed25519 import sign_manifest
+
+        payload = {
+            "schema": "onixdoc-signed/1.0",
+            "title": self.title,
+            "author": self.author,
+            "sha256": self.sha256(),
+            "signed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "body": self.body,
+        }
+        return sign_manifest(payload, private_key_hex)
+
+    @staticmethod
+    def verify_signed(envelope: dict, expected_public_key_hex: str = "") -> tuple:
+        from onixos.security.ed25519 import verify_manifest
+
+        ok, msg = verify_manifest(envelope, expected_public_key_hex=expected_public_key_hex)
+        if not ok:
+            return False, msg
+        p = envelope.get("payload") or {}
+        calc = hashlib.sha256(str(p.get("body", "")).encode("utf-8")).hexdigest()
+        if calc != p.get("sha256"):
+            return False, "SHA-256 do corpo diverge do manifesto assinado"
+        return True, msg
+
     def to_html(self) -> str:
         blocks = []
         in_list = False
+        in_code = False
+        code_buf = []
+        table_buf = []
+
+        def _flush_table():
+            if not table_buf:
+                return
+            rows_html = []
+            for r_i, r_cells in enumerate(table_buf):
+                if r_i == 1 and all(re.fullmatch(r"[-:\s]+", c) for c in r_cells):
+                    continue
+                tag = "th" if r_i == 0 else "td"
+                rows_html.append("<tr>" + "".join("<%s>%s</%s>" % (tag, html.escape(c.strip()), tag) for c in r_cells) + "</tr>")
+            blocks.append("<table>%s</table>" % "".join(rows_html))
+            table_buf.clear()
+
         for raw_ln in self.body.splitlines():
             ln = raw_ln.strip()
+            if ln.startswith("```"):
+                _flush_table()
+                if in_list:
+                    blocks.append("</ul>")
+                    in_list = False
+                if in_code:
+                    blocks.append("<pre><code>%s</code></pre>" % html.escape("\n".join(code_buf)))
+                    code_buf.clear()
+                    in_code = False
+                else:
+                    in_code = True
+                continue
+            if in_code:
+                code_buf.append(raw_ln)
+                continue
+            if ln.startswith("|") and ln.endswith("|") and len(ln) >= 3:
+                if in_list:
+                    blocks.append("</ul>")
+                    in_list = False
+                table_buf.append([c for c in ln.strip("|").split("|")])
+                continue
+            _flush_table()
             if not ln:
                 if in_list:
                     blocks.append("</ul>")
@@ -266,6 +356,9 @@ class OnixWriterDoc:
                 esc = re.sub(r"\*(.+?)\*", r"<em>\1</em>", esc)
                 esc = re.sub(r"`(.+?)`", r"<code>\1</code>", esc)
                 blocks.append("<p>%s</p>" % esc)
+        _flush_table()
+        if in_code and code_buf:
+            blocks.append("<pre><code>%s</code></pre>" % html.escape("\n".join(code_buf)))
         if in_list:
             blocks.append("</ul>")
         return (
@@ -279,6 +372,9 @@ class OnixWriterDoc:
             "h1{color:#0f172a;border-bottom:2px solid #e2e8f0;padding-bottom:8px;}"
             "h2{color:#0369a1;margin-top:24px;}h3{color:#334155;}"
             "code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:Consolas,monospace;}"
+            "pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:auto;}"
+            "pre code{background:transparent;padding:0;color:inherit;}"
+            "table{width:100%%;border-collapse:collapse;margin:14px 0;}th,td{border:1px solid #cbd5e1;padding:7px 10px;text-align:left;}th{background:#f1f5f9;}"
             "footer{margin-top:32px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;}"
             "</style></head><body><div class='sheet'>%s"
             "<footer>Gerado pelo Onix Office Writer | SHA-256: %s</footer>"
@@ -682,11 +778,59 @@ def _match_criteria(val, criteria) -> bool:
 
 
 class FormulaEngine:
-    """Avaliador seguro de formulas de planilha (sem eval arbitrario; AST restrita)."""
+    """Avaliador seguro de formulas de planilha (AST restrita + Multi-Abas + DAG)."""
 
-    def __init__(self, cells: dict):
+    def __init__(self, cells: dict, sheets: dict = None, active_sheet: str = ""):
         self.cells = {k.upper(): str(v) for k, v in (cells or {}).items()}
+        self.sheets = {
+            str(sn): {k.upper(): str(v) for k, v in (sc or {}).items()}
+            for sn, sc in (sheets or {}).items()
+        }
+        self.active_sheet = str(active_sheet or "")
         self._cache = {}
+        self._sheet_engines = {}
+
+    def _get_sheet_engine(self, sheet_name: str):
+        sn = str(sheet_name or "").strip()
+        if not sn or sn == self.active_sheet:
+            return self
+        target_name = None
+        for k in self.sheets:
+            if k == sn or k.lower() == sn.lower():
+                target_name = k
+                break
+        if target_name is None:
+            return None
+        eng = self._sheet_engines.get(target_name)
+        if eng is None:
+            eng = FormulaEngine(self.sheets[target_name], sheets=self.sheets, active_sheet=target_name)
+            eng._sheet_engines = self._sheet_engines
+            if self.active_sheet:
+                self._sheet_engines[self.active_sheet] = self
+            self._sheet_engines[target_name] = eng
+        return eng
+
+    def dependency_graph(self) -> dict:
+        """Retorna grafo DAG de dependencias entre celulas desta aba."""
+        dag = {}
+        for ref, raw in self.cells.items():
+            if not raw.startswith("="):
+                continue
+            deps = set()
+            tokens = re.split(r'("[^"]*"|\'[^\']*\')', raw[1:])
+            for i in range(0, len(tokens), 2):
+                seg = tokens[i]
+                for m in RANGE_RE.finditer(seg):
+                    ci1, ci2 = sorted((col_to_index(m.group(1)), col_to_index(m.group(3))))
+                    ri1, ri2 = sorted((int(m.group(2)), int(m.group(4))))
+                    if (ri2 - ri1 + 1) * (ci2 - ci1 + 1) <= 200:
+                        for r in range(ri1, ri2 + 1):
+                            for c in range(ci1, ci2 + 1):
+                                deps.add("%s%d" % (index_to_col(c), r))
+                for m in CELL_REF_RE.finditer(seg):
+                    deps.add("%s%s" % (m.group(1).upper(), m.group(2)))
+            dag[ref] = sorted(deps)
+        return dag
 
     def expand_range(self, c1: str, r1: int, c2: str, r2: int, visiting: set) -> RangeMatrix:
         ci1, ci2 = sorted((col_to_index(c1), col_to_index(c2)))
@@ -743,20 +887,39 @@ class FormulaEngine:
             return ""
 
         # Separa literais de string ANTES de normalizar operadores, intervalos e referencias
-        tokens = re.split(r'("[^"]*"|\'[^\']*\')', expr)
+        tokens = re.split(r'("[^"]*")', expr)
         for i in range(0, len(tokens), 2):
             seg = tokens[i]
             seg = seg.replace("<>", "!=").replace("^", "**")
             seg = re.sub(r"(?<![<>=!])=(?!=)", "==", seg)
-            seg = RANGE_RE.sub(
-                lambda m: '__RANGE("%s",%s,"%s",%s)' % (m.group(1), m.group(2), m.group(3), m.group(4)),
+            seg = SHEET_RANGE_RE.sub(
+                lambda m: '__SRANGE("%s","%s",%s,"%s",%s)' % (
+                    (m.group(1) or m.group(2)).replace('"', ""),
+                    m.group(3), m.group(4), m.group(5), m.group(6),
+                ),
                 seg,
             )
-            seg = CELL_REF_RE.sub(
-                lambda m: '__CELL("%s%s")' % (m.group(1).upper(), m.group(2)),
+            seg = SHEET_CELL_RE.sub(
+                lambda m: '__SCELL("%s","%s%s")' % (
+                    (m.group(1) or m.group(2)).replace('"', ""),
+                    m.group(3).upper(), m.group(4),
+                ),
                 seg,
             )
-            tokens[i] = seg
+            # Preserva literais com aspas simples ao substituir celulas/intervalos locais
+            sub_toks = re.split(r"('[^']*')", seg)
+            for j in range(0, len(sub_toks), 2):
+                s2 = sub_toks[j]
+                s2 = RANGE_RE.sub(
+                    lambda m: '__RANGE("%s",%s,"%s",%s)' % (m.group(1), m.group(2), m.group(3), m.group(4)),
+                    s2,
+                )
+                s2 = CELL_REF_RE.sub(
+                    lambda m: '__CELL("%s%s")' % (m.group(1).upper(), m.group(2)),
+                    s2,
+                )
+                sub_toks[j] = s2
+            tokens[i] = "".join(sub_toks)
         py_expr = "".join(tokens)
 
         try:
@@ -1024,6 +1187,65 @@ class FormulaEngine:
             if v0 <= 0 or v1 <= 0 or n <= 0:
                 return "#NUM!"
             return (v1 / v0) ** (1.0 / n) - 1.0
+        if fn in ("IRR", "TIR"):
+            cfs = _flatten_nums(args)
+            if len(cfs) < 2 or not (any(x < 0 for x in cfs) and any(x > 0 for x in cfs)):
+                return "#NUM!"
+            rate = 0.1
+            for _ in range(100):
+                npv_v = sum(cf / ((1.0 + rate) ** t) for t, cf in enumerate(cfs))
+                d_npv = sum(-t * cf / ((1.0 + rate) ** (t + 1)) for t, cf in enumerate(cfs) if t > 0)
+                if abs(d_npv) < 1e-12:
+                    break
+                nxt = rate - npv_v / d_npv
+                if nxt <= -0.9999:
+                    nxt = -0.5
+                if abs(nxt - rate) < 1e-9:
+                    rate = nxt
+                    break
+                rate = nxt
+            return round(rate, 6)
+        if fn in ("STDEVP", "DESVPADP"):
+            nums = _flatten_nums(args)
+            if not nums:
+                return 0
+            mean = sum(nums) / len(nums)
+            return math.sqrt(sum((x - mean) ** 2 for x in nums) / len(nums))
+        if fn == "CORREL":
+            if len(args) < 2:
+                return "#VALUE!"
+            xs = _flatten_nums([args[0]])
+            ys = _flatten_nums([args[1]])
+            n = min(len(xs), len(ys))
+            if n < 2:
+                return "#DIV/0!"
+            xs, ys = xs[:n], ys[:n]
+            mx, my = sum(xs) / n, sum(ys) / n
+            num = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
+            den = math.sqrt(sum((a - mx) ** 2 for a in xs) * sum((b - my) ** 2 for b in ys))
+            return (num / den) if den > 1e-12 else "#DIV/0!"
+        if fn in ("FILTER", "FILTRAR"):
+            if len(args) < 2:
+                return ""
+            vals = _flatten_all([args[0]])
+            crit = args[1]
+            matched = [str(v) for v in vals if _match_criteria(v, crit)]
+            return ", ".join(matched) if matched else (str(args[2]) if len(args) > 2 else "#N/D")
+        if fn in ("SORT", "ORDENAR"):
+            vals = [v for v in _flatten_all([args[0]]) if str(v).strip() != ""] if args else []
+            desc = bool(_to_number(args[1]) == -1) if len(args) > 1 else False
+            def _skey(v):
+                nv = _to_number(v)
+                return (0, nv, "") if nv is not None else (1, 0.0, str(v).lower())
+            return ", ".join(str(v) for v in sorted(vals, key=_skey, reverse=desc))
+        if fn == "SPARKLINE":
+            nums = _flatten_nums(args)
+            if not nums:
+                return ""
+            lo, hi = min(nums), max(nums)
+            span = (hi - lo) or 1.0
+            chars = "._-=+*#@"
+            return "".join(chars[min(len(chars) - 1, int(((x - lo) / span) * (len(chars) - 1)))] for x in nums)
         if fn == "LEN":
             return len(str(args[0])) if args else 0
         if fn in ("UPPER", "MAIUSCULA"):
@@ -1126,12 +1348,32 @@ class FormulaEngine:
                 if _is_formula_error(val):
                     return val
                 return 0 if val == "" else val
+            if fname == "__SCELL":
+                sname = str(self._eval_node(node.args[0], visiting))
+                ref = str(self._eval_node(node.args[1], visiting))
+                eng = self._get_sheet_engine(sname)
+                if eng is None:
+                    return "#REF!"
+                val = eng.evaluate_cell(ref, visiting)
+                if _is_formula_error(val):
+                    return val
+                return 0 if val == "" else val
             if fname == "__RANGE":
                 c1 = self._eval_node(node.args[0], visiting)
                 r1 = self._eval_node(node.args[1], visiting)
                 c2 = self._eval_node(node.args[2], visiting)
                 r2 = self._eval_node(node.args[3], visiting)
                 return self.expand_range(str(c1), int(r1), str(c2), int(r2), visiting)
+            if fname == "__SRANGE":
+                sname = str(self._eval_node(node.args[0], visiting))
+                c1 = self._eval_node(node.args[1], visiting)
+                r1 = self._eval_node(node.args[2], visiting)
+                c2 = self._eval_node(node.args[3], visiting)
+                r2 = self._eval_node(node.args[4], visiting)
+                eng = self._get_sheet_engine(sname)
+                if eng is None:
+                    return "#REF!"
+                return eng.expand_range(str(c1), int(r1), str(c2), int(r2), visiting)
             fup = fname.upper()
             if fup in ("IFERROR", "SEERRO"):
                 if not node.args:
@@ -1335,11 +1577,36 @@ class OnixCalcSheet:
         return rows
 
     def evaluate_all(self) -> dict:
-        eng = FormulaEngine(self.cells)
+        eng = FormulaEngine(self.cells, sheets=self.sheets, active_sheet=self.active_sheet)
         out = {}
         for ref in self.cells:
             out[ref] = eng.evaluate_cell(ref)
         return out
+
+    def dependency_graph(self) -> dict:
+        return FormulaEngine(self.cells, sheets=self.sheets, active_sheet=self.active_sheet).dependency_graph()
+
+    def chart_svg(self, label_col: str = "A", value_col: str = "B", kind: str = "bar", start_row: int = 2) -> str:
+        """Gera grafico SVG nativo (bar/line/pie) a partir de duas colunas avaliadas da planilha."""
+        evaluated = self.evaluate_all()
+        l_up = str(label_col or "A").strip().upper()
+        v_up = str(value_col or "B").strip().upper()
+        summary_tokens = {"TOTAL", "MEDIA", "MEDIA GERAL", "MEDIANA", "MAXIMO", "MINIMO"}
+        max_r = start_row
+        for ref in self.cells:
+            m = CELL_REF_RE.fullmatch(ref)
+            if m:
+                max_r = max(max_r, int(m.group(2)))
+        labels, values = [], []
+        for r in range(start_row, max_r + 1):
+            lbl = str(evaluated.get("%s%d" % (l_up, r), "")).strip()
+            if lbl.upper() in summary_tokens:
+                continue
+            num = _to_number(evaluated.get("%s%d" % (v_up, r), ""))
+            if lbl and num is not None:
+                labels.append(lbl)
+                values.append(num)
+        return render_svg_chart(labels, values, kind=kind, title=self.title)
 
     def sort_by_column(self, col_letter: str, start_row: int = 2, end_row: int = None, descending: bool = False) -> int:
         """Ordena bloco contiguo de linhas pela coluna escolhida ajustando formulas da linha."""
@@ -1805,14 +2072,16 @@ class OnixSlidesDeck:
             bullets = "".join("<li>%s</li>" % html.escape(b) for b in sl.get("bullets", []) if str(b).strip())
             list_block = "<ul>%s</ul>" % bullets if bullets else ""
             cls_name = "slide cover" if sl.get("layout") == "cover" else "slide"
+            notes_txt = html.escape(str(sl.get("notes", "") or "Sem notas do apresentador."))
             slides_html.append(
-                "<section class='%s' data-idx='%d'>"
+                "<section class='%s' data-idx='%d' data-notes='%s'>"
                 "<h1>%s</h1><p class='sub'>%s</p>%s"
                 "<div class='foot'>%s &nbsp;|&nbsp; Slide %d / %d</div>"
                 "</section>"
                 % (
                     cls_name,
                     idx - 1,
+                    notes_txt,
                     html.escape(sl.get("title", "")),
                     html.escape(sl.get("subtitle", "")),
                     list_block,
@@ -1833,15 +2102,20 @@ class OnixSlidesDeck:
             ".sub{font-size:1.45rem;color:%s;margin-bottom:28px;}"
             "ul{font-size:1.35rem;line-height:1.8;margin-left:28px;}"
             ".foot{position:fixed;bottom:18px;right:28px;font-size:0.9rem;color:%s;font-family:Consolas,monospace;}"
-            ".nav{position:fixed;bottom:16px;left:28px;display:flex;gap:8px;}"
+            ".nav{position:fixed;bottom:16px;left:28px;display:flex;gap:8px;align-items:center;}"
+            ".presenter{position:fixed;bottom:64px;left:28px;right:28px;background:rgba(15,23,42,.92);color:#e2e8f0;border:1px solid %s;border-radius:10px;padding:12px 16px;display:none;font-size:.95rem;}"
+            ".presenter.on{display:flex;justify-content:space-between;gap:16px;}"
             "button{background:%s;color:%s;border:none;padding:8px 14px;border-radius:6px;font-weight:700;cursor:pointer;}"
             "</style></head><body>%s"
-            "<div class='nav'><button onclick='go(-1)'>Anterior</button><button onclick='go(1)'>Proximo</button></div>"
+            "<div id='presenter-bar' class='presenter'><span id='p-notes'></span><strong id='p-timer'>00:00</strong></div>"
+            "<div class='nav'><button onclick='go(-1)'>Anterior</button><button onclick='go(1)'>Proximo</button><button onclick='toggleNotes()'>Notas (P)</button></div>"
             "<script>"
-            "const s=[...document.querySelectorAll('.slide')];let i=0;"
-            "function show(n){i=(n+s.length)%%s.length;s.forEach((el,k)=>el.classList.toggle('active',k===i));}"
+            "const s=[...document.querySelectorAll('.slide')];let i=0;const t0=Date.now();"
+            "function show(n){i=(n+s.length)%%s.length;s.forEach((el,k)=>el.classList.toggle('active',k===i));document.getElementById('p-notes').textContent='Notas: '+(s[i].dataset.notes||'');}"
             "function go(d){show(i+d);}"
-            "document.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' ')go(1);if(e.key==='ArrowLeft')go(-1);});"
+            "function toggleNotes(){document.getElementById('presenter-bar').classList.toggle('on');}"
+            "setInterval(()=>{const sec=Math.floor((Date.now()-t0)/1000);document.getElementById('p-timer').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%%60).padStart(2,'0');},1000);"
+            "document.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' ')go(1);if(e.key==='ArrowLeft')go(-1);if(e.key.toLowerCase()==='p')toggleNotes();});"
             "show(0);"
             "</script></body></html>"
         ) % (
@@ -1851,6 +2125,7 @@ class OnixSlidesDeck:
             th["accent"],
             th["muted"],
             th["muted"],
+            th["accent"],
             th["accent"],
             th["bg"],
             "".join(slides_html),
@@ -1984,3 +2259,122 @@ def export_deck_pdf(deck: OnixSlidesDeck, out_path: str) -> int:
             lines.append("  [Notas] " + str(sl["notes"]))
         lines.append("")
     return export_pdf_lines(deck.title, lines, out_path, footer_seal="Onix Office Slides PDF | %d slide(s)" % len(deck.slides))
+
+
+def render_svg_chart(labels: list, values: list, kind: str = "bar", title: str = "Grafico Onix Calc") -> str:
+    """Renderiza grafico SVG nativo (bar/line/pie) 100% stdlib, sem dependencias."""
+    pairs = [(str(l)[:18], float(v)) for l, v in zip(labels or [], values or [])]
+    w, h = 640, 320
+    palette = ("#38bdf8", "#34d399", "#a78bfa", "#fbbf24", "#f87171", "#22d3ee", "#fb7185", "#60a5fa")
+    parts = [
+        "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 %d %d'>" % (w, h, w, h),
+        "<rect width='100%%' height='100%%' fill='#070b14' rx='12'/>",
+        "<text x='20' y='30' fill='#e2e8f0' font-family='Segoe UI,sans-serif' font-size='15' font-weight='bold'>%s</text>"
+        % html.escape(str(title)),
+    ]
+    if not pairs:
+        parts.append("<text x='20' y='70' fill='#94a3b8' font-family='Segoe UI,sans-serif' font-size='12'>Sem dados numericos.</text></svg>")
+        return "\n".join(parts)
+
+    k = str(kind or "bar").strip().lower()
+    max_v = max(max(abs(v) for _, v in pairs), 1.0)
+    if k == "line":
+        pts = []
+        step_x = (w - 90.0) / max(1, len(pairs) - 1)
+        for idx, (lbl, val) in enumerate(pairs):
+            x = 48.0 + idx * step_x
+            y = 260.0 - (max(0.0, val) / max_v) * 190.0
+            pts.append("%.1f,%.1f" % (x, y))
+            parts.append("<circle cx='%.1f' cy='%.1f' r='4' fill='#38bdf8'/>" % (x, y))
+            parts.append("<text x='%.1f' y='282' text-anchor='middle' fill='#94a3b8' font-size='10'>%s</text>" % (x, html.escape(lbl[:10])))
+        parts.append("<polyline fill='none' stroke='#38bdf8' stroke-width='2.5' points='%s'/>" % " ".join(pts))
+    elif k == "pie":
+        tot = sum(max(0.0, v) for _, v in pairs) or 1.0
+        cx, cy, rad = 165.0, 175.0, 95.0
+        ang = -math.pi / 2.0
+        for idx, (lbl, val) in enumerate(pairs):
+            frac = max(0.0, val) / tot
+            sweep = frac * 2.0 * math.pi
+            col = palette[idx % len(palette)]
+            if frac >= 0.999:
+                parts.append("<circle cx='%.1f' cy='%.1f' r='%.1f' fill='%s'/>" % (cx, cy, rad, col))
+            elif sweep > 0.001:
+                x1, y1 = cx + rad * math.cos(ang), cy + rad * math.sin(ang)
+                x2, y2 = cx + rad * math.cos(ang + sweep), cy + rad * math.sin(ang + sweep)
+                large = 1 if sweep > math.pi else 0
+                parts.append(
+                    "<path d='M %.1f %.1f L %.1f %.1f A %.1f %.1f 0 %d 1 %.1f %.1f Z' fill='%s'/>"
+                    % (cx, cy, x1, y1, rad, rad, large, x2, y2, col)
+                )
+            ly = 75 + idx * 22
+            if ly < 300:
+                parts.append("<rect x='320' y='%d' width='12' height='12' rx='3' fill='%s'/>" % (ly - 10, col))
+                parts.append("<text x='340' y='%d' fill='#cbd5e1' font-size='11'>%s (%.1f%%)</text>" % (ly, html.escape(lbl), frac * 100.0))
+            ang += sweep
+    else:
+        bar_w = max(14.0, min(52.0, (w - 80.0) / max(1, len(pairs)) - 10.0))
+        gap = (w - 80.0) / max(1, len(pairs))
+        for idx, (lbl, val) in enumerate(pairs):
+            bh = (max(0.0, val) / max_v) * 190.0
+            x = 46.0 + idx * gap
+            y = 260.0 - bh
+            col = palette[idx % len(palette)]
+            parts.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' rx='4' fill='%s'/>" % (x, y, bar_w, bh, col))
+            parts.append("<text x='%.1f' y='%.1f' fill='#e2e8f0' font-size='10'>%.1f</text>" % (x, max(48.0, y - 5.0), val))
+            parts.append("<text x='%.1f' y='282' fill='#94a3b8' font-size='10'>%s</text>" % (x, html.escape(lbl[:10])))
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def build_executive_deck_from_hub(hub) -> OnixSlidesDeck:
+    """Gera apresentacao executiva pronta para diretoria a partir da telemetria viva do OnixSystemHub."""
+    from onixos.security.compliance_engine import evaluate_compliance
+
+    hm = hub.health_matrix()
+    comp = evaluate_compliance(hub=hub, config=hub.config, router=hub.router, audit_log=hub.audit_log)
+    ips = hub.router.active_defense.status()
+    s = hm["subsystems"]
+    slides = [
+        {
+            "layout": "cover",
+            "title": "Onix OS v%s - Revisao Executiva Zero-Trust" % hm["version"],
+            "subtitle": "Compliance %.1f%% (%s) | DEFCON %d | %d Subsistemas" % (
+                comp["overall_score_pct"], comp["grade"], ips["defcon"], len(s)
+            ),
+            "bullets": [],
+            "notes": "Apresentacao gerada automaticamente a partir da telemetria auditada SHA-256.",
+        },
+        {
+            "layout": "bullets",
+            "title": "Postura de Seguranca & Conformidade",
+            "subtitle": "NIST SP 800-207, OWASP LLM/Agentic, ISO 27001 e CIS v8",
+            "bullets": [
+                "Score Global de Conformidade: %.1f%% (Nota %s, %d/%d controles PASS)"
+                % (comp["overall_score_pct"], comp["grade"], comp["passed"], comp["total"]),
+                "Trilha AuditLog SHA-256: %s (%d eventos encadeados)"
+                % ("INTEGRA" if hm["security"]["audit_chain_ok"] else "ALERTA", hm["security"]["audit_events"]),
+                "Active Defense IDS/IPS: DEFCON %d (%s) | Lockdown=%s"
+                % (ips["defcon"], ips["label"], "ATIVO" if ips["lockdown"] else "INATIVO"),
+                "Base TCB Memory-Safe: %.2f%% | Dependencias Externas: %d"
+                % (s["github_os"]["memory_safe_pct"], s["github_os"]["external_deps"]),
+            ],
+            "notes": "Destacar zero dependencias externas e conformidade continua automatizada.",
+        },
+        {
+            "layout": "bullets",
+            "title": "IA 16D, Time-Travel & Kernel MCP",
+            "subtitle": "Governanca de agentes autonomos com reversibilidade total",
+            "bullets": [
+                "Cerebro Onix IA: %dD / %d camadas | %d memorias D10 | %d artigos locais"
+                % (s["brain_16d"]["dimensions"], s["brain_16d"]["layers"], s["brain_16d"]["memories"], s["brain_16d"]["wiki_articles"]),
+                "Time-Travel Engine: %d passos registrados | %d checkpoints reversiveis (Diff/Undo/Replay/Branches)"
+                % (s["time_travel"]["steps"], s["time_travel"]["undo_ready"]),
+                "Kernel MCP Zero-Trust: protocolo %s com %d ferramentas sob D8 e File Jail"
+                % (s["mcp_zero_trust"]["protocol"], s["mcp_zero_trust"]["tools_count"]),
+                "Recursos do Host: RAM=%s%% | Disco=%s%% | SMF=%d/%d ONLINE"
+                % (s["resources"]["ram_pct"], s["resources"]["disk_pct"], s["unix_bsd"]["smf_online"], s["unix_bsd"]["smf_total"]),
+            ],
+            "notes": "Demonstrar rollback atomico e replay comparativo em matriz de dominios.",
+        },
+    ]
+    return OnixSlidesDeck(title="Revisao Executiva Onix OS v%s" % hm["version"], theme="cyber", slides=slides)

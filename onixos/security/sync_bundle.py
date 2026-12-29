@@ -104,3 +104,30 @@ def lan_sync_manifest(bundle_path: str) -> dict:
         "payload_sha256": env.get("payload_sha256", ""),
         "zero_knowledge": True,
     }
+
+
+def generate_sas_code(pub_a_hex: str, pub_b_hex: str) -> str:
+    """Gera Short Authentication String (SAS) simetrica de 6 digitos + 3 palavras para pareamento P2P LAN."""
+    words = (
+        "ONIX", "SOLAR", "DELTA", "PRISMA", "CIPHER", "AEGIS", "ATLAS", "NEXUS",
+        "QUARTZ", "ORION", "VERTEX", "SHIELD", "NOVA", "KINETIC", "MATRIX", "ZENITH",
+    )
+    pair = sorted([str(pub_a_hex or "").strip().lower(), str(pub_b_hex or "").strip().lower()])
+    digest = hashlib.sha256(("ONIX-P2P-SAS-V1:" + pair[0] + ":" + pair[1]).encode("utf-8")).digest()
+    digits = int.from_bytes(digest[:4], "big") % 1000000
+    w1, w2, w3 = words[digest[4] % len(words)], words[digest[5] % len(words)], words[digest[6] % len(words)]
+    return "%06d-%s-%s-%s" % (digits, w1, w2, w3)
+
+
+def lan_sync_handshake(local_pub_hex: str, peer_pub_hex: str, bundle_path: str = "") -> dict:
+    """Prepara descritor autenticado de handshake P2P LAN E2EE com codigo SAS verificavel."""
+    sas = generate_sas_code(local_pub_hex, peer_pub_hex)
+    manifest = lan_sync_manifest(bundle_path) if (bundle_path and os.path.isfile(bundle_path)) else None
+    return {
+        "protocol": "onix-p2p-lan-sync/2.0",
+        "sas_code": sas,
+        "local_pubkey_short": str(local_pub_hex or "")[:16],
+        "peer_pubkey_short": str(peer_pub_hex or "")[:16],
+        "zero_server": True,
+        "bundle": manifest,
+    }

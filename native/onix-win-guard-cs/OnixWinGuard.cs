@@ -193,6 +193,20 @@ namespace OnixOS.WinGuard
             return 0;
         }
 
+        private static int RunSandboxInfo()
+        {
+            Console.WriteLine(
+                "{" +
+                "\"ok\":true," +
+                "\"engine\":\"" + JsonEscape(Version) + "\"," +
+                "\"job_objects_supported\":true," +
+                "\"appcontainer_supported\":" + (Environment.OSVersion.Version.Major >= 6 ? "true" : "false") + "," +
+                "\"process_mitigations_supported\":" + (Environment.Is64BitOperatingSystem ? "true" : "false") +
+                "}"
+            );
+            return 0;
+        }
+
         private static int Main(string[] args)
         {
             if (args.Length == 0 || args[0] == "--posture")
@@ -204,11 +218,15 @@ namespace OnixOS.WinGuard
                 Console.WriteLine(Version);
                 return 0;
             }
+            if (args[0] == "--sandbox-info")
+            {
+                return RunSandboxInfo();
+            }
             if (args[0] == "--verify-sig" && args.Length >= 2)
             {
                 return RunVerifySig(args[1]);
             }
-            Console.Error.WriteLine("Uso: onix-win-guard.exe [--posture | --verify-sig <arquivo> | --version]");
+            Console.Error.WriteLine("Uso: onix-win-guard.exe [--posture | --sandbox-info | --verify-sig <arquivo> | --version]");
             return 1;
         }
     }

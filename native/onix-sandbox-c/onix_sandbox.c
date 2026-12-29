@@ -153,6 +153,9 @@ struct onix_landlock_path_beneath_attr {
 #define ONIX_LL_ACCESS_FS_MAKE_FIFO  (1ULL << 10)
 #define ONIX_LL_ACCESS_FS_MAKE_BLOCK (1ULL << 11)
 #define ONIX_LL_ACCESS_FS_MAKE_SYM   (1ULL << 12)
+#define ONIX_LL_ACCESS_FS_REFER      (1ULL << 13)
+#define ONIX_LL_ACCESS_FS_TRUNCATE   (1ULL << 14)
+#define ONIX_LL_CREATE_VERSION_FLAG  (1U << 0)
 
 #define ONIX_LL_ACCESS_RO \
     (ONIX_LL_ACCESS_FS_EXECUTE | ONIX_LL_ACCESS_FS_READ_FILE | ONIX_LL_ACCESS_FS_READ_DIR)
@@ -289,8 +292,19 @@ ONIX_API int onix_apply_seccomp_guard(void) {
 
 ONIX_API int onix_apply_landlock(const char *ro_paths, const char *rw_paths) {
 #if defined(__linux__) && defined(__NR_landlock_create_ruleset)
+    long abi = syscall(__NR_landlock_create_ruleset, NULL, 0, ONIX_LL_CREATE_VERSION_FLAG);
+    uint64_t handled_fs = ONIX_LL_ALL_V1;
+    uint64_t rw_mask = ONIX_LL_ACCESS_RW;
+    if (abi >= 2) {
+        handled_fs |= ONIX_LL_ACCESS_FS_REFER;
+        rw_mask |= ONIX_LL_ACCESS_FS_REFER;
+    }
+    if (abi >= 3) {
+        handled_fs |= ONIX_LL_ACCESS_FS_TRUNCATE;
+        rw_mask |= ONIX_LL_ACCESS_FS_TRUNCATE;
+    }
     struct onix_landlock_ruleset_attr attr;
-    attr.handled_access_fs = ONIX_LL_ALL_V1;
+    attr.handled_access_fs = handled_fs;
 
     int ruleset_fd = (int)syscall(__NR_landlock_create_ruleset, &attr, sizeof(attr), 0);
     if (ruleset_fd < 0) {
@@ -301,7 +315,7 @@ ONIX_API int onix_apply_landlock(const char *ro_paths, const char *rw_paths) {
     }
 
     int ro_added = onix_ll_add_paths(ruleset_fd, ro_paths, ONIX_LL_ACCESS_RO);
-    int rw_added = onix_ll_add_paths(ruleset_fd, rw_paths, ONIX_LL_ACCESS_RW);
+    int rw_added = onix_ll_add_paths(ruleset_fd, rw_paths, rw_mask);
     if (ro_added < 0 || rw_added < 0) {
         close(ruleset_fd);
         return -2;
