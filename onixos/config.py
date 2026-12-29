@@ -91,6 +91,11 @@ class Config:
             "ONIX_GENERATIONS_DIR", ".onix_generations"
         )
     )
+    declarative_policy_path: str = field(
+        default_factory=lambda: os.environ.get(
+            "ONIX_POLICY_PATH", ""
+        )
+    )
     language: str = field(
         default_factory=lambda: os.environ.get("ONIX_LANG", "pt-BR")
     )
@@ -140,6 +145,11 @@ class Config:
             "fim_baseline_path",
             "canary_db_path",
             "vault_path",
+            "tcc_policy_path",
+            "firewall_l7_path",
+            "generations_dir",
+            "declarative_policy_path",
+            "language",
             "default_mode",
             "default_theme",
             "security_domain",
@@ -150,7 +160,7 @@ class Config:
                 val = data[key].strip()
                 if key == "security_domain":
                     val = val.lower()
-                    if val not in ("work", "vault", "untrusted", "soc"):
+                    if val not in ("work", "vault", "untrusted", "soc", "gaming"):
                         continue
                 if key == "role":
                     val = val.lower()

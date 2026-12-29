@@ -2291,8 +2291,60 @@ def run_selftest() -> int:
             finally:
                 hub.shutdown()
 
+        def t_v60_standards_and_enhancements():
+            from onixos.core.mcp_server import OnixMCPServer
+            from onixos.core.plugin_sdk import SignedPluginRegistry, build_plugin_manifest, sign_plugin_manifest
+            from onixos.core.system_hub import OnixSystemHub
+            from onixos.office.engine import OnixCalcSheet, render_svg_chart
+            from onixos.security.crypto_advanced import shamir_recover_secret, shamir_split_secret
+            from onixos.security.ed25519 import generate_keypair
+            from onixos.security.redteam_sim import run_chaos_drill
+            from onixos.security.standards_2026 import (
+                SpiffeIdentityAuthority,
+                build_in_toto_slsa_statement,
+                verify_in_toto_dsse,
+            )
+
+            td_60 = os.path.join(tmpdir_root, "v60_std")
+            os.makedirs(td_60, exist_ok=True)
+            c60 = Config(
+                audit_log_path=os.path.join(td_60, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_60, "f.json"),
+                canary_db_path=os.path.join(td_60, "c.json"),
+                file_jail_roots=[td_60],
+            )
+            hub = OnixSystemHub.boot(c60)
+            try:
+                shares = shamir_split_secret(b"ONIX-V6-KEY", threshold=2, shares=3)
+                sss_ok = shamir_recover_secret([shares[0], shares[2]]) == b"ONIX-V6-KEY"
+                svid = SpiffeIdentityAuthority().issue_svid("files", domain="work")
+                env = build_in_toto_slsa_statement("onix.pyz", "b" * 64)
+                slsa_ok, _, _ = verify_in_toto_dsse(env)
+                drill = run_chaos_drill()
+                priv, pub = generate_keypair()
+                reg = SignedPluginRegistry(trusted_pubkeys={pub})
+                reg.register(sign_plugin_manifest(build_plugin_manifest("p1", "1.0", "Onix", ["read"]), priv))
+                wb = OnixCalcSheet(sheets={"A": {"A1": "10"}, "B": {"A1": "=A!A1*3"}}, active_sheet="B")
+                cross_ok = wb.evaluate_all()["A1"] == 30
+                svg_ok = "<svg" in render_svg_chart(["X", "Y"], [5, 10])
+                mcp = OnixMCPServer(hub, allow_mutations=False)
+                tools = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+                return (
+                    sss_ok
+                    and svid["spiffe_id"].startswith("spiffe://onix.local/")
+                    and slsa_ok
+                    and drill["score_pct"] == 100.0
+                    and len(reg.list_plugins()) == 1
+                    and cross_ok
+                    and svg_ok
+                    and len(tools) >= 28
+                )
+            finally:
+                hub.shutdown()
+
         check("v5.4 Active Cyber Defense IDS/IPS Auto-Lockdown, Anti-Evasion D8+, Anti-SSRF, Canary Watch Fix & Vault Anti-Brute-Force", t_v54_active_cyber_defense_ips_anti_evasion_ssrf_canaries_and_vault_bf)
         check("v5.5 Behavioral Anti-Ransomware Guard, Signed Ed25519 Forensic IR Bundle & MCP 19 Tools", t_v55_anti_ransomware_burst_and_signed_forensic_ir_bundle)
+        check("v6.0 Standards 2026 (Shamir, Merkle, OPA, MITRE/Sigma, A2A/SPIFFE, SLSA, PQC, Office v6, Plugin SDK & MCP 28)", t_v60_standards_and_enhancements)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

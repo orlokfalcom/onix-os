@@ -297,6 +297,10 @@
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
     { label: 'MITRE ATT&CK Heatmap — Correlação em Tempo Real', cmd: 'mitre' },
+    { label: 'SigmaHQ Detection Engine — Varredura Comportamental no AuditLog', cmd: 'sigma' },
+    { label: 'Agent2Agent (A2A) Signed Agent Card & SPIFFE ID', cmd: 'a2a' },
+    { label: 'in-toto Statement v1 + SLSA Provenance (DSSE Ed25519)', cmd: 'slsa' },
+    { label: 'Postura Criptográfica Pós-Quântica (NIST FIPS 203 / 204)', cmd: 'pqc' },
     { label: 'Purple Team Chaos Security Drill (MTTD / MTTR)', cmd: 'chaos-drill' },
     { label: 'Âncora Criptográfica Merkle SHA-256 + Ed25519', cmd: 'merkle' },
     { label: 'Time-Travel Matrix Replay (5 Domínios x 4 Papéis)', cmd: 'replay-matrix step-0001' },
@@ -310,7 +314,7 @@
     { label: 'Conformidade Internacional — NIST SP 800-207 / OWASP / ISO 27001 / CIS v8', cmd: 'compliance' },
     { label: 'Plano Executivo CISO — @auditoria-executiva', cmd: '@auditoria-executiva' },
     { label: 'Time-Travel Engine — Linha do Tempo (Diff / Proof / Rollback)', cmd: 'timeline' },
-    { label: 'MCP Zero-Trust Kernel — 19 Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'MCP Zero-Trust Kernel — 28 Ferramentas & Snippet Cliente', cmd: 'mcp' },
     { label: 'SystemWatchdog — 6 Invariantes (Audit + SMF + Veriexec + Time-Travel)', cmd: 'watchdog' },
     { label: 'Plan 9 9P: /onix/compliance (Score Frameworks)', cmd: '9p /onix/compliance' },
     { label: 'Plan 9 9P: /onix/timeline (Checkpoints Reversíveis)', cmd: '9p /onix/timeline' },
@@ -614,8 +618,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v6.0 // WORKER <15ms, SSE, MITRE ATT&CK, MERKLE & MCP (24)\n' +
-    '  Dica: Ctrl+K Command Palette | MITRE | Chaos Drill | 16D Canvas.\n' +
+    '  ONIX OS v6.0.0 // WORKER <15ms, SSE, A2A, SPIFFE, SLSA & MCP (28)\n' +
+    '  Dica: Ctrl+K Command Palette | MITRE | SigmaHQ | PQC | 16D Canvas.\n' +
     '====================================================================\n'
   );
   refreshReport();

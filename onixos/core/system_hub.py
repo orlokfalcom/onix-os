@@ -78,7 +78,18 @@ class OnixSystemHub:
         agents = build_agents(config, audit_log=audit_log, policy=policy)
         tt_dir = os.path.join(os.path.dirname(os.path.abspath(config.audit_log_path)), ".onix_timetravel")
         tt_engine = TimeTravelEngine(tt_dir)
-        router = Router(agents, policy, dry_run=dry_run, audit_log=audit_log, time_travel=tt_engine)
+        from onixos.security.crypto_advanced import DeclarativePolicyEngine
+
+        dp_path = getattr(config, "declarative_policy_path", "") or ""
+        decl_pol = DeclarativePolicyEngine(policy_path=dp_path)
+        router = Router(
+            agents,
+            policy,
+            dry_run=dry_run,
+            audit_log=audit_log,
+            time_travel=tt_engine,
+            declarative_policy=decl_pol,
+        )
         prompt_engine = PromptEngine(mode=mode or config.default_mode)
         return cls(config, core, origin, policy, audit_log, router, prompt_engine)
 

@@ -2,6 +2,20 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [6.0.0] — Padrões Mundiais 2026 (MCP Streamable HTTP, A2A, SPIFFE, SLSA/in-toto, PQC, OWASP ASI01–10, SigmaHQ, MITRE, Time-Travel v6, Office v6 & Bugfix Hardening)
+### Corrigido (Auditoria de Bugs & Hardening)
+- **Seccomp-BPF C11 (`native/onix-sandbox-c/onix_sandbox.c`):** corrigido retorno de mismatch de arquitetura de `SECCOMP_RET_ALLOW` para `SECCOMP_RET_ERRNO | EPERM`, fechando bypass via syscalls 32-bit (`int 0x80`).
+- **ForensicBundle (`onixos/security/forensic_bundle.py`):** corrigida leitura da chave pública (`public_key` vs `public_key_hex`) e adicionada detecção de entradas duplicadas em `.zip`.
+- **CapabilityBroker (`onixos/security/capabilities.py`):** corrigido bypass de limite de diretório em `startswith`, bloqueio de `..` e adição de `threading.RLock` contra TOCTOU.
+- **SecretVault & age/SOPS (`vault.py`, `toolchain_ecosystem.py`, `file_lock.py`):** fechada race condition em `seal()`/`rotate_passphrase()`, limite `MAX_ITERATIONS` anti-DoS, autenticação de iterações no HMAC `ONIX-AGE-V1` e reentrância por thread em `InterProcessFileLock`.
+- **Router / Pledge / Unveil / FilesAgent / Time-Travel / Calc / Web MCP:** enforcement vivo de `unveil(2)` no `Router`, mapa completo de `pledge(2)`, proteção contra symlink/self-copy em `FilesAgent`, validação SHA-256 em `_read_blob()`, rollback de `move` em diretório, curto-circuito em `SE`/`SECONJUNTO`/`SEERRO` no Calc, parsing IPv6 e anti-DNS-rebinding em `kali_suite.py`, e correção de deadlock em notificações MCP no `server.mjs`.
+### Adicionado
+- **Padrões Mundiais 2026 (`onixos/security/standards_2026.py`):** A2A Signed Agent Card (`/.well-known/agent.json`), SPIFFE JWT-SVIDs, in-toto Statement v1 + SLSA Provenance v1.0 (DSSE PAE), ponte híbrida Pós-Quântica (NIST FIPS 203/204 + Ed25519/SHA3-512) e `SecretInjectionBroker` (padrão Microsandbox).
+- **Criptografia Avançada & OPA-lite (`onixos/security/crypto_advanced.py`):** Shamir's Secret Sharing (M-de-N em GF(256)), Árvore de Merkle SHA-256 + Ed25519, `DeclarativePolicyEngine` (OPA/Rego-lite), segredos efêmeros com TTL no Cofre e rotação assinada no `AuditLog`.
+- **Defesa Ativa v6:** OWASP Agentic Top 10 (**ASI01–ASI10**) + proteção **ASI06** no Hipocampo D10, motor **SigmaHQ** (YAML-lite), correlação e **Heatmap MITRE ATT&CK** (Texto/JSON/SVG), **Quarentena Cirúrgica IPS**, Honeycreds e **Purple Team Chaos Drill** (MTTD/MTTR).
+- **Time-Travel v6, Brain 16D v6 & Office Pro v6:** compressão `zlib`, Branches efêmeros, Matrix Replay (5 domínios × 4 papéis), Burst Rollback, Explicabilidade 16D, `LocalKnowledgeGraph`, `WorkspaceRAGIndex`, DLP, `ZeroTrustSwarm`, Calc cross-sheet + `TIR`/`CORREL`/`FILTRAR`/`ORDENAR`/`SPARKLINE` + Gráficos SVG, Writer Typst (`.typ`) + assinatura Ed25519, Slides com notas/cronômetro e deck executivo automático.
+- **Ecossistema, Nativo & Web Spatial Shell v6:** `SignedPluginRegistry` (Ed25519), P2P LAN Sync SAS, Landlock ABI v4–v6 (C11), `onix_pbkdf2_hmac_sha256_hex` (Rust), `--sandbox-info` (C#), modo `--worker` (`<15ms`), stream SSE (`/api/stream`), tokens MCP com escopo, fila HITL (`/api/approvals`), MCP Streamable HTTP (`Origin` 403, RFC 9728, SSE em `POST /mcp`), **28 ferramentas MCP**, **76+ testes unitários**, **Fuzzer Determinístico** e **55º selftest**.
+
 ## [5.5.0] — Detector Comportamental Anti-Ransomware & Pacote Forense de Resposta a Incidentes Assinado (Ed25519)
 ### Adicionado
 - **Detector Comportamental Anti-Ransomware (`onixos/security/active_defense.py` + `onixos/core/router.py`):**
