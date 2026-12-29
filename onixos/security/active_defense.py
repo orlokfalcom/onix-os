@@ -1,4 +1,4 @@
-"""ActiveDefenseEngine - Motor IDS/IPS, Anti-Evasao & Auto-Lockdown do Onix OS (v5.4).
+"""ActiveDefenseEngine - Motor IDS/IPS, Anti-Evasao & Auto-Lockdown do Onix OS (v6.0).
 
 Contra-medidas defensivas em tempo real (100% Python stdlib, zero dependencias):
   1. De-ofuscacao Anti-Evasao: remove caracteres Zero-Width/Bidi, normaliza NFKC,
@@ -637,16 +637,27 @@ class ActiveDefenseEngine:
     # Active Defense v6: Quarentena Cirurgica + Correlacao / Heatmap MITRE ATT&CK
     # =========================================================================
 
+    @staticmethod
+    def _norm_quarantine_target(kind: str, target: str) -> str:
+        t = str(target or "").strip()
+        if not t:
+            return ""
+        if str(kind or "").strip().lower() == "path":
+            resolved = os.path.realpath(os.path.expanduser(t)).replace("\\", "/")
+            return resolved.lower() if os.name == "nt" else resolved
+        return t.lower()
+
     def quarantine_entity(self, kind: str, target: str, reason: str = "atividade anomala", event_bus=None) -> dict:
         """Isola cirurgicamente um agente, caminho ou cliente MCP sem travar todo o sistema."""
         k = str(kind or "agent").strip().lower()
         t = str(target or "").strip()
         if not t:
             raise ValueError("alvo de quarentena obrigatorio")
-        key = "%s:%s" % (k, t.lower())
+        norm_t = self._norm_quarantine_target(k, t)
+        key = "%s:%s" % (k, norm_t)
         rec = {
             "kind": k,
-            "target": t,
+            "target": norm_t if k == "path" else t,
             "reason": str(reason or "quarentena ativa")[:140],
             "since_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
@@ -657,25 +668,26 @@ class ActiveDefenseEngine:
         return rec
 
     def release_quarantine(self, kind: str, target: str, event_bus=None) -> bool:
-        key = "%s:%s" % (str(kind or "agent").strip().lower(), str(target or "").strip().lower())
+        k = str(kind or "agent").strip().lower()
+        norm_t = self._norm_quarantine_target(k, target)
+        key = "%s:%s" % (k, norm_t)
         with self._lock:
             removed = self._quarantine.pop(key, None) is not None
         if removed and event_bus is not None:
-            event_bus.publish("ips.quarantine_release", {"kind": kind, "target": target})
+            event_bus.publish("ips.quarantine_release", {"kind": k, "target": target})
         return removed
 
     def is_quarantined(self, kind: str, target: str) -> tuple:
         k = str(kind or "agent").strip().lower()
-        t_low = str(target or "").strip().lower()
+        norm_t = self._norm_quarantine_target(k, target)
         with self._lock:
-            rec = self._quarantine.get("%s:%s" % (k, t_low))
+            rec = self._quarantine.get("%s:%s" % (k, norm_t))
             if rec is not None:
                 return True, rec["reason"]
             if k == "path":
-                norm_t = t_low.replace("\\", "/")
                 for qkey, qrec in self._quarantine.items():
                     if qkey.startswith("path:"):
-                        qpref = qrec["target"].replace("\\", "/").lower()
+                        qpref = qkey[len("path:") :]
                         if norm_t == qpref or norm_t.startswith(qpref.rstrip("/") + "/"):
                             return True, qrec["reason"]
         return False, ""

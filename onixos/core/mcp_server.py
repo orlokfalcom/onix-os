@@ -1,6 +1,6 @@
 """OnixMCPServer - Servidor & Sandbox MCP (Model Context Protocol, JSON-RPC 2.0) Nativo.
 
-Expoe o Onix OS v5.0 como um kernel seguro de ferramentas para qualquer agente externo
+Expoe o Onix OS v6.0 como um kernel seguro de ferramentas para qualquer agente externo
 (Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Ollama, agentes customizados)
 sobre `stdio` (`python main.py --mcp`) ou loopback HTTP (`POST /mcp`).
 
@@ -222,14 +222,17 @@ MCP_TOOLS_SPEC = (
         "description": "Gera e verifica atestacao in-toto Statement v1 + SLSA Provenance v1.0 (envelope DSSE Ed25519).",
         "agent": "system",
         "verb": "slsa_attest",
-        "inputSchema": {"type": "object", "properties": {}},
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}},
     },
     {
         "name": "onix_sigma_scan",
-        "description": "Avalia regras SigmaHQ sobre eventos recentes do AuditLog Zero-Trust.",
+        "description": "Avalia regras SigmaHQ sobre eventos recentes do AuditLog Zero-Trust (ou comando/amostra read-only).",
         "agent": "shield",
         "verb": "sigma_scan",
-        "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer"}}},
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer"}, "command": {"type": "string"}},
+        },
     },
 )
 
@@ -370,9 +373,19 @@ class OnixMCPServer:
             return self._err(req_id, -32602, "Ferramenta MCP desconhecida ou nao autorizada: %s" % tname)
         self.stats["tool_calls"] += 1
 
-        # Varredura D8 de ciber-imunidade nos argumentos (exceto quando auditando YARA/hash/DLP)
-        if tname not in ("onix_secops_yara", "onix_secops_hash_id", "onix_dlp_redact"):
-            joined = " ".join(str(v) for v in args.values())
+        # Validacao estrita contra o inputSchema declarado (previne TypeError por kwargs inesperados)
+        schema = spec.get("inputSchema") or {}
+        req_keys = schema.get("required") or []
+        allowed_props = set((schema.get("properties") or {}).keys())
+        missing = [k for k in req_keys if k not in args or args[k] is None or (isinstance(args[k], str) and not args[k].strip())]
+        if missing:
+            self.stats["errors"] += 1
+            return self._err(req_id, -32602, "Parametro(s) obrigatorio(s) ausente(s) em %s: %s" % (tname, ", ".join(missing)))
+        clean_args = {k: v for k, v in args.items() if k in allowed_props}
+
+        # Varredura D8 de ciber-imunidade nos argumentos (exceto ferramentas de analise/redacao de amostras)
+        if tname not in ("onix_secops_yara", "onix_secops_hash_id", "onix_dlp_redact", "onix_sigma_scan"):
+            joined = " ".join(str(v) for v in clean_args.values())
             d8 = scan_d8_cyber_immunity(joined)
             if d8["threats_count"] > 0:
                 self.stats["blocked_d8"] += 1
@@ -396,26 +409,29 @@ class OnixMCPServer:
         if spec["agent"] == "_dlp":
             from onixos.brain.knowledge_graph import redact_pii_and_secrets
 
-            dlp_res = redact_pii_and_secrets(str(args.get("text", "")))
+            dlp_res = redact_pii_and_secrets(str(clean_args.get("text", "")))
             return self._ok(req_id, {
                 "isError": False,
                 "content": [{"type": "text", "text": json.dumps(dlp_res, ensure_ascii=False)}],
             })
 
         if spec["agent"] == "_brain":
-            q = str(args.get("query", "")).strip()
+            q = str(clean_args.get("query", "")).strip()
             it = self.hub.core.interpret("pensar " + q)
             return self._ok(req_id, {
                 "isError": False,
                 "content": [{"type": "text", "text": it.reply or "(sem resposta)"}],
             })
 
-        act = Action(spec["agent"], spec["verb"], dict(args), description="mcp:" + tname)
+        act = Action(spec["agent"], spec["verb"], clean_args, description="mcp:" + tname)
         confirm_cb = (lambda _a: True) if self.allow_mutations else (lambda _a: False)
         out = self.hub.router.execute(Intent("mcp:" + tname, "", [act]), confirm_fn=confirm_cb)
         is_err = any(
             tok in out
-            for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]", "[LOCKDOWN-IPS]", "[LOCKDOWN-RANSOMWARE]")
+            for tok in (
+                "[ERRO]", "[NEGADO]", "[NEGADO-", "[CANCELADO]",
+                "[ISOLADO]", "[LOCKDOWN-IPS]", "[LOCKDOWN-RANSOMWARE]", "[QUARENTENA-IPS]",
+            )
         )
         return self._ok(req_id, {
             "isError": is_err,

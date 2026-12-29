@@ -906,7 +906,8 @@ class FormulaEngine:
         if key in self._cache:
             return self._cache[key]
         visiting = set() if visiting is None else visiting
-        if key in visiting:
+        visit_key = (self.active_sheet, key)
+        if visit_key in visiting:
             return "#CIRC!"
         raw = self.cells.get(key, "")
         if not raw:
@@ -916,11 +917,11 @@ class FormulaEngine:
             val = num if num is not None else raw
             self._cache[key] = val
             return val
-        visiting.add(key)
+        visiting.add(visit_key)
         try:
             val = self.evaluate_formula(raw, visiting)
         finally:
-            visiting.discard(key)
+            visiting.discard(visit_key)
         self._cache[key] = val
         return val
 

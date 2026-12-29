@@ -10,8 +10,10 @@ Inclui:
 """
 
 import base64
+import binascii
 import datetime as dt
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -117,7 +119,10 @@ def shamir_recover_secret(share_tokens: list) -> bytes:
         if x < 1 or x > 255 or x in seen_x:
             raise ValueError("indice de fragmento invalido ou duplicado: %d" % x)
         seen_x.add(x)
-        data = base64.b64decode(parts[4].encode("ascii"))
+        try:
+            data = base64.b64decode(parts[4].encode("ascii"), validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("fragmento Shamir com base64 corrompido: %s" % exc)
         if req_k is None:
             req_k = k
             byte_len = len(data)
@@ -135,7 +140,7 @@ def shamir_recover_secret(share_tokens: list) -> bytes:
         raise ValueError("segredo reconstruido truncado")
     secret_bytes = bytes(recovered[:-4])
     checksum = bytes(recovered[-4:])
-    if hashlib.sha256(secret_bytes).digest()[:4] != checksum:
+    if not hmac.compare_digest(hashlib.sha256(secret_bytes).digest()[:4], checksum):
         raise ValueError("checksum SHA-256 falhou (fragmentos corrompidos ou inconsistentes)")
     return secret_bytes
 
@@ -197,13 +202,18 @@ def verify_merkle_proof(item, proof: list, expected_root: str) -> bool:
     """Verifica criptograficamente que `item` pertence a arvore com raiz `expected_root`."""
     raw = item if isinstance(item, bytes) else str(item).encode("utf-8")
     cur = _h_leaf(raw)
-    for step in (proof or []):
-        sib = str(step.get("hash", ""))
-        side = str(step.get("side", "R")).upper()
-        if len(sib) != 64:
-            return False
-        cur = _h_node(sib, cur) if side == "L" else _h_node(cur, sib)
-    return cur == str(expected_root or "").strip().lower()
+    try:
+        for step in (proof or []):
+            if not isinstance(step, dict):
+                return False
+            sib = str(step.get("hash", "")).strip().lower()
+            side = str(step.get("side", "R")).upper()
+            if len(sib) != 64:
+                return False
+            cur = _h_node(sib, cur) if side == "L" else _h_node(cur, sib)
+    except ValueError:
+        return False
+    return hmac.compare_digest(cur, str(expected_root or "").strip().lower())
 
 
 def build_signed_merkle_anchor(items: list, source_name: str = "audit_log", private_key_hex: str = "") -> dict:
@@ -293,13 +303,40 @@ class DeclarativePolicyEngine:
         # Janela cruza meia-noite (ex.: [22, 6])
         return hour_utc >= start_h or hour_utc < end_h
 
+    @staticmethod
+    def _norm_policy_path(raw_path: str) -> str:
+        s = str(raw_path or "").strip()
+        if not s:
+            return ""
+        s = os.path.normpath(s).replace("\\", "/")
+        if os.name == "nt":
+            s = s.lower()
+        return s
+
+    @classmethod
+    def _path_matches_prefix(cls, target_paths: list, prefix: str) -> bool:
+        pref = cls._norm_policy_path(prefix)
+        if not pref:
+            return True
+        pref_slash = pref if pref.endswith("/") else (pref + "/")
+        for tp in target_paths:
+            if tp == pref or tp.startswith(pref_slash):
+                return True
+        return False
+
     def evaluate(self, agent: str, verb: str, domain: str = "work", role: str = "operator", args: dict = None, now_hour_utc: int = None) -> dict:
         """Avalia regras declarativas em ordem (primeiro deny/gate tem precedencia)."""
         if not self.rules:
             return {"decision": "allow", "rule_id": "", "reason": "nenhuma regra declarativa restritiva"}
         hr = dt.datetime.now(dt.timezone.utc).hour if now_hour_utc is None else (int(now_hour_utc) % 24)
         a_args = args or {}
-        target_p = str(a_args.get("path") or a_args.get("dst") or a_args.get("src") or "").replace("\\", "/")
+        target_paths = []
+        for k in ("path", "dst", "src"):
+            v = a_args.get(k)
+            if v:
+                np = self._norm_policy_path(str(v))
+                if np:
+                    target_paths.append(np)
 
         matched_allow = None
         for r in self.rules:
@@ -313,8 +350,8 @@ class DeclarativePolicyEngine:
                 continue
             if not self._in_hour_window(r.get("hours_utc"), hr):
                 continue
-            pref = str(r.get("path_prefix", "")).strip().replace("\\", "/")
-            if pref and not target_p.startswith(pref):
+            pref = str(r.get("path_prefix", "")).strip()
+            if pref and not self._path_matches_prefix(target_paths, pref):
                 continue
             eff = str(r.get("effect", "deny")).lower()
             reason = str(r.get("reason") or ("regra declarativa '%s' (%s)" % (r.get("id", "?"), eff)))

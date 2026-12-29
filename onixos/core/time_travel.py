@@ -1,4 +1,4 @@
-"""TimeTravelEngine - Checkpoint Atomico, Rollback & Replay Deterministico (v5.0).
+"""TimeTravelEngine - Checkpoint Atomico, Rollback & Replay Deterministico (v6.0).
 
 Antes de qualquer acao mutavel de arquivo no Router, captura um snapshot delta
 atomico (blob SHA-256 + metadados pre/pos) protegido por InterProcessFileLock.
@@ -339,6 +339,7 @@ class TimeTravelEngine:
             dry_run=bool(dry_run),
             audit_log=None,
             time_travel=None,
+            declarative_policy=getattr(router, "declarative_policy", None),
         )
         act = Action(step["agent"], step["verb"], dict(step.get("args") or {}), description="replay " + step["step_id"])
         out = sim_rt.execute(Intent("replay:" + step["step_id"], "", [act]), confirm_fn=lambda _a: False)
@@ -384,6 +385,15 @@ class TimeTravelEngine:
                 b = str(snap.get("blob", "")).strip()
                 if b:
                     referenced.add(b)
+        for br in self.list_branches():
+            for rec in br.get("files") or []:
+                b = str(rec.get("blob", "")).strip()
+                if b:
+                    referenced.add(b)
+            for b in (br.get("staged") or {}).values():
+                bs = str(b or "").strip()
+                if bs:
+                    referenced.add(bs)
         removed = 0
         freed = 0
         kept = 0
@@ -481,7 +491,7 @@ class TimeTravelEngine:
         rows = self.list_steps(limit=limit)
         chain_ok, total_steps, chain_msg = self.verify_chain()
         lines = [
-            "=== Onix Time-Travel Engine v5.1 (Checkpoint / Diff / Rollback / Replay) ===",
+            "=== Onix Time-Travel Engine v6.0 (Checkpoint / Diff / Rollback / Replay / Branches) ===",
             "  Integridade SHA-256 : %s (%s | total=%d)" % ("OK" if chain_ok else "ALERTA", chain_msg, total_steps),
             "  %-10s %-10s %-22s %-8s %-6s %-8s %s" % ("STEP", "DOM/ROLE", "AGENT.VERB", "STATUS", "UNDO", "MS", "HASH"),
             "  " + "-" * 78,
@@ -574,6 +584,23 @@ class TimeTravelEngine:
             raise ValueError("nome de branch invalido (use a-z, 0-9, -, _): %s" % name)
         return clean
 
+    @staticmethod
+    def _atomic_write_json(path: str, payload: dict) -> None:
+        parent = os.path.dirname(path) or "."
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".tt_br_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2, sort_keys=True)
+                fh.flush()
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+
     def create_branch(self, name: str, files: list = None, config=None) -> dict:
         """Cria um branch efemero com snapshot de arquivos para experimentacao segura."""
         bname = self._safe_branch_name(name)
@@ -598,8 +625,8 @@ class TimeTravelEngine:
             "staged": {},
         }
         mpath = os.path.join(bdir, "branch.json")
-        with open(mpath, "w", encoding="utf-8") as fh:
-            json.dump(meta, fh, indent=2, sort_keys=True)
+        with InterProcessFileLock(mpath):
+            self._atomic_write_json(mpath, meta)
         return meta
 
     def stage_in_branch(self, name: str, target_path: str, content: str, config=None) -> dict:
@@ -613,12 +640,13 @@ class TimeTravelEngine:
         if jerr:
             raise PermissionError(jerr)
         blob = self._save_blob(str(content).encode("utf-8"))
-        with open(mpath, "r", encoding="utf-8") as fh:
-            meta = json.load(fh)
-        meta.setdefault("staged", {})[target] = blob
-        with open(mpath, "w", encoding="utf-8") as fh:
-            json.dump(meta, fh, indent=2, sort_keys=True)
-        return {"branch": bname, "path": target, "blob": blob, "staged_count": len(meta["staged"])}
+        with InterProcessFileLock(mpath):
+            with open(mpath, "r", encoding="utf-8") as fh:
+                meta = json.load(fh)
+            meta.setdefault("staged", {})[target] = blob
+            self._atomic_write_json(mpath, meta)
+            staged_cnt = len(meta["staged"])
+        return {"branch": bname, "path": target, "blob": blob, "staged_count": staged_cnt}
 
     def merge_branch(self, name: str, config=None) -> dict:
         """Aplica atomicamente todas as alteracoes staged de um branch no filesystem real."""

@@ -823,17 +823,36 @@ class SystemAgent(BaseAgent):
             ),
         ])
 
-    def do_slsa_attest(self) -> str:
+    def do_slsa_attest(self, path: str = "") -> str:
+        from onixos.security.permissions import check_file_jail
         from onixos.security.standards_2026 import build_in_toto_slsa_statement, verify_in_toto_dsse
 
-        snap_json = self.do_state_snapshot()
-        snap_sha = hashlib.sha256(snap_json.encode("utf-8")).hexdigest()
-        env = build_in_toto_slsa_statement("onix-os-state-snapshot.json", snap_sha)
+        target = str(path or "").strip()
+        if target:
+            resolved = os.path.abspath(os.path.expanduser(target))
+            jerr = check_file_jail(self.config, resolved)
+            if jerr:
+                return "[NEGADO] %s" % jerr
+            if not os.path.isfile(resolved):
+                return "[ERRO] arquivo nao encontrado para atestacao SLSA: %s" % resolved
+            h = hashlib.sha256()
+            with open(resolved, "rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            subject_name = os.path.basename(resolved)
+            subject_sha = h.hexdigest()
+        else:
+            snap_json = self.do_state_snapshot()
+            subject_name = "onix-os-state-snapshot.json"
+            subject_sha = hashlib.sha256(snap_json.encode("utf-8")).hexdigest()
+
+        env = build_in_toto_slsa_statement(subject_name, subject_sha)
         ok, msg, stmt = verify_in_toto_dsse(env)
         return "\n".join([
             "=== Atestacao in-toto Statement v1 + SLSA Provenance v1.0 (DSSE) ===",
             "  Verificacao : [%s] %s" % ("OK" if ok else "FAIL", msg),
+            "  Subject     : %s" % subject_name,
             "  Type        : %s" % stmt.get("_type", "?"),
             "  Predicate   : %s" % stmt.get("predicateType", "?"),
-            "  Subject SHA : %s" % snap_sha,
+            "  Subject SHA : %s" % subject_sha,
         ])

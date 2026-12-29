@@ -152,6 +152,11 @@ class PersistentMcpWorker {
         // Drena stderr continuamente para evitar deadlock de buffer de pipe do SO
       });
     }
+    if (child.stdin) {
+      child.stdin.on('error', () => {
+        // Evita crash por EPIPE caso o worker finalize durante escrita
+      });
+    }
     child.on('error', (err) => {
       if (this.child === child) {
         this.child = null;
@@ -260,6 +265,7 @@ class PersistentOnixWorker {
     this.queue = [];
     this.busy = false;
     this.activeItem = null;
+    this.restarts = 0;
   }
 
   _buildArgsAndEnv() {
@@ -295,6 +301,9 @@ class PersistentOnixWorker {
     });
     if (child.stderr) {
       child.stderr.on('data', () => {});
+    }
+    if (child.stdin) {
+      child.stdin.on('error', () => {});
     }
     child.on('error', (err) => {
       if (this.child === child) {
@@ -336,6 +345,7 @@ class PersistentOnixWorker {
         this.busy = false;
         cur.reject(new Error('Worker API reiniciado inesperadamente'));
       }
+      this.restarts += 1;
       this._drain();
     });
     this.child = child;
@@ -665,7 +675,7 @@ function createServer() {
     };
 
     if (req.method === 'GET' && pathname === '/') {
-      sendStatic('index.html', 'text/html; charset=utf-8', (h) => h.replace('__ONIX_SESSION_TOKEN__', SESSION_TOKEN));
+      sendStatic('index.html', 'text/html; charset=utf-8', (h) => h.replaceAll('__ONIX_SESSION_TOKEN__', SESSION_TOKEN));
       return;
     }
 
@@ -720,6 +730,9 @@ function createServer() {
         mcp_endpoint: '/mcp',
         mcp_persistent_worker: true,
         api_persistent_worker: true,
+        mcp_worker_restarts: mcpWorker.restarts,
+        api_worker_restarts: apiWorker.restarts,
+        sse_clients: sseClients.size,
         sse_stream_endpoint: '/api/stream',
         max_concurrent_exec: MAX_CONCURRENT_EXEC,
         node_version: process.version,
@@ -732,7 +745,12 @@ function createServer() {
       let scopedClient = null;
       const isMaster = timingSafeCompare(token, SESSION_TOKEN);
       if (!isMaster) {
+        const nowMs = Date.now();
         for (const [tokKey, meta] of scopedMcpTokens.entries()) {
+          if (meta.expiresAtMs && nowMs > meta.expiresAtMs) {
+            scopedMcpTokens.delete(tokKey);
+            continue;
+          }
           if (timingSafeCompare(token, tokKey)) {
             scopedClient = meta;
             break;
@@ -874,15 +892,57 @@ function createServer() {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/mcp-tokens') {
+        const nowMs = Date.now();
+        const active = [];
+        for (const [tokKey, meta] of scopedMcpTokens.entries()) {
+          if (meta.expiresAtMs && nowMs > meta.expiresAtMs) {
+            scopedMcpTokens.delete(tokKey);
+            continue;
+          }
+          active.push({
+            client: meta.client,
+            allowedTools: meta.allowedTools,
+            createdUtc: meta.createdUtc,
+            expiresAtMs: meta.expiresAtMs || null,
+            tokenPrefix: tokKey.slice(0, 8),
+          });
+        }
+        sendJson(res, 200, { ok: true, tokens: active });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/mcp-tokens') {
         try {
           const body = await readJsonBody(req);
           const client = String(body.client || 'mcp-client').trim().slice(0, 48);
           const allowedTools = Array.isArray(body.allowedTools) ? body.allowedTools.map((x) => String(x).trim()).filter(Boolean) : [];
+          const ttlSec = Math.max(0, Math.min(86400 * 7, Number.parseInt(String(body.ttlSeconds || '0'), 10) || 0));
           const newTok = crypto.randomBytes(24).toString('hex');
-          const rec = { client, allowedTools, createdUtc: new Date().toISOString() };
+          const rec = {
+            client,
+            allowedTools,
+            createdUtc: new Date().toISOString(),
+            expiresAtMs: ttlSec > 0 ? Date.now() + ttlSec * 1000 : null,
+          };
+          if (scopedMcpTokens.size >= 256) {
+            const oldestKey = scopedMcpTokens.keys().next().value;
+            if (oldestKey) scopedMcpTokens.delete(oldestKey);
+          }
           scopedMcpTokens.set(newTok, rec);
           sendJson(res, 200, { ok: true, token: newTok, ...rec });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'DELETE' && pathname === '/api/mcp-tokens') {
+        try {
+          const body = await readJsonBody(req);
+          const targetTok = String(body.token || '').trim();
+          const removed = targetTok ? scopedMcpTokens.delete(targetTok) : false;
+          sendJson(res, 200, { ok: true, revoked: removed });
         } catch (err) {
           sendJson(res, 400, { ok: false, error: err.message });
         }
@@ -906,6 +966,10 @@ function createServer() {
             status: 'pending',
             createdUtc: new Date().toISOString(),
           };
+          if (pendingApprovals.size >= 500) {
+            const oldestApr = pendingApprovals.keys().next().value;
+            if (oldestApr) pendingApprovals.delete(oldestApr);
+          }
           pendingApprovals.set(id, rec);
           broadcastSse('approval', rec);
           sendJson(res, 200, { ok: true, approval: rec });
@@ -1264,7 +1328,12 @@ if (process.argv.includes('--selftest')) {
 } else {
   const server = createServer();
   const shutdown = () => {
+    for (const res of sseClients) {
+      try { res.end(); } catch {}
+    }
+    sseClients.clear();
     mcpWorker.stop();
+    apiWorker.stop();
     server.close(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);

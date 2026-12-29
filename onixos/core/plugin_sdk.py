@@ -54,9 +54,10 @@ def sign_plugin_manifest(manifest: dict, private_key_hex: str) -> dict:
 class SignedPluginRegistry:
     """Registro Zero-Trust de plugins assinados em Ed25519 com verificacao estrita."""
 
-    def __init__(self, trusted_pubkeys: set = None, max_promises: frozenset = None):
+    def __init__(self, trusted_pubkeys: set = None, max_promises: frozenset = None, require_trusted_key: bool = True):
         self.trusted_pubkeys = {str(k).strip().lower() for k in (trusted_pubkeys or set()) if str(k).strip()}
         self.max_promises = frozenset(max_promises) if max_promises is not None else DEFAULT_ALLOWED_PLUGIN_PROMISES
+        self.require_trusted_key = bool(require_trusted_key)
         self._denied_verbs = PermissionPolicy().denied_verbs
         self._plugins = {}
 
@@ -68,6 +69,8 @@ class SignedPluginRegistry:
         if not ok:
             return False, "assinatura Ed25519 invalida: %s" % msg
         pub = str(envelope.get("public_key", "")).strip().lower()
+        if self.require_trusted_key and not self.trusted_pubkeys:
+            return False, "nenhuma chave publica confiavel configurada (Zero-Trust fail-closed)"
         if self.trusted_pubkeys and pub not in self.trusted_pubkeys:
             return False, "chave publica '%s...' nao esta na lista de confianca" % pub[:16]
         payload = envelope.get("payload") or {}
@@ -76,7 +79,10 @@ class SignedPluginRegistry:
         pid = str(payload.get("plugin_id", ""))
         if not SAFE_PLUGIN_ID_RE.match(pid):
             return False, "plugin_id invalido: %s" % pid
-        caps = set(payload.get("capabilities") or [])
+        raw_caps = payload.get("capabilities")
+        if not isinstance(raw_caps, list) or not raw_caps or not all(isinstance(c, str) and c.strip() for c in raw_caps):
+            return False, "plugin sem capabilities validas declaradas"
+        caps = {c.strip().lower() for c in raw_caps}
         forbidden = caps.intersection(self._denied_verbs)
         if forbidden:
             return False, "plugin solicita verbos destrutivos proibidos: %s" % ", ".join(sorted(forbidden))

@@ -11,7 +11,7 @@
 use std::ffi::c_char;
 use std::slice;
 
-const VERSION_CSTR: &[u8] = b"onix_guard/1.0.0 (rust-ffi)\0";
+const VERSION_CSTR: &[u8] = b"onix_guard/1.1.0 (rust-ffi)\0";
 
 // Trojan Source / Unicode attack bitmask flags
 const FLAG_BIDI_OVERRIDE: u32 = 1 << 0;
@@ -124,9 +124,9 @@ pub unsafe extern "C" fn onix_const_time_eq(
     let b = slice::from_raw_parts(b_ptr, b_len);
     let mut diff: u8 = 0;
     for i in 0..a_len {
-        diff |= a[i] ^ b[i];
+        diff |= std::hint::black_box(a[i] ^ b[i]);
     }
-    if diff == 0 { 1 } else { 0 }
+    if std::hint::black_box(diff) == 0 { 1 } else { 0 }
 }
 
 /// Computes Shannon entropy in bits/byte over raw buffer.
@@ -166,13 +166,13 @@ pub unsafe extern "C" fn onix_scan_trojan_source(data_ptr: *const u8, len: usize
             flags |= FLAG_ANSI_ESCAPE;
         }
     }
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        for ch in text.chars() {
-            match ch {
-                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => flags |= FLAG_BIDI_OVERRIDE,
-                '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' => flags |= FLAG_ZERO_WIDTH,
-                _ => {}
-            }
+    // Use lossy UTF-8 decoding so embedding invalid bytes (e.g. 0xFF) cannot bypass Bidi/ZW scan
+    let text = String::from_utf8_lossy(bytes);
+    for ch in text.chars() {
+        match ch {
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => flags |= FLAG_BIDI_OVERRIDE,
+            '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' => flags |= FLAG_ZERO_WIDTH,
+            _ => {}
         }
     }
     flags
@@ -258,8 +258,10 @@ pub unsafe extern "C" fn onix_hmac_sha256_hex(
     opad.extend_from_slice(&inner);
     let mac = sha256_digest(&opad);
 
-    // Zeroize temporary key material
+    // Zeroize temporary key material (including ipad/opad buffers)
     onix_secure_zero(k_block.as_mut_ptr(), k_block.len());
+    onix_secure_zero(ipad.as_mut_ptr(), ipad.len());
+    onix_secure_zero(opad.as_mut_ptr(), opad.len());
 
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let out = slice::from_raw_parts_mut(out_hex, 65);
@@ -289,7 +291,11 @@ fn hmac_sha256_raw(key: &[u8], msg: &[u8]) -> [u8; 32] {
     let inner = sha256_digest(&ipad);
     opad.extend_from_slice(&inner);
     let mac = sha256_digest(&opad);
-    unsafe { onix_secure_zero(k_block.as_mut_ptr(), k_block.len()); }
+    unsafe {
+        onix_secure_zero(k_block.as_mut_ptr(), k_block.len());
+        onix_secure_zero(ipad.as_mut_ptr(), ipad.len());
+        onix_secure_zero(opad.as_mut_ptr(), opad.len());
+    }
     mac
 }
 
@@ -335,6 +341,7 @@ pub unsafe extern "C" fn onix_pbkdf2_hmac_sha256_hex(
         out[i * 2 + 1] = HEX[(b & 0x0f) as usize];
     }
     out[64] = 0;
+    onix_secure_zero(u.as_mut_ptr(), u.len());
     onix_secure_zero(dk.as_mut_ptr(), dk.len());
     0
 }
@@ -368,6 +375,13 @@ mod tests {
         unsafe {
             let f = onix_scan_trojan_source(sample.as_ptr(), sample.len());
             assert_ne!(f & FLAG_BIDI_OVERRIDE, 0);
+        }
+        // Invalid UTF-8 prefix must not bypass Bidi detection
+        let mut hostile = vec![0xFFu8, 0xFEu8];
+        hostile.extend_from_slice("\u{202e}".as_bytes());
+        unsafe {
+            let f2 = onix_scan_trojan_source(hostile.as_ptr(), hostile.len());
+            assert_ne!(f2 & FLAG_BIDI_OVERRIDE, 0);
         }
     }
 

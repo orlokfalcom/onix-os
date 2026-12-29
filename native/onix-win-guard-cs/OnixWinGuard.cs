@@ -18,7 +18,7 @@ namespace OnixOS.WinGuard
 {
     internal static class Program
     {
-        private const string Version = "onix-win-guard/1.0.0 (csharp-net64)";
+        private const string Version = "onix-win-guard/1.1.0 (csharp-net64)";
 
         private static string JsonEscape(string s)
         {
@@ -97,11 +97,17 @@ namespace OnixOS.WinGuard
                 "EnableFirewall",
                 -1);
 
-            int defenderDisabled = ReadRegDword(
+            int defenderPolicyDisabled = ReadRegDword(
                 Registry.LocalMachine,
                 @"SOFTWARE\Policies\Microsoft\Windows Defender",
                 "DisableAntiSpyware",
                 0);
+            int defenderRtDisabled = ReadRegDword(
+                Registry.LocalMachine,
+                @"SOFTWARE\Microsoft\Windows Defender\Real-Time Protection",
+                "DisableRealtimeMonitoring",
+                0);
+            int defenderDisabled = (defenderPolicyDisabled == 1 || defenderRtDisabled == 1) ? 1 : 0;
 
             int rdpDenied = ReadRegDword(
                 Registry.LocalMachine,
@@ -146,13 +152,21 @@ namespace OnixOS.WinGuard
             }
             string fullPath = Path.GetFullPath(path);
             string sha256Hex;
-            using (FileStream fs = File.OpenRead(fullPath))
-            using (SHA256 sha = SHA256.Create())
+            try
             {
-                byte[] hash = sha.ComputeHash(fs);
-                StringBuilder sb = new StringBuilder(64);
-                foreach (byte b in hash) sb.AppendFormat("{0:x2}", b);
-                sha256Hex = sb.ToString();
+                using (FileStream fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (SHA256 sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder(64);
+                    foreach (byte b in hash) sb.AppendFormat("{0:x2}", b);
+                    sha256Hex = sb.ToString();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("{\"ok\":false,\"error\":\"" + JsonEscape(ex.Message) + "\"}");
+                return 3;
             }
 
             bool signed = false;

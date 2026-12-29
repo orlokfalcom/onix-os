@@ -10,6 +10,7 @@ import os
 import threading
 import time
 
+from onixos import __version__
 from onixos.core.file_lock import InterProcessFileLock
 from onixos.core.logging_core import log_recoverable
 
@@ -170,8 +171,9 @@ class AuditLog:
                                         "agent": "?", "verb": "?", "detail": line[:80]})
             return entries[-max(1, int(limit)):]
 
-    def export_siem_cef(self, limit: int = 100, version: str = "1.1.0") -> str:
+    def export_siem_cef(self, limit: int = 100, version: str = "") -> str:
         """Exporta eventos da trilha em formato CEF (Common Event Format) para SIEM."""
+        eff_ver = str(version or __version__)
         sev_map = {
             "ALLOW": 2,
             "DRY_RUN": 1,
@@ -199,7 +201,7 @@ class AuditLog:
             )
             lines.append(
                 "CEF:0|OnixOS|ZeroTrust|%s|%s|%s|%d|%s"
-                % (_cef_esc(version), _cef_esc(sig), _cef_esc(st), sev, ext)
+                % (_cef_esc(eff_ver), _cef_esc(sig), _cef_esc(st), sev, ext)
             )
         return "\n".join(lines)
 
@@ -225,6 +227,10 @@ class AuditLog:
             seq, last_hash = self._last_state()
             ts_tag = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
             archive_path = "%s.%s.archive" % (self.path, ts_tag)
+            suffix = 1
+            while os.path.exists(archive_path):
+                archive_path = "%s.%s.%d.archive" % (self.path, ts_tag, suffix)
+                suffix += 1
             os.replace(self.path, archive_path)
             seal_entry = {
                 "seq": 1,
@@ -239,4 +245,13 @@ class AuditLog:
             with open(self.path, "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(seal_entry, sort_keys=True) + "\n")
                 fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            if os.name == "posix":
+                try:
+                    os.chmod(self.path, 0o600)
+                except OSError:
+                    pass
             return {"rotated": True, "archive_path": archive_path, "previous_events": seq, "previous_tip_hash": last_hash}

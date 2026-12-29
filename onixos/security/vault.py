@@ -152,16 +152,19 @@ class SecretVault:
         key = str(name or "").strip()
         if not key:
             raise ValueError("nome do segredo obrigatorio")
+        ttl_val = int(ttl_seconds or 0)
+        if ttl_val < 0:
+            raise ValueError("ttl_seconds nao pode ser negativo")
         sealed_entry = encrypt_secret(secret_value, passphrase, self.iterations)
-        if ttl_seconds and int(ttl_seconds) > 0:
-            sealed_entry["expires_epoch"] = int(time.time()) + int(ttl_seconds)
+        if ttl_val > 0:
+            sealed_entry["expires_epoch"] = int(time.time()) + ttl_val
         with InterProcessFileLock(self.path):
             data = self._load()
             data["format"] = VAULT_FORMAT
             data["entries"][key] = sealed_entry
             self._save_unlocked(data)
             count = len(data["entries"])
-        return {"key": key, "path": self.path, "count": count, "ttl_seconds": int(ttl_seconds or 0)}
+        return {"key": key, "path": self.path, "count": count, "ttl_seconds": ttl_val}
 
     def unseal(self, name: str, passphrase: str) -> str:
         key = str(name or "").strip()
@@ -232,18 +235,29 @@ class SecretVault:
 
     def list_keys(self) -> list:
         data = self._load()
-        return sorted(data["entries"].keys())
+        now_ep = time.time()
+        return sorted(
+            k for k, blob in data["entries"].items()
+            if blob.get("expires_epoch") is None or now_ep <= float(blob["expires_epoch"])
+        )
 
     def rotate_passphrase(self, old_passphrase: str, new_passphrase: str) -> int:
-        """Rotaciona chave mestra recifrando atomicamente todos os segredos com novos salts/nonces."""
+        """Rotaciona chave mestra recifrando atomicamente todos os segredos ativos e preservando TTLs."""
         if not new_passphrase:
             raise ValueError("nova passphrase obrigatoria")
+        now_ep = time.time()
         with InterProcessFileLock(self.path):
             data = self._load()
             re_sealed = {}
             for k, blob in data["entries"].items():
+                exp_ts = blob.get("expires_epoch")
+                if exp_ts is not None and now_ep > float(exp_ts):
+                    continue
                 plain = decrypt_secret(blob, old_passphrase)
-                re_sealed[k] = encrypt_secret(plain, new_passphrase, self.iterations)
+                new_blob = encrypt_secret(plain, new_passphrase, self.iterations)
+                if exp_ts is not None:
+                    new_blob["expires_epoch"] = exp_ts
+                re_sealed[k] = new_blob
             data["entries"] = re_sealed
             self._save_unlocked(data)
             return len(re_sealed)

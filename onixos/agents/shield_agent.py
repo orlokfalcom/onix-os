@@ -457,10 +457,24 @@ class ShieldAgent(BaseAgent):
         ok = self._get_ips().release_quarantine(kind, target, event_bus=eb)
         return "[OK] Quarentena liberada para %s '%s'." % (kind, target) if ok else "[INFO] Entidade nao estava em quarentena."
 
-    def do_sigma_scan(self, limit: int = 50) -> str:
-        from onixos.security.active_defense import SigmaRuleEngine
+    def do_sigma_scan(self, limit: int = 50, command: str = "") -> str:
+        from onixos.security.active_defense import SigmaRuleEngine, deep_threat_scan
 
         rref = getattr(self, "_router_ref", None)
         al = getattr(rref, "audit_log", None)
         events = al.tail(int(limit or 50)) if al is not None else []
+        cmd_sample = str(command or "").strip()
+        if cmd_sample:
+            scan = deep_threat_scan(cmd_sample)
+            synth = {
+                "seq": "sample",
+                "agent": "sample",
+                "verb": cmd_sample.split()[0].lower() if cmd_sample.split() else "exec",
+                "status": "DENY" if scan["threats_count"] > 0 else "ALLOW",
+                "detail": cmd_sample + (" " + ",".join(scan["threats"]) if scan["threats"] else ""),
+            }
+            out = SigmaRuleEngine().format_scan([synth])
+            if scan["threats_count"] > 0:
+                out += "\n  [D8/IPS] Ameacas na amostra (%s): %s" % (scan["risk_level"], ", ".join(scan["threats"]))
+            return out
         return SigmaRuleEngine().format_scan(events)

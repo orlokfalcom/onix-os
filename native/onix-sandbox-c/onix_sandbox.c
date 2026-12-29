@@ -30,6 +30,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #elif defined(__unix__) || defined(__APPLE__)
@@ -43,7 +44,7 @@
 static uint32_t g_applied_flags = 0u;
 
 ONIX_API const char *onix_sandbox_version(void) {
-    return "onix_sandbox/1.1.0 (c11-kernel-ffi:seccomp+landlock+win-mitigations)";
+    return "onix_sandbox/1.2.0 (c11-kernel-ffi:seccomp+landlock+win-mitigations)";
 }
 
 ONIX_API void onix_secure_zero(void *ptr, size_t len) {
@@ -176,6 +177,10 @@ struct onix_landlock_path_beneath_attr {
     (ONIX_LL_ACCESS_RW | ONIX_LL_ACCESS_FS_MAKE_CHAR | ONIX_LL_ACCESS_FS_MAKE_SOCK | \
      ONIX_LL_ACCESS_FS_MAKE_FIFO | ONIX_LL_ACCESS_FS_MAKE_BLOCK)
 
+#define ONIX_LL_ACCESS_FILE_VALID \
+    (ONIX_LL_ACCESS_FS_EXECUTE | ONIX_LL_ACCESS_FS_WRITE_FILE | ONIX_LL_ACCESS_FS_READ_FILE | \
+     ONIX_LL_ACCESS_FS_TRUNCATE | ONIX_LL_ACCESS_FS_IOCTL_DEV)
+
 static int onix_ll_add_paths(int ruleset_fd, const char *path_list, uint64_t access_mask) {
     if (!path_list || !*path_list) {
         return 0;
@@ -194,8 +199,17 @@ static int onix_ll_add_paths(int ruleset_fd, const char *path_list, uint64_t acc
         if (fd < 0) {
             continue;
         }
+        uint64_t eff_mask = access_mask;
+        struct stat st;
+        if (fstat(fd, &st) == 0 && !S_ISDIR(st.st_mode)) {
+            eff_mask &= ONIX_LL_ACCESS_FILE_VALID;
+        }
+        if (eff_mask == 0ULL) {
+            close(fd);
+            continue;
+        }
         struct onix_landlock_path_beneath_attr attr;
-        attr.allowed_access = access_mask;
+        attr.allowed_access = eff_mask;
         attr.parent_fd = fd;
         if (syscall(__NR_landlock_add_rule, ruleset_fd, ONIX_LL_RULE_PATH_BENEATH, &attr, 0) == 0) {
             added++;

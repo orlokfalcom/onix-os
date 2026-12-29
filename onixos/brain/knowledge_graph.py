@@ -21,9 +21,13 @@ from onixos.security.permissions import check_file_jail
 
 DLP_PATTERNS = (
     ("PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
-    ("AWS_KEY", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("GITHUB_TOKEN", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+    ("AWS_KEY", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("GITHUB_TOKEN", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,})\b")),
+    ("OPENAI_ANTHROPIC_KEY", re.compile(r"\bsk-(?:proj-|ant-[A-Za-z0-9_-]{3,}-)?[A-Za-z0-9_-]{20,}\b")),
+    ("GOOGLE_API_KEY", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("SLACK_TOKEN", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b")),
     ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b")),
+    ("BEARER_TOKEN", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b")),
     ("CPF", re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b")),
     ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("SECRET_ASSIGN", re.compile(r"(?i)\b(api[_-]?key|secret[_-]?key|password|passwd|token)\s*[:=]\s*['\"]?([^\s'\"]{8,})['\"]?")),
@@ -195,7 +199,7 @@ class WorkspaceRAGIndex:
                         continue
                     with open(full, "r", encoding="utf-8", errors="replace") as fh:
                         txt = fh.read(16384)
-                except OSError:
+                except (OSError, ValueError):
                     continue
                 scanned += 1
                 rel = os.path.relpath(full, self.root_dir).replace("\\", "/")

@@ -192,7 +192,11 @@ def main(argv=None) -> int:
                     cmd_text = str(req.get("command", "")).strip()
                     req_mode = str(req.get("mode") or active_mode).strip().lower()
                     req_dom = str(req.get("domain") or config.security_domain).strip().lower()
+                    if req_dom not in SECURITY_DOMAINS:
+                        req_dom = config.security_domain
                     req_role = str(req.get("role") or config.role).strip().lower()
+                    if req_role not in RBAC_ROLES:
+                        req_role = config.role
                     req_dry = bool(req.get("dryRun", False))
                     if req_mode in PROMPT_MODES:
                         prompt_engine.mode = req_mode
@@ -213,7 +217,10 @@ def main(argv=None) -> int:
                     elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
                     has_failure = any(
                         tok in (output or "")
-                        for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]", "[LOCKDOWN-IPS]", "[QUARENTENA-IPS]")
+                        for tok in (
+                            "[ERRO]", "[NEGADO]", "[NEGADO-", "[CANCELADO]",
+                            "[ISOLADO]", "[LOCKDOWN-IPS]", "[LOCKDOWN-RANSOMWARE]", "[QUARENTENA-IPS]",
+                        )
                     )
                     audit_ok, audit_total, _ = audit_log.verify_chain()
                     resp = {
@@ -283,7 +290,10 @@ def main(argv=None) -> int:
             elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
             has_failure = any(
                 tok in (output or "")
-                for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]")
+                for tok in (
+                    "[ERRO]", "[NEGADO]", "[NEGADO-", "[CANCELADO]",
+                    "[ISOLADO]", "[LOCKDOWN-IPS]", "[LOCKDOWN-RANSOMWARE]", "[QUARENTENA-IPS]",
+                )
             )
             if args.json_out:
                 audit_ok, audit_total, _ = audit_log.verify_chain()

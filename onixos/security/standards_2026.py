@@ -134,6 +134,9 @@ class SpiffeIdentityAuthority:
         if len(parts) != 3:
             return False, "JWT-SVID malformado", {}
         try:
+            header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
+            if not isinstance(header, dict) or header.get("alg") != "EdDSA":
+                return False, "algoritmo JWT-SVID invalido (esperado EdDSA)", {}
             signing_input = (parts[0] + "." + parts[1]).encode("ascii")
             sig = _b64url_decode(parts[2])
             if not verify(bytes.fromhex(self._pub_hex), signing_input, sig):
@@ -144,6 +147,10 @@ class SpiffeIdentityAuthority:
         now = int(time.time())
         if now > int(claims.get("exp", 0)):
             return False, "JWT-SVID expirado", claims
+        if "nbf" in claims and now + 30 < int(claims.get("nbf", 0)):
+            return False, "JWT-SVID ainda nao valido (nbf)", claims
+        if "iat" in claims and int(claims.get("iat", 0)) > now + 60:
+            return False, "JWT-SVID com timestamp iat no futuro", claims
         sub = str(claims.get("sub", ""))
         if not sub.startswith("spiffe://%s/" % self.trust_domain):
             return False, "trust domain SPIFFE nao confiavel: %s" % sub, claims
@@ -211,23 +218,35 @@ def verify_in_toto_dsse(envelope: dict, expected_public_key_hex: str = "") -> tu
     if not isinstance(envelope, dict) or envelope.get("payloadType") != "application/vnd.in-toto+json":
         return False, "envelope DSSE in-toto invalido", {}
     sigs = envelope.get("signatures") or []
-    if not sigs or not isinstance(sigs[0], dict):
+    if not isinstance(sigs, list) or not sigs:
         return False, "nenhuma assinatura presente no envelope DSSE", {}
-    sig_rec = sigs[0]
-    pub = str(sig_rec.get("public_key", "")).strip().lower()
-    if expected_public_key_hex and pub != expected_public_key_hex.strip().lower():
-        return False, "chave publica Ed25519 nao confiavel", {}
+    exp_pub = str(expected_public_key_hex or "").strip().lower()
     try:
         payload_bytes = base64.b64decode(str(envelope["payload"]).encode("ascii"))
         pt = envelope["payloadType"]
         pae = ("DSSEv1 %d %s %d " % (len(pt), pt, len(payload_bytes))).encode("ascii") + payload_bytes
-        ok = verify(bytes.fromhex(pub), pae, bytes.fromhex(str(sig_rec.get("sig", ""))))
-        if not ok:
+        matched_pub = ""
+        saw_expected = False
+        for sig_rec in sigs:
+            if not isinstance(sig_rec, dict):
+                continue
+            if str(sig_rec.get("alg", "Ed25519")) != "Ed25519":
+                continue
+            pub = str(sig_rec.get("public_key", "")).strip().lower()
+            if exp_pub and pub != exp_pub:
+                continue
+            saw_expected = True
+            if verify(bytes.fromhex(pub), pae, bytes.fromhex(str(sig_rec.get("sig", "")))):
+                matched_pub = pub
+                break
+        if exp_pub and not saw_expected:
+            return False, "chave publica Ed25519 nao confiavel", {}
+        if not matched_pub:
             return False, "assinatura DSSE Ed25519 invalida", {}
         stmt = json.loads(payload_bytes.decode("utf-8"))
         if stmt.get("_type") != "https://in-toto.io/Statement/v1":
             return False, "tipo de statement in-toto invalido", stmt
-        return True, "in-toto/SLSA v1 valido (keyid=%s)" % pub[:16], stmt
+        return True, "in-toto/SLSA v1 valido (keyid=%s)" % matched_pub[:16], stmt
     except Exception as exc:
         return False, "erro ao verificar DSSE in-toto: %s" % exc, {}
 
@@ -311,7 +330,7 @@ class SecretInjectionBroker:
         self.vault = vault
         self._passphrase = str(passphrase)
         self.allow_hosts_by_key = {
-            str(k): {str(h).strip().lower() for h in hosts}
+            str(k): {str(h).strip().lower() for h in hosts if str(h).strip()}
             for k, hosts in (allow_hosts_by_key or {}).items()
         }
         self.injected_count = 0
@@ -322,6 +341,8 @@ class SecretInjectionBroker:
         if parsed.scheme.lower() != "https":
             raise PermissionError("SecretInjectionBroker exige HTTPS obrigatorio (recebido: %s)" % parsed.scheme)
         host = (parsed.hostname or "").strip().lower()
+        if not host:
+            raise PermissionError("SecretInjectionBroker exige host destino valido")
         out = {}
         for hk, hv in (headers or {}).items():
             val = str(hv)
@@ -333,6 +354,8 @@ class SecretInjectionBroker:
                         "host '%s' nao autorizado a receber o segredo '%s'" % (host, key_name)
                     )
                 secret_val = self.vault.unseal(key_name, self._passphrase)
+                if "\r" in secret_val or "\n" in secret_val:
+                    raise ValueError("segredo '%s' contem CR/LF proibido em cabecalho HTTP" % key_name)
                 self.injected_count += 1
                 return secret_val
             out[hk] = SECRET_PLACEHOLDER_RE.sub(_repl, val)

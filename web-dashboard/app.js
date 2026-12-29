@@ -322,7 +322,7 @@
     { label: 'Portabilidade Universal Multi-SO & Standalone', cmd: 'plataforma' },
     { label: 'Trivy: Auditoria Supply-Chain, SBOM & Containerfile', cmd: 'trivy' },
     { label: 'Nushell: Tabela Estruturada de Ferramentas (nu tools)', cmd: 'nu tools' },
-    { label: 'Voz D7: Síntese Acústica Offline (Piper/PCM)', cmd: 'voz Onix OS v4 operacional' },
+    { label: 'Voz D7: Síntese Acústica Offline (Piper/PCM)', cmd: 'voz Onix OS v6.0 operacional' },
     { label: 'SystemWatchdog — Integridade & Auto-Cura SMF/MINIX', cmd: 'watchdog' },
     { label: 'Onix IA: Consolidação Sináptica REM (Persistir)', cmd: 'consolidar' },
     { label: 'Onix IA: Working Memory (Histórico de Contexto)', cmd: 'contexto' },

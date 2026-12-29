@@ -42,6 +42,7 @@ LOCKDOWN_SAFE_VERBS = frozenset({
     "timeline",
     "time_diff",
     "time_proof",
+    "time_merkle",
     "hub_status",
     "mcp_status",
     "pledge_status",
@@ -49,6 +50,13 @@ LOCKDOWN_SAFE_VERBS = frozenset({
     "plan9_read",
     "export_incident_bundle",
     "verify_incident_bundle",
+    "mitre_heatmap",
+    "sigma_scan",
+    "a2a_card",
+    "pqc_status",
+    "slsa_attest",
+    "quarantine_status",
+    "quarantine_release",
 })
 
 
@@ -221,7 +229,8 @@ class Router:
                     "write", "mkdir", "copy", "move", "fim_baseline", "canary_deploy",
                     "export_html_report", "export_incident_bundle", "export_docx",
                     "export_xlsx", "export_pdf", "export_pptx", "export_deck_html",
-                    "new_doc", "new_deck", "sync_export",
+                    "export_typst", "new_doc", "new_deck", "sync_export",
+                    "time_rollback", "rollback_burst",
                 }
                 for pkey in ("path", "src", "dst"):
                     pval = a_args_uv.get(pkey)
