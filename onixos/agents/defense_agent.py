@@ -126,6 +126,7 @@ class DefenseAgent(BaseAgent):
         "pledge_status",
         "veriexec_audit",
         "export_html_report",
+        "trivy_audit",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -1002,3 +1003,21 @@ class DefenseAgent(BaseAgent):
                 pass
             raise
         return "[OK] Relatorio executivo HTML exportado: %s (%d bytes)" % (target, os.path.getsize(target))
+
+    def do_trivy_audit(self, path: str = "") -> str:
+        from onixos.core.toolchain_ecosystem import trivy_local_audit
+
+        root_dir = _resolve(path) if path else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if path:
+            jerr = check_file_jail(self.config, root_dir)
+            if jerr:
+                return jerr
+        res = trivy_local_audit(root_dir)
+        lines = [
+            "=== Auditoria Supply-Chain & IaC (%s) ===" % res["engine"],
+            "  Raiz      : %s | Manifestos: %d | Crit/High: %d | Status: %s"
+            % (res["root"], res["manifests_checked"], res["critical_high"], "PASS" if res["ok"] else "ALERTA"),
+        ]
+        for sev, fn, msg in res["findings"]:
+            lines.append("  [%-8s] %-26s : %s" % (sev, fn, msg))
+        return "\n".join(lines)

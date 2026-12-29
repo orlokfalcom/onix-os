@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [4.0.0] — Onix OS Universal & Independente (Ecossistema de 20 Ferramentas + Multi-SO + Instalador Standalone `.pyz`)
+### Adicionado
+- **Camada de Portabilidade Universal Multi-SO (`onixos/core/platform_compat.py`):**
+  - Detecção e resolução automática de diretórios para **Windows (`LOCALAPPDATA`), Linux/BSD/Solaris (XDG), macOS (`Application Support`) e Modo Portátil (`--prefix`)**, sem depender de nenhum outro SO (`plataforma`, `9p /onix/platform`).
+- **Ecossistema Unificado das 20 Ferramentas com Fallback 100% Stdlib (`onixos/core/toolchain_ecosystem.py`):**
+  - Integração híbrida `NATIVE_BIN` + `STDLIB_BUILTIN` cobrindo **Ollama, llama.cpp, sqlite-vec (VectorMemoryIndex 64D), whisper.cpp, Piper/Kokoro TTS (WAV PCM 16-bit stdlib), Tetragon, Falco, Bubblewrap, Firecracker, OpenSnitch, YARA-X (`kali yara`), Trivy (`trivy`), Lynis, age + SOPS (`sops`), Typst, Pandoc, ripgrep (`rg`), Nushell (`nu`), bootc, Wayland/Sway/COSMIC e btop++** (`ferramentas`, `9p /onix/ecosystem`).
+- **Instalador & Empacotador Standalone Independente (`install_onix_standalone.py`):**
+  - Instala o Onix OS completo em qualquer SO (`--prefix <pasta>`) gerando launchers nativos POSIX e Windows + `onix.json` portátil, ou empacota em um **executável único portável `.pyz` (`--build-zipapp`)** sem depender de WSL, Docker, apt, pip ou npm.
+
 ## [3.2.0] — Onix IA 16D Neural Studio (11º App Desktop), SystemWatchdog Auto-Cura & Relatório HTML
 ### Adicionado
 - **SystemWatchdog (`onixos/core/watchdog.py` + `system.watchdog` + `9p /onix/watchdog`):**

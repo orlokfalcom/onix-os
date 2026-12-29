@@ -30,7 +30,7 @@ def _human_size(n: int) -> str:
 class FilesAgent(BaseAgent):
     name = "files"
     description = "arquivos e pastas com escrita atomica, copiar/mover e jail"
-    capabilities = {"list", "read", "write", "mkdir", "copy", "move", "stat", "search", "meta_query", "plan9_read"}
+    capabilities = {"list", "read", "write", "mkdir", "copy", "move", "stat", "search", "meta_query", "plan9_read", "rg_search"}
 
     def _max_chars(self) -> int:
         return getattr(self.config, "max_read_chars", 4000) if self.config else 4000
@@ -317,3 +317,25 @@ class FilesAgent(BaseAgent):
             return vfs.read(vpath or "/onix")
         except PermissionError as exc:
             return str(exc)
+
+    def do_rg_search(self, pattern: str = "", path: str = ".") -> str:
+        """Busca textual regex recursiva estilo ripgrep (rg) sob File Jail."""
+        from onixos.core.toolchain_ecosystem import rg_search_builtin
+
+        target = _resolve(path)
+        jail_err = self._check_jail(target)
+        if jail_err:
+            return jail_err
+        if not os.path.isdir(target):
+            return "[ERRO] pasta nao encontrada: %s" % target
+        pat = str(pattern or "").strip()
+        if not pat:
+            return "[ERRO] informe um padrao regex para busca (ex.: rg OnixSystemHub .)"
+        try:
+            hits = rg_search_builtin(pat, target, max_hits=25)
+        except Exception as exc:
+            return "[ERRO] padrao regex invalido: %s" % exc
+        lines = ["=== Busca Ripgrep Builtin (rg): '%s' em %s (%d hit(s)) ===" % (pat, target, len(hits))]
+        for h in hits:
+            lines.append("  %s:%d: %s" % (h["file"], h["line"], h["text"]))
+        return "\n".join(lines)

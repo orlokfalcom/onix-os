@@ -1663,7 +1663,7 @@ def run_selftest() -> int:
                     and len(hub.security_alerts) >= 1
                     and "resultado = 20" in calc_ast["explanation"]
                     and "Sintese Onix IA 16D" in doc_sum
-                    and "ONIX OS v3.2.0 - SYSTEM DOCTOR" in o_full
+                    and ("ONIX OS v%s - SYSTEM DOCTOR" % __version__) in o_full
                     and "DTrace Dynamic Probes" in o_full
                 )
             finally:
@@ -1774,14 +1774,120 @@ def run_selftest() -> int:
                     and "[CANCELADO]" in r_cancel
                     and "[OK] Relatorio executivo HTML" in r_ok
                     and "[NEGADO]" in r_jail
-                    and "ONIX OS v3.2.0" in html_txt
+                    and ("ONIX OS v%s" % __version__) in html_txt
                     and "SystemWatchdog" in html_txt
                 )
             finally:
                 hub.shutdown()
 
         check("v3.1 Brain 16D Precision (Stop-Words/BM25, Compound AST Math, NER Entities, Hebbian Plasticity & Perf Cache)", t_v31_brain_precision_ner_hebbian_and_cache_opt)
+        def t_v40_universal_20_tools_platform_compat_and_standalone_installer():
+            from install_onix_standalone import build_zipapp_bundle, install_standalone
+            from onixos.core.platform_compat import get_portable_dirs, platform_profile
+            from onixos.core.system_hub import OnixSystemHub
+            from onixos.core.toolchain_ecosystem import (
+                VectorMemoryIndex,
+                age_open_bytes,
+                age_seal_bytes,
+                inspect_ecosystem,
+                sops_decrypt_dict,
+                sops_encrypt_dict,
+                synthesize_d7_wav_bytes,
+            )
+
+            td_40 = os.path.join(tmpdir_root, "v40_universal")
+            os.makedirs(td_40, exist_ok=True)
+
+            # 1) Portabilidade Multi-SO + Ecossistema 20+ Ferramentas 100% operacional
+            prof = platform_profile()
+            pdirs = get_portable_dirs(portable_root=os.path.join(td_40, "port"))
+            eco = inspect_ecosystem(use_cache=False)
+
+            # 2) Motores embutidos: sqlite-vec 64D, age/SOPS, WAV D7, YARA-X, Trivy, rg, nu
+            vidx = VectorMemoryIndex(dim=64)
+            vidx.add("d1", "onix os zero trust pledge openbsd")
+            vidx.add("d2", "receita bolo chocolate cozinha")
+            vhits = vidx.search("seguranca openbsd pledge", top_k=1)
+
+            ct = age_seal_bytes(b"onix-secret-v4", "Pass#V4", iterations=10000)
+            pt = age_open_bytes(ct, "Pass#V4")
+            tamper_rejected = False
+            try:
+                age_open_bytes(ct[:-4] + "AAAA", "Pass#V4")
+            except ValueError:
+                tamper_rejected = True
+            s_enc = sops_encrypt_dict({"db_pass": "s3cr3t"}, "Master#4", iterations=10000)
+            s_dec = sops_decrypt_dict(s_enc, "Master#4")
+            wav = synthesize_d7_wav_bytes("Onix v4")
+
+            c40 = Config(
+                audit_log_path=os.path.join(td_40, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_40, "f.json"),
+                canary_db_path=os.path.join(td_40, "c.json"),
+                file_jail_roots=[td_40],
+            )
+            hub = OnixSystemHub.boot(c40)
+            try:
+                bad_php = os.path.join(td_40, "shell.php")
+                with open(bad_php, "w", encoding="utf-8") as fh:
+                    fh.write("<?php system($_GET['c']); ?>\n")
+                good_txt = os.path.join(td_40, "notes.txt")
+                with open(good_txt, "w", encoding="utf-8") as fh:
+                    fh.write("OnixUniversalMarker line\n")
+
+                _, o_eco = hub.run("ferramentas")
+                _, o_plat = hub.run("plataforma")
+                _, o_yara_bad = hub.run("kali yara " + bad_php)
+                _, o_yara_ok = hub.run("kali yara " + good_txt)
+                _, o_trivy = hub.run("trivy")
+                _, o_rg = hub.run("rg OnixUniversalMarker " + td_40)
+                _, o_rg_jail = hub.run("rg OnixSystemHub " + ROOT)
+                _, o_nu = hub.run("nu tools category=ai")
+                _, o_voz = hub.run("voz Onix v4 universal")
+                _, o_sops = hub.run("sops token valor123 senha123")
+                _, o_9p_eco = hub.run("9p /onix/ecosystem")
+                _, o_9p_plat = hub.run("9p /onix/platform")
+            finally:
+                hub.shutdown()
+
+            # 3) Instalacao Standalone Independente + ZipApp Executavel Unico (.pyz)
+            inst_dir = os.path.join(td_40, "standalone_install")
+            inst_res = install_standalone(inst_dir, verify=False)
+            pyz_path = os.path.join(td_40, "onix-v4.pyz")
+            pyz_res = build_zipapp_bundle(pyz_path)
+
+            return (
+                prof["standalone_capable"] is True
+                and prof["external_os_dependency"] is False
+                and pdirs["mode"] == "portable"
+                and eco["total_tools"] >= 20
+                and eco["ready_pct"] == 100
+                and vhits and vhits[0]["id"] == "d1"
+                and pt == b"onix-secret-v4"
+                and tamper_rejected
+                and s_dec["db_pass"] == "s3cr3t"
+                and wav.startswith(b"RIFF")
+                and "Ecossistema Universal Onix OS v4.0" in o_eco
+                and "Portabilidade Universal Multi-SO" in o_plat
+                and "ONIX_Webshell_PHP_Eval" in o_yara_bad
+                and "LIMPO" in o_yara_ok
+                and "OnixTrivyAudit" in o_trivy
+                and "notes.txt:1" in o_rg
+                and "[NEGADO]" in o_rg_jail
+                and "Nushell Structured Table" in o_nu
+                and "RIFF/PCM" in o_voz
+                and "onix-sops/1.0" in o_sops
+                and "Ecossistema Universal" in o_9p_eco
+                and "Portabilidade Universal" in o_9p_plat
+                and inst_res["ok"] is True
+                and len(inst_res["launchers"]) == 6
+                and os.path.isfile(inst_res["config_path"])
+                and pyz_res["ok"] is True
+                and pyz_res["size_bytes"] > 50000
+            )
+
         check("v3.2 SystemWatchdog Auto-Heal, Brain REM/Context/NER, Executive HTML Report & BRAIN Desktop App", t_v32_watchdog_autoheal_rem_context_ner_and_html_report)
+        check("v4.0 Universal OS (20+ Tools Native/Stdlib, Multi-SO Compat, YARA/Trivy/age/SOPS/rg/nu/Voice D7 & Standalone .pyz)", t_v40_universal_20_tools_platform_compat_and_standalone_installer)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

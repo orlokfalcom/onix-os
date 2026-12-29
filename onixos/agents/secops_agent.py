@@ -24,6 +24,7 @@ class SecOpsAgent(BaseAgent):
         "local_ports",
         "http_audit",
         "tls_audit",
+        "yara_scan",
     }
 
     def do_kali_status(self) -> str:
@@ -124,4 +125,23 @@ class SecOpsAgent(BaseAgent):
                 r["issuer"],
                 r["not_after"],
             )
+        )
+
+    def do_yara_scan(self, path: str = "") -> str:
+        """Escaneia arquivo contra assinaturas defensivas estilo YARA-X sob File Jail."""
+        from onixos.core.toolchain_ecosystem import yara_scan_file
+
+        target = os.path.abspath(os.path.expanduser(str(path or "")))
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        res = yara_scan_file(target)
+        if not res["ok"]:
+            return "[ERRO] %s" % res.get("error", "falha YARA")
+        status = "[OK] LIMPO (0 regras acionadas)" if res["clean"] else "[ALERTA] %d regra(s): %s" % (len(res["matches"]), ", ".join(res["matches"]))
+        return (
+            "=== Varredura Defensiva YARA-X (%s) ===\n"
+            "  Arquivo : %s (%d bytes)\n"
+            "  Status  : %s"
+            % (res["engine"], res["file"], res["size"], status)
         )

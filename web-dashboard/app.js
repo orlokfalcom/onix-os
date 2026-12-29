@@ -237,7 +237,12 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v3.2 — Mapa dos 8 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Hub Unificado v4.0 — Mapa dos 8 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Ecossistema Universal das 20 Ferramentas (NATIVE + STDLIB)', cmd: 'ferramentas' },
+    { label: 'Portabilidade Universal Multi-SO & Standalone', cmd: 'plataforma' },
+    { label: 'Trivy: Auditoria Supply-Chain, SBOM & Containerfile', cmd: 'trivy' },
+    { label: 'Nushell: Tabela Estruturada de Ferramentas (nu tools)', cmd: 'nu tools' },
+    { label: 'Voz D7: Síntese Acústica Offline (Piper/PCM)', cmd: 'voz Onix OS v4 operacional' },
     { label: 'SystemWatchdog — Integridade & Auto-Cura SMF/MINIX', cmd: 'watchdog' },
     { label: 'Cérebro 16D: Consolidação Sináptica REM (Persistir)', cmd: 'consolidar' },
     { label: 'Cérebro 16D: Working Memory (Histórico de Contexto)', cmd: 'contexto' },
@@ -439,7 +444,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v3.2.0 // UNIFIED AI-NATIVE OS (16D STUDIO + WATCHDOG + HTML)\n' +
+    '  ONIX OS v4.0.0 // UNIVERSAL STANDALONE AI-NATIVE OS (20 TOOLS + 16D)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );

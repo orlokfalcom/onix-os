@@ -17,7 +17,7 @@ from onixos.security.vault import DEFAULT_ITERATIONS, SecretVault
 class VaultAgent(BaseAgent):
     name = "vault"
     description = "cofre criptografico local (PBKDF2-SHA256 + Encrypt-then-MAC)"
-    capabilities = {"status", "list", "seal", "unseal", "sync_export", "sync_import"}
+    capabilities = {"status", "list", "seal", "unseal", "sync_export", "sync_import", "sops_seal"}
 
     def _vault(self) -> SecretVault:
         vpath = getattr(self.config, "vault_path", ".onix_vault.json") if self.config else ".onix_vault.json"
@@ -117,3 +117,18 @@ class VaultAgent(BaseAgent):
             )
         except Exception as exc:
             return "[NEGADO] %s" % exc
+
+    def do_sops_seal(self, key: str = "api_token", value: str = "demo", passphrase: str = "onix-demo") -> str:
+        """Demonstra cifragem estruturada por campo estilo age + SOPS (zero dependencias)."""
+        from onixos.core.toolchain_ecosystem import sops_decrypt_dict, sops_encrypt_dict
+
+        enc = sops_encrypt_dict({str(key): str(value)}, str(passphrase), iterations=15000)
+        dec = sops_decrypt_dict(enc, str(passphrase))
+        ok = dec.get(str(key)) == str(value)
+        return (
+            "=== Criptografia Estruturada age + SOPS (100%% stdlib) ===\n"
+            "  Schema    : %s | Chaves cifradas: %d\n"
+            "  Campo     : %s -> %s...\n"
+            "  Verif.MAC : [%s] autenticacao Encrypt-then-MAC validada"
+            % (enc["_sops"]["schema"], enc["_sops"]["keys_encrypted"], key, str(enc[str(key)])[:34], "OK" if ok else "FAIL")
+        )

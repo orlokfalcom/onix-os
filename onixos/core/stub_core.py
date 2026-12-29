@@ -36,7 +36,7 @@ HELP_TEXT = (
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
-    "  Hub Unificado v3.2 : hub [json] | watchdog | relatorio html <arq> | @sistema-completo\n"
+    "  Hub Unificado v4.0 : hub [json] | watchdog | ferramentas | plataforma | nu <tab> | rg <rx> | voz <txt>\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -430,8 +430,12 @@ class StubCore(AICore):
                 prt = int(kparts[2]) if len(kparts) > 2 and kparts[2].isdigit() else 443
                 intent.reply = "Auditando TLS/SSL e certificado X.509 de %s:%d..." % (h, prt)
                 intent.actions.append(Action("secops", "tls_audit", {"host": h, "port": prt}, description="auditoria TLS %s" % h))
+            elif sub == "yara" and len(kparts) >= 2:
+                fp = " ".join(kparts[1:])
+                intent.reply = "Executando varredura defensiva YARA-X em %s..." % fp
+                intent.actions.append(Action("secops", "yara_scan", {"path": fp}, description="yara %s" % fp))
             else:
-                intent.reply = "Uso: kali [status | hash <amostra> | triage <arquivo> | ports [127.0.0.1] | http <url> | tls <host> [porta]]"
+                intent.reply = "Uso: kali [status | hash <amostra> | triage <arquivo> | yara <arquivo> | ports [127.0.0.1] | http <url> | tls <host> [porta]]"
         elif cmd in ("memoria", "ram", "disco", "discos", "armazenamento"):
             intent.reply = "Lendo uso de Memoria RAM, Swap e Armazenamento em Disco..."
             intent.actions.append(Action("system", "memory_disk", {}, description="leitura de memoria e disco"))
@@ -485,6 +489,37 @@ class StubCore(AICore):
         elif cmd in ("watchdog", "vigia"):
             intent.reply = "Executando ciclo de Watchdog & Auto-Cura SMF..."
             intent.actions.append(Action("system", "watchdog", {"auto_heal": True}, description="executar SystemWatchdog"))
+        elif cmd in ("ferramentas", "ecosystem", "tools"):
+            intent.reply = "Consultando Ecossistema Universal de 20+ Ferramentas (NATIVE + STDLIB)..."
+            intent.actions.append(Action("system", "ecosystem_status", {}, description="status ecossistema ferramentas"))
+        elif cmd in ("plataforma", "compat", "multi-so"):
+            intent.reply = "Verificando camada de portabilidade universal Multi-SO..."
+            intent.actions.append(Action("system", "platform_compat", {}, description="relatorio portabilidade multi-SO"))
+        elif cmd in ("nu", "nushell"):
+            nparts = rest.split(None, 1)
+            tbl = nparts[0] if nparts else "tools"
+            wh = nparts[1].strip() if len(nparts) > 1 else ""
+            intent.reply = "Consultando tabela estruturada Nushell '%s'..." % tbl
+            intent.actions.append(Action("system", "nu_table", {"table": tbl, "where": wh}, description="nu %s" % tbl))
+        elif cmd in ("rg", "ripgrep") and rest:
+            rparts = rest.split(None, 1)
+            pat = rparts[0]
+            tgt = rparts[1].strip() if len(rparts) > 1 else "."
+            intent.reply = "Buscando regex '%s' em %s (ripgrep builtin)..." % (pat, tgt)
+            intent.actions.append(Action("files", "rg_search", {"pattern": pat, "path": tgt}, description="rg %s" % pat))
+        elif cmd == "trivy":
+            intent.reply = "Executando auditoria supply-chain & IaC (estilo Trivy)..."
+            intent.actions.append(Action("defense", "trivy_audit", {"path": rest}, description="trivy audit"))
+        elif cmd in ("voz", "voice", "tts"):
+            intent.reply = "Sintetizando voz D7 (Piper/PCM stdlib)..."
+            intent.actions.append(Action("system", "voice_d7", {"text": rest or "Onix OS v4.0 operacional"}, description="sintese voz D7"))
+        elif cmd in ("sops", "age"):
+            sp = rest.split()
+            k_n = sp[0] if len(sp) >= 1 else "secret_key"
+            v_n = sp[1] if len(sp) >= 2 else "valor_protegido"
+            pw_n = sp[2] if len(sp) >= 3 else "onix-age-key"
+            intent.reply = "Executando cifragem estruturada age + SOPS..."
+            intent.actions.append(Action("vault", "sops_seal", {"key": k_n, "value": v_n, "passphrase": pw_n}, description="sops %s" % k_n))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))

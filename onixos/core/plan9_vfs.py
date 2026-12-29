@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -67,6 +67,8 @@ class Plan9VirtualFS:
             "/onix/brain": self._read_brain,
             "/onix/hub": self._read_hub,
             "/onix/watchdog": self._read_watchdog,
+            "/onix/ecosystem": self._read_ecosystem,
+            "/onix/platform": self._read_platform,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -162,6 +164,16 @@ class Plan9VirtualFS:
         wd = getattr(hub, "watchdog", None) if hub is not None else SystemWatchdog()
         rep = wd.run_cycle(hub=hub, auto_heal=False)
         return wd.format_report(rep)
+
+    def _read_ecosystem(self) -> str:
+        from onixos.core.toolchain_ecosystem import format_ecosystem_report
+
+        return format_ecosystem_report()
+
+    def _read_platform(self) -> str:
+        from onixos.core.platform_compat import format_platform_report
+
+        return format_platform_report()
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

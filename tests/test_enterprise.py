@@ -628,12 +628,68 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
             out_html = os.path.join(self.tmpdir, "rep.html")
             self.assertIn("[CANCELADO]", hub.run("relatorio html " + out_html, confirm_fn=lambda _a: False)[1])
             self.assertIn("[OK] Relatorio executivo HTML", hub.run("relatorio html " + out_html, confirm_fn=lambda _a: True)[1])
+            from onixos import __version__ as _ver
+
             with open(out_html, "r", encoding="utf-8") as fh:
-                self.assertIn("ONIX OS v3.2.0", fh.read())
+                self.assertIn("ONIX OS v%s" % _ver, fh.read())
             root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self.assertIn("[NEGADO]", hub.run("relatorio html " + os.path.join(root_dir, "bad.html"), confirm_fn=lambda _a: True)[1])
         finally:
             hub.shutdown()
+
+    def test_v40_universal_20_tools_compat_and_standalone_installer(self):
+        from install_onix_standalone import build_zipapp_bundle, install_standalone
+        from onixos.core.platform_compat import platform_profile
+        from onixos.core.system_hub import OnixSystemHub
+        from onixos.core.toolchain_ecosystem import (
+            VectorMemoryIndex,
+            age_open_bytes,
+            age_seal_bytes,
+            inspect_ecosystem,
+            sops_decrypt_dict,
+            sops_encrypt_dict,
+            synthesize_d7_wav_bytes,
+        )
+
+        self.assertTrue(platform_profile()["standalone_capable"])
+        self.assertFalse(platform_profile()["external_os_dependency"])
+        eco = inspect_ecosystem(use_cache=False)
+        self.assertGreaterEqual(eco["total_tools"], 20)
+        self.assertEqual(eco["ready_pct"], 100)
+
+        vidx = VectorMemoryIndex(64)
+        vidx.add("a", "onix zero trust pledge")
+        vidx.add("b", "jardim flores")
+        self.assertEqual(vidx.search("pledge zero trust", top_k=1)[0]["id"], "a")
+
+        ct = age_seal_bytes(b"hello-v4", "K#4", iterations=10000)
+        self.assertEqual(age_open_bytes(ct, "K#4"), b"hello-v4")
+        s_enc = sops_encrypt_dict({"k": "v"}, "P#4", iterations=10000)
+        self.assertEqual(sops_decrypt_dict(s_enc, "P#4")["k"], "v")
+        self.assertTrue(synthesize_d7_wav_bytes("Onix").startswith(b"RIFF"))
+
+        self.cfg.file_jail_roots = [self.tmpdir]
+        hub = OnixSystemHub.boot(self.cfg)
+        try:
+            bad = os.path.join(self.tmpdir, "ws.php")
+            with open(bad, "w", encoding="utf-8") as fh:
+                fh.write("<?php eval($_POST['x']); ?>")
+            self.assertIn("ONIX_Webshell_PHP_Eval", hub.run("kali yara " + bad)[1])
+            self.assertIn("OnixTrivyAudit", hub.run("trivy")[1])
+            self.assertIn("ws.php:1", hub.run("rg eval " + self.tmpdir)[1])
+            self.assertIn("Nushell Structured Table", hub.run("nu tools category=ai")[1])
+            self.assertIn("RIFF/PCM", hub.run("voz teste")[1])
+            self.assertIn("onix-sops/1.0", hub.run("sops a b c")[1])
+            self.assertIn("Ecossistema Universal", hub.run("9p /onix/ecosystem")[1])
+        finally:
+            hub.shutdown()
+
+        inst = install_standalone(os.path.join(self.tmpdir, "inst"), verify=False)
+        self.assertTrue(inst["ok"])
+        self.assertEqual(len(inst["launchers"]), 6)
+        pyz = build_zipapp_bundle(os.path.join(self.tmpdir, "onix.pyz"))
+        self.assertTrue(pyz["ok"])
+        self.assertGreater(pyz["size_bytes"], 50000)
 
 
 if __name__ == "__main__":

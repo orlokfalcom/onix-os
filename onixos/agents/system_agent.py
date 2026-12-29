@@ -222,6 +222,10 @@ class SystemAgent(BaseAgent):
         "brain_status",
         "hub_status",
         "watchdog",
+        "ecosystem_status",
+        "platform_compat",
+        "nu_table",
+        "voice_d7",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -573,3 +577,59 @@ class SystemAgent(BaseAgent):
         wd = SystemWatchdog()
         rep = wd.run_cycle(hub=hub, auto_heal=bool(auto_heal))
         return wd.format_report(rep)
+
+    def do_ecosystem_status(self) -> str:
+        from onixos.core.toolchain_ecosystem import format_ecosystem_report
+
+        return format_ecosystem_report()
+
+    def do_platform_compat(self) -> str:
+        from onixos.core.platform_compat import format_platform_report
+
+        return format_platform_report()
+
+    def do_nu_table(self, table: str = "tools", where: str = "") -> str:
+        from onixos.core.toolchain_ecosystem import format_nu_table, inspect_ecosystem, nu_query_table
+
+        tname = str(table or "tools").strip().lower()
+        rows = []
+        if tname in ("tools", "ferramentas", "ecosystem"):
+            rows = [
+                {"id": it["id"], "name": it["name"], "category": it["category"], "mode": it["mode"]}
+                for it in inspect_ecosystem()["items"]
+            ]
+        elif tname in ("agents", "agentes"):
+            rows = [
+                {"agent": k, "verbs": len(getattr(v, "capabilities", set())), "desc": getattr(v, "description", "")[:32]}
+                for k, v in sorted(self.agents_ref.items())
+            ]
+        elif tname in ("disks", "discos"):
+            rows = [
+                {"path": d["path"], "fstype": d.get("fstype", "?"), "pct": "%d%%" % d["pct"]}
+                for d in list_mounted_disks()
+            ]
+        elif tname == "smf":
+            rref = getattr(self, "_router_ref", None)
+            if rref is not None:
+                rows = [
+                    {"fmri": k, "state": s["state"], "reinc": s["reincarnations"]}
+                    for k, s in sorted(rref.smf._services.items())
+                ]
+        else:
+            return "[ERRO] tabela Nushell desconhecida: '%s' (use: tools, agents, disks, smf)" % tname
+        res = nu_query_table(rows, where_expr=where)
+        return format_nu_table(res, title="Nushell Structured Table: %s%s" % (tname, (" | where " + where) if where else ""))
+
+    def do_voice_d7(self, text: str = "Onix OS pronto") -> str:
+        from onixos.core.toolchain_ecosystem import inspect_ecosystem, synthesize_d7_wav_bytes
+
+        sample = str(text or "Onix OS pronto").strip()
+        wav_bytes = synthesize_d7_wav_bytes(sample)
+        eco = inspect_ecosystem()
+        tts_item = next((x for x in eco["items"] if x["id"] == "piper_tts"), {"mode": "STDLIB_BUILTIN", "binary": "(embutido)"})
+        return "\n".join([
+            "=== Camada Sensorial & Voz D7 (Piper/Whisper compat + PCM stdlib) ===",
+            "  Backend TTS   : %s (%s)" % (tts_item["mode"], tts_item["binary"]),
+            "  Texto Sintet. : %s" % sample[:100],
+            "  Buffer WAV    : %d bytes (RIFF/PCM 16-bit 16kHz valido=%s)" % (len(wav_bytes), "SIM" if wav_bytes.startswith(b"RIFF") else "NAO"),
+        ])
