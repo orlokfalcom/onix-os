@@ -17,6 +17,8 @@ YES = {"s", "sim", "y", "yes"}
 
 COMPLETION_WORDS = [
     "/help",
+    "/commands",
+    "/comandos",
     "/guide",
     "/tour",
     "/status",
@@ -35,6 +37,27 @@ COMPLETION_WORDS = [
     "/run",
     "/history",
     "/exit",
+    "comandos",
+    "onix-ia",
+    "compliance",
+    "compliance json",
+    "timeline",
+    "diff",
+    "proof",
+    "rollback",
+    "replay",
+    "mcp",
+    "hub",
+    "watchdog",
+    "memoria",
+    "ferramentas",
+    "plataforma",
+    "kali",
+    "escudo ips",
+    "escudo lockdown",
+    "escudo liberar",
+    "forense-pack",
+    "forense-verificar",
     "sistema",
     "sistema snapshot",
     "sistema doctor",
@@ -209,9 +232,12 @@ class Console:
         cmd = parts[0].lower()
         if cmd in ("/exit", "/sair", "/quit"):
             return False
-        if cmd == "/help":
+        if cmd in ("/help", "/ajuda"):
             query = line[len(cmd):].strip()
             print(self.help_system.search(query, active_mode=self.prompt_engine.mode))
+        elif cmd in ("/commands", "/comandos"):
+            cat = line[len(cmd):].strip()
+            print(self.help_system.list_commands(cat))
         elif cmd in ("/guide", "/guia"):
             topic = line[len(cmd):].strip()
             print(self.help_system.guide(topic))

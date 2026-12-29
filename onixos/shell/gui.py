@@ -1170,8 +1170,10 @@ class OnixDesktop:
                     if c in ("/exit", "/sair", "/quit"):
                         win.close()
                         return
-                    if c == "/help":
+                    if c in ("/help", "/ajuda"):
                         insert_colored(out_txt, self.help_system.search(arg, active_mode=self.prompt_engine.mode) + "\n")
+                    elif c in ("/commands", "/comandos"):
+                        insert_colored(out_txt, self.help_system.list_commands(arg) + "\n")
                     elif c in ("/guide", "/guia"):
                         insert_colored(out_txt, self.help_system.guide(arg) + "\n")
                     elif c == "/tour":
@@ -2202,10 +2204,12 @@ class OnixDesktop:
 
             qe.bind("<Return>", do_search)
             tk.Button(bar, text="Pesquisar", command=do_search, bg=p["emerald"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
+            tk.Button(bar, text="Lista de Comandos", command=lambda: insert_colored(txt, self.help_system.list_commands() + "\n", clear=True), bg=p["cyan"], fg="#060A14", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
+            tk.Button(bar, text="Resumo", command=lambda: insert_colored(txt, self.help_system.overview(active_mode=self.prompt_engine.mode) + "\n", clear=True), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
             tk.Button(bar, text="Tour", command=lambda: insert_colored(txt, self.help_system.tour() + "\n", clear=True), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=3)
-            tk.Button(bar, text="Guia Auditoria", command=lambda: insert_colored(txt, self.help_system.guide("auditoria") + "\n", clear=True), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=(3, 8))
+            tk.Button(bar, text="Guia Defesa", command=lambda: insert_colored(txt, self.help_system.guide("defesa") + "\n", clear=True), bg=p["card"], fg=p["text"], font=("Segoe UI", 8), relief=tk.FLAT, padx=8, pady=3, cursor="hand2").pack(side=tk.LEFT, padx=(3, 8))
 
-            insert_colored(txt, self.help_system.tour() + "\n", clear=True)
+            insert_colored(txt, self.help_system.list_commands() + "\n", clear=True)
             return win
 
         # =====================================================================

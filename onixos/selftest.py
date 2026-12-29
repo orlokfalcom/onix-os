@@ -238,12 +238,21 @@ def run_selftest() -> int:
         def t_help_system():
             hs = HelpSystem()
             ov = hs.search("", active_mode="defesa")
+            cmd_list = hs.search("comandos")
+            cmd_def = hs.list_commands("defesa")
+            stub_cmds = StubCore().interpret("comandos").reply
             card = hs.search("fim")
             fuzzy = hs.search("hardenig")
             guide = hs.guide("auditoria")
             tour = hs.tour()
             return (
                 "Central de Ajuda" in ov
+                and "LISTA COMPLETA DE COMANDOS" in cmd_list
+                and "onix-ia" in cmd_list
+                and "timeline" in cmd_list
+                and "forense-pack" in cmd_def
+                and "compliance" in cmd_def
+                and "LISTA COMPLETA DE COMANDOS" in stub_cmds
                 and "Sintaxe" in card
                 and "hardening" in fuzzy
                 and "fim baseline" in guide

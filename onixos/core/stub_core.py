@@ -35,9 +35,10 @@ HELP_TEXT = (
     "  hardening | postura\n"
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
-    "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
-    "  Hub Unificado v5.2 : hub [json] | watchdog | compliance [json] | ferramentas | plataforma | nu <tab> | rg <rx>\n"
+    "  Cerebro Onix IA 16D: onix-ia | cerebro | hub [json] | watchdog | compliance [json] | ferramentas | plataforma | nu <tab> | rg <rx>\n"
     "  Time-Travel & MCP  : timeline [n] | diff <step> | proof <step> | rollback <step> | replay <step> [dom] | mcp\n"
+    "  Kali SecOps / DFIR : kali [status | hash <h> | triage <arq> | yara <arq> | ports | http <url> | tls <host>]\n"
+    "  Ajuda & Comandos   : ajuda [termo] | comandos [categoria] | guia [tema] | tour\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -876,6 +877,8 @@ class StubCore(AICore):
             intent.actions.append(Action("linux", "isolation_audit", {}, description="auditar isolamento de kernel"))
         elif cmd in ("ajuda", "help"):
             intent.reply = self._help.search(rest)
+        elif cmd in ("comandos", "commands", "lista-comandos"):
+            intent.reply = self._help.list_commands(rest)
         elif cmd in ("guia", "guide"):
             intent.reply = self._help.guide(rest)
         elif cmd == "tour":
