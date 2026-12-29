@@ -125,6 +125,7 @@ class DefenseAgent(BaseAgent):
         "cap_status",
         "pledge_status",
         "veriexec_audit",
+        "export_html_report",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -897,3 +898,107 @@ class DefenseAgent(BaseAgent):
         eng = VeriexecEngine(strict_level=2)
         eng.enroll_directory(root_dir, max_files=300)
         return eng.format_report()
+
+    def do_export_html_report(self, path: str = "onix_report.html") -> str:
+        """Exporta Relatorio Executivo HTML offline (Dark Glassmorphism) sob File Jail e escrita atomica."""
+        import html as _html
+
+        target = _resolve(path or "onix_report.html")
+        jail_err = check_file_jail(self.config, target)
+        if jail_err:
+            return jail_err
+        parent = os.path.dirname(target) or "."
+        jail_parent = check_file_jail(self.config, parent)
+        if jail_parent:
+            return jail_parent
+        if not os.path.isdir(parent):
+            return "[ERRO] diretorio pai nao encontrado: %s" % parent
+
+        hub = getattr(self, "_hub_ref", None)
+        if hub is not None:
+            hm = hub.health_matrix()
+            wd = hub.run_watchdog(auto_heal=False)
+        else:
+            from onixos.config import Config
+            from onixos.core.system_hub import OnixSystemHub
+
+            tmp_h = OnixSystemHub.boot(self.config or Config())
+            try:
+                hm = tmp_h.health_matrix()
+                wd = tmp_h.run_watchdog(auto_heal=False)
+            finally:
+                tmp_h.shutdown()
+
+        esc = _html.escape
+        sub = hm["subsystems"]
+        sec = hm["security"]
+        b = sub["brain_16d"]
+        g = sub["github_os"]
+        u = sub["unix_bsd"]
+        r = sub["resources"]
+        wd_rows = "".join(
+            "<tr><td>%s</td><td><span class='pill %s'>%s</span></td><td>%s</td></tr>"
+            % (esc(n), "ok" if st == "PASS" else "warn", esc(st), esc(det))
+            for n, st, det in wd["checks"]
+        )
+        doc_html = (
+            "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'>"
+            "<title>Onix OS v%s - Relatorio Executivo</title>"
+            "<style>body{font-family:Segoe UI,Arial,sans-serif;background:#070b14;color:#e2e8f0;margin:0;padding:28px}"
+            ".wrap{max-width:980px;margin:auto}.card{background:#111827;border:1px solid #1e293b;border-radius:12px;padding:18px;margin-bottom:16px}"
+            "h1,h2{color:#38bdf8;margin-top:0}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}"
+            ".kpi{background:#0b1220;border:1px solid #1e293b;border-radius:10px;padding:12px}.kpi b{font-size:20px;color:#34d399;display:block}"
+            "table{width:100%%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #1e293b}"
+            ".pill{padding:2px 8px;border-radius:999px;font-size:12px;font-weight:bold}.ok{background:#064e3b;color:#34d399}.warn{background:#78350f;color:#fbbf24}"
+            "</style></head><body><div class='wrap'>"
+            "<div class='card'><h1>ONIX OS v%s // Relatorio Executivo Zero-Trust</h1>"
+            "<p>Gerado em %s | Plataforma: %s | Nucleo: %s (%s) | Dominio: %s | Papel: %s</p>"
+            "<div class='grid'>"
+            "<div class='kpi'><span>Cerebro 16D</span><b>%dD / %dL</b><small>Mem=%d | Wiki=%d</small></div>"
+            "<div class='kpi'><span>TCB Memory-Safe</span><b>%.2f%%</b><small>C11=%dL | Deps=%d</small></div>"
+            "<div class='kpi'><span>SMF &amp; Agentes</span><b>%d/%d SMF</b><small>%d agentes fechados</small></div>"
+            "<div class='kpi'><span>Host &amp; Auditoria</span><b>RAM %s%%</b><small>Disco %s%% | SHA-256=%s</small></div>"
+            "</div></div>"
+            "<div class='card'><h2>SystemWatchdog (Ciclo #%d | %.2f ms)</h2>"
+            "<table><thead><tr><th>Controle</th><th>Status</th><th>Detalhes</th></tr></thead><tbody>%s</tbody></table></div>"
+            "</div></body></html>"
+        ) % (
+            esc(hm["version"]),
+            esc(hm["version"]),
+            esc(wd["ts_utc"]),
+            esc(hm["platform"]),
+            esc(hm["core"]["name"]),
+            esc(hm["core"]["origin"]),
+            esc(sec["domain"].upper()),
+            esc(sec["role"].upper()),
+            b["dimensions"],
+            b["layers"],
+            b["memories"],
+            b["wiki_articles"],
+            g["memory_safe_pct"],
+            g["c11_tcb_loc"],
+            g["external_deps"],
+            u["smf_online"],
+            u["smf_total"],
+            sub["agents_router"]["count"],
+            esc(str(r["ram_pct"])),
+            esc(str(r["disk_pct"])),
+            "OK" if sec["audit_chain_ok"] else "ALERTA",
+            wd["cycle"],
+            wd["elapsed_ms"],
+            wd_rows,
+        )
+
+        fd, tmp_p = tempfile.mkstemp(prefix=".onix_html_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(doc_html)
+                fh.flush()
+            os.replace(tmp_p, target)
+        except Exception:
+            try:
+                os.unlink(tmp_p)
+            except OSError:
+                pass
+            raise
+        return "[OK] Relatorio executivo HTML exportado: %s (%d bytes)" % (target, os.path.getsize(target))

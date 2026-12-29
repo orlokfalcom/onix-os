@@ -377,6 +377,50 @@ class SemanticIntentRouter:
                 "score": 0.92,
                 "action": Action("files", "meta_query", {"expr": "ext=%s" % ext, "path": "."}, description="buscar-meta ext=%s" % ext),
             }
+
+        # 5) Triagem forense DFIR natural ('triagem forense <arq>' ou 'analisar arquivo <arq>')
+        m_tri = re.search(r"\b(?:triagem\s+forense|analisar\s+arquivo|inspecionar\s+arquivo)\s+(?:de\s+|em\s+)?([a-zA-Z0-9_./\\-]+)", low)
+        if m_tri:
+            fp = m_tri.group(1).strip()
+            return {
+                "matched": True,
+                "intent_id": "ner_dfir_triage",
+                "score": 0.93,
+                "action": Action("secops", "file_triage", {"path": fp}, description="triagem DFIR %s" % fp),
+            }
+
+        # 6) Auditoria TLS/SSL natural ('verificar certificado tls de example.com')
+        m_tls = re.search(r"\b(?:tls|ssl|certificado)\b.*?\b(?:de|em|para)\s+([a-z0-9][a-z0-9.-]+\.[a-z]{2,})\b", low)
+        if m_tls:
+            host = m_tls.group(1).strip()
+            return {
+                "matched": True,
+                "intent_id": "ner_tls_audit",
+                "score": 0.93,
+                "action": Action("secops", "tls_audit", {"host": host, "port": 443}, description="auditar TLS %s" % host),
+            }
+
+        # 7) Auditoria HTTP natural ('auditar cabecalhos http de http://127.0.0.1:8787')
+        m_http = re.search(r"\b(?:http|cabecalhos)\b.*?(https?://[^\s]+)", str(text or ""), re.IGNORECASE)
+        if m_http:
+            url = m_http.group(1).strip()
+            return {
+                "matched": True,
+                "intent_id": "ner_http_audit",
+                "score": 0.93,
+                "action": Action("secops", "http_audit", {"url": url}, description="auditar HTTP %s" % url),
+            }
+
+        # 8) Ler arquivo natural ('ler o arquivo README.md')
+        m_rd = re.search(r"\b(?:ler|leia|mostrar)\s+(?:o\s+)?arquivo\s+([a-zA-Z0-9_./\\-]+)", str(text or ""), re.IGNORECASE)
+        if m_rd:
+            fp = m_rd.group(1).strip()
+            return {
+                "matched": True,
+                "intent_id": "ner_read_file",
+                "score": 0.92,
+                "action": Action("files", "read", {"path": fp}, description="ler %s" % fp),
+            }
         return None
 
     def route_to_action(self, text: str, min_score: float = 0.24) -> dict:

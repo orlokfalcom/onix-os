@@ -31,12 +31,29 @@ SUMMARIZE_CMD_RE = re.compile(r"^\s*(?:resuma|resumir|resumo)\s*[:\-]\s*(.+)$", 
 class OnixBrain:
     """Facade cerebral principal do Onix IA operando nativamente dentro do Onix OS."""
 
-    def __init__(self, state_path: str = "", semantic_db: str = "", wiki_db: str = ""):
-        self.connectome = Connectome16D(state_path=state_path)
+    def __init__(self, state_path: str = "", semantic_db: str = "", wiki_db: str = "", plasticity_path: str = ""):
+        self.connectome = Connectome16D(state_path=state_path, plasticity_path=plasticity_path)
         self.router = SemanticIntentRouter()
         self.memory = SemanticMemoryStore(db_path=semantic_db)
         self.wiki = LocalEncyclopediaStore(db_path=wiki_db)
         self.working_memory = []
+
+    def consolidate_synapses(self) -> str:
+        """Consolida plasticidade Hebbiana da sessao em disco (ciclo REM)."""
+        res = self.connectome.consolidate()
+        if res["saved"]:
+            return "[OK] Consolidacao REM concluida (%d passes de sessao salvos em %s)." % (
+                res["session_passes"], os.path.basename(res["path"])
+            )
+        return "[OK] Consolidacao REM em memoria (%d passes de sessao)." % res["session_passes"]
+
+    def format_working_memory(self) -> str:
+        if not self.working_memory:
+            return "[INFO] Working Memory vazia nesta sessao."
+        lines = ["=== Working Memory Conversacional (Ultimos %d turnos) ===" % len(self.working_memory)]
+        for idx, t in enumerate(self.working_memory, 1):
+            lines.append("  %2d. [%s | %s | %s] %s" % (idx, t["ts"], t["dim"], t["route"], t["query"]))
+        return "\n".join(lines)
 
     def _record_turn(self, query: str, dominant_id: str, route: str) -> None:
         self.working_memory.append({
@@ -108,8 +125,27 @@ class OnixBrain:
         return "\n".join(lines)
 
     def think(self, query: str) -> dict:
-        """Processa consulta no Connectoma 16D + D8 + Resumo + Logica + Matematica + KB/RAG limpo."""
+        """Processa consulta no Connectoma 16D + D8 + Follow-up Contextual + Resumo + Logica + Matematica + KB/RAG."""
         q = str(query or "").strip()
+        q_low = q.lower()
+        # Resolucao de contexto multi-turno via Working Memory
+        if any(k in q_low for k in ("historico cerebral", "ultimas perguntas", "working memory", "contexto atual")):
+            rep = self.format_working_memory()
+            prop = self.connectome.propagate(q, update_plasticity=False)
+            return {
+                "reply": "[Onix IA 16D | D10:memoria_episodica | D8=BAIXO]\n" + rep,
+                "connectome": prop,
+                "d8": {"risk_level": "BAIXO", "threats_count": 0},
+                "domain": {"domain": "memoria", "label": "Working Memory"},
+                "wiki_hits": 0,
+                "kb_hits": 0,
+                "memory_hits": len(self.working_memory),
+                "route": "working_memory",
+            }
+        if self.working_memory and re.match(r"^\s*(?:explique\s+melhor|aprofunde|mais\s+detalhes|continue|sobre\s+isso)\b", q_low):
+            prev_q = self.working_memory[-1]["query"]
+            q = "%s %s" % (prev_q, q)
+
         prop = self.connectome.propagate(q, update_plasticity=True)
         d8 = scan_d8_cyber_immunity(q, immune_vigilance=prop["immune_vigilance"])
         dom = self.router.classify_domain(q)

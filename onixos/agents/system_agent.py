@@ -221,6 +221,7 @@ class SystemAgent(BaseAgent):
         "unix_audit",
         "brain_status",
         "hub_status",
+        "watchdog",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -561,3 +562,14 @@ class SystemAgent(BaseAgent):
             return tmp_hub.format_unified_report(fmt=fmt)
         finally:
             tmp_hub.shutdown()
+
+    def do_watchdog(self, auto_heal: bool = True) -> str:
+        from onixos.core.watchdog import SystemWatchdog
+
+        hub = getattr(self, "_hub_ref", None)
+        if hub is not None and getattr(hub, "watchdog", None) is not None:
+            rep = hub.run_watchdog(auto_heal=bool(auto_heal))
+            return hub.watchdog.format_report(rep)
+        wd = SystemWatchdog()
+        rep = wd.run_cycle(hub=hub, auto_heal=bool(auto_heal))
+        return wd.format_report(rep)

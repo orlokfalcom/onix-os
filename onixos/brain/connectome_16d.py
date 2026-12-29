@@ -44,10 +44,11 @@ def _norm(text: str) -> str:
 
 
 class Connectome16D:
-    """Nucleo neural 16D / 512 camadas com plasticidade Hebbiana online."""
+    """Nucleo neural 16D / 512 camadas com plasticidade Hebbiana online e consolidacao REM."""
 
-    def __init__(self, state_path: str = ""):
+    def __init__(self, state_path: str = "", plasticity_path: str = ""):
         self.state_path = state_path or DEFAULT_STATE_FILE
+        self.plasticity_path = plasticity_path
         self.state = self._load_state()
         self.session_passes = 0
         self._hebbian_session = {d["key"]: 0.0 for d in FLOW_DIMENSIONS}
@@ -57,6 +58,48 @@ class Connectome16D:
             "ACh": float(nm.get("acetylcholine", 0.72)),
             "NE": float(nm.get("norepinephrine", 0.55)),
         }
+        self._load_plasticity()
+
+    def _load_plasticity(self) -> None:
+        if not self.plasticity_path or not os.path.isfile(self.plasticity_path):
+            return
+        try:
+            with open(self.plasticity_path, "r", encoding="utf-8") as fh:
+                saved = json.load(fh)
+            if isinstance(saved, dict):
+                for k, v in (saved.get("hebbian") or {}).items():
+                    if k in self._hebbian_session:
+                        self._hebbian_session[k] = max(0.0, min(0.25, float(v)))
+                for k in ("DA", "ACh", "NE"):
+                    if k in (saved.get("neuromodulators") or {}):
+                        self._nm[k] = max(0.1, min(1.0, float(saved["neuromodulators"][k])))
+        except Exception:
+            pass
+
+    def consolidate(self, target_path: str = "") -> dict:
+        """Consolida plasticidade Hebbiana da sessao (ciclo REM seguro em JSON atomico)."""
+        out_p = target_path or self.plasticity_path
+        payload = {
+            "schema": "onix-brain-plasticity/1.0",
+            "consolidated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "session_passes": self.session_passes,
+            "hebbian": {k: round(v, 4) for k, v in self._hebbian_session.items()},
+            "neuromodulators": {k: round(v, 4) for k, v in self._nm.items()},
+        }
+        saved = False
+        if out_p:
+            try:
+                parent = os.path.dirname(os.path.abspath(out_p))
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                tmp = out_p + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(payload, fh, indent=2)
+                os.replace(tmp, out_p)
+                saved = True
+            except OSError:
+                saved = False
+        return {"saved": saved, "path": out_p, "session_passes": self.session_passes}
 
     def _load_state(self) -> dict:
         if os.path.isfile(self.state_path):

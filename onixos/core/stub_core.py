@@ -36,7 +36,7 @@ HELP_TEXT = (
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
-    "  Hub Unificado v3.0 : hub [json] | @sistema-completo\n"
+    "  Hub Unificado v3.2 : hub [json] | watchdog | relatorio html <arq> | @sistema-completo\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -482,6 +482,9 @@ class StubCore(AICore):
             fmt = "json" if rest.strip().lower() == "json" else "text"
             intent.reply = "Consultando Hub Unificado do Onix OS (%s)..." % fmt
             intent.actions.append(Action("system", "hub_status", {"fmt": fmt}, description="status Hub Unificado (%s)" % fmt))
+        elif cmd in ("watchdog", "vigia"):
+            intent.reply = "Executando ciclo de Watchdog & Auto-Cura SMF..."
+            intent.actions.append(Action("system", "watchdog", {"auto_heal": True}, description="executar SystemWatchdog"))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))
@@ -627,11 +630,16 @@ class StubCore(AICore):
                 Action("defense", "hardening_check", {}, description="avaliar postura defensiva")
             )
         elif cmd in ("relatorio", "report"):
-            if rest.strip().lower() == "sbom":
+            r_low = rest.strip().lower()
+            if r_low == "sbom":
                 intent.reply = "Gerando SBOM criptografico do Onix OS..."
                 intent.actions.append(Action("defense", "sbom", {"fmt": "text"}, description="gerar SBOM criptografico"))
+            elif r_low == "html" or r_low.startswith("html "):
+                out_p = rest.strip()[4:].strip() or "onix_report.html"
+                intent.reply = "Exportando Relatorio Executivo HTML para %s..." % out_p
+                intent.actions.append(Action("defense", "export_html_report", {"path": out_p}, description="exportar relatorio HTML %s" % out_p))
             else:
-                fmt = "json" if rest.strip().lower() == "json" else "text"
+                fmt = "json" if r_low == "json" else "text"
                 intent.reply = "Gerando relatorio executivo de seguranca (%s)..." % fmt
                 intent.actions.append(
                     Action(

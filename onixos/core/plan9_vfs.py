@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -66,6 +66,7 @@ class Plan9VirtualFS:
             "/onix/dtrace": self._read_dtrace,
             "/onix/brain": self._read_brain,
             "/onix/hub": self._read_hub,
+            "/onix/watchdog": self._read_watchdog,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -153,6 +154,14 @@ class Plan9VirtualFS:
             return tmp.format_unified_report(fmt="text")
         finally:
             tmp.shutdown()
+
+    def _read_watchdog(self) -> str:
+        from onixos.core.watchdog import SystemWatchdog
+
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        wd = getattr(hub, "watchdog", None) if hub is not None else SystemWatchdog()
+        rep = wd.run_cycle(hub=hub, auto_heal=False)
+        return wd.format_report(rep)
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

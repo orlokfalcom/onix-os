@@ -23,6 +23,7 @@ from onixos.agents import build_agents
 from onixos.core.dtrace_probes import get_dtrace_engine
 from onixos.core.prompt_engine import PromptEngine
 from onixos.core.router import Router
+from onixos.core.watchdog import SystemWatchdog
 from onixos.core_loader import load_core
 from onixos.security.audit import AuditLog
 from onixos.security.native_bridge import get_native_bridge
@@ -42,6 +43,7 @@ class OnixSystemHub:
         self.prompt_engine = prompt_engine
         self.booted_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         self.security_alerts = []
+        self.watchdog = SystemWatchdog()
 
         # Conecta referencia do Hub ao Router e a todos os agentes
         setattr(self.router, "_hub_ref", self)
@@ -79,6 +81,9 @@ class OnixSystemHub:
         intent = self.prompt_engine.interpret(self.core, command)
         output = self.router.execute(intent, confirm_fn=confirm_fn)
         return intent, output
+
+    def run_watchdog(self, auto_heal: bool = True) -> dict:
+        return self.watchdog.run_cycle(hub=self, auto_heal=auto_heal)
 
     def health_matrix(self) -> dict:
         """Retorna matriz estruturada de todos os 8 subsistemas integrados."""
