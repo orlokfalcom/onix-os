@@ -70,17 +70,34 @@
 
   async function refreshReport() {
     try {
-      const [res, hubRes, ipsRes] = await Promise.all([
+      const [res, hubRes, ipsRes, compRes, mitreRes] = await Promise.all([
         fetch('/api/report', { headers: { 'X-Onix-Token': TOKEN } }),
         fetch('/api/hub', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
         fetch('/api/ips', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
+        fetch('/api/compliance', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
+        fetch('/api/mitre', { headers: { 'X-Onix-Token': TOKEN } }).catch(() => null),
       ]);
       const data = await res.json();
+      let compGrade = '';
+      if (compRes && compRes.ok) {
+        const cdata = await compRes.json().catch(() => null);
+        if (cdata && cdata.ok && cdata.compliance) {
+          compGrade = `${cdata.compliance.overall_score_pct}%/${cdata.compliance.grade}`;
+        }
+      }
+      let mitreTag = '';
+      if (mitreRes && mitreRes.ok) {
+        const mdata = await mitreRes.json().catch(() => null);
+        if (mdata && mdata.ok && mdata.mitre) {
+          mitreTag = `MITRE ${mdata.mitre.techniques_covered}T`;
+        }
+      }
       if (ipsRes && ipsRes.ok) {
         const idata = await ipsRes.json().catch(() => null);
         const dEl = document.getElementById('badge-defcon');
         if (dEl && idata && idata.ok) {
-          dEl.textContent = idata.lockdown ? `DEFCON 1 (LOCKDOWN)` : `DEFCON ${idata.defcon}`;
+          const suffix = mitreTag ? ` | ${mitreTag}` : '';
+          dEl.textContent = idata.lockdown ? `DEFCON 1 (LOCKDOWN)${suffix}` : `DEFCON ${idata.defcon}${suffix}`;
           dEl.className = `pill ${idata.defcon <= 2 || idata.lockdown ? 'pill-warn' : 'pill-ok'}`;
         }
       }
@@ -91,7 +108,8 @@
         if (bEl && h && h.subsystems) {
           const br = h.subsystems.brain_16d || {};
           const rs = h.subsystems.resources || {};
-          bEl.textContent = `16D/${br.layers || 512}L | RAM ${rs.ram_pct ?? '--'}% | DSK ${rs.disk_pct ?? '--'}%`;
+          const cSuffix = compGrade ? ` | ${compGrade}` : '';
+          bEl.textContent = `16D/${br.layers || 512}L | RAM ${rs.ram_pct ?? '--'}% | DSK ${rs.disk_pct ?? '--'}%${cSuffix}`;
         }
       }
       if (!data.ok || !data.report) return;
@@ -382,6 +400,7 @@
     { label: 'Auditoria de Processos Ativos', cmd: 'processos' },
     { label: 'Inventário de Hardware & Discos', cmd: 'hardware inventario' },
     { label: 'Firewall & Interfaces de Rede', cmd: 'rede firewall' },
+    { label: 'Time-Travel: Branches Efêmeros (Git para o SO)', cmd: 'branch listar' },
     { label: 'Verificar Integridade da Cadeia SHA-256', cmd: 'auditoria' },
   ];
 
@@ -592,6 +611,135 @@
     }
   });
 
+  // HITL Approvals & Scoped MCP Tokens Governance Modal
+  const hitlBackdrop = document.getElementById('hitl-backdrop');
+  const hitlApprovalsList = document.getElementById('hitl-approvals-list');
+  const mcpTokensList = document.getElementById('mcp-tokens-list');
+  const mcpTokenIssued = document.getElementById('mcp-token-issued');
+  const mcpTokenForm = document.getElementById('mcp-token-form');
+
+  async function refreshHitlPanel() {
+    if (!hitlApprovalsList || !mcpTokensList) return;
+    try {
+      const [aRes, tRes] = await Promise.all([
+        fetch('/api/approvals', { headers: { 'X-Onix-Token': TOKEN } }),
+        fetch('/api/mcp-tokens', { headers: { 'X-Onix-Token': TOKEN } }),
+      ]);
+      const aJson = await aRes.json();
+      const tJson = await tRes.json();
+      hitlApprovalsList.innerHTML = '';
+      const aprs = (aJson.approvals || []).slice(-12).reverse();
+      if (!aprs.length) {
+        hitlApprovalsList.textContent = 'Nenhuma solicitação HITL pendente.';
+      } else {
+        aprs.forEach((rec) => {
+          const row = document.createElement('div');
+          row.className = 'hitl-row';
+          const info = document.createElement('span');
+          info.textContent = `${rec.id} [${rec.status.toUpperCase()}] ${rec.client}: ${rec.action}`;
+          row.appendChild(info);
+          if (rec.status === 'pending') {
+            const acts = document.createElement('div');
+            acts.className = 'hitl-row-actions';
+            ['approve', 'deny'].forEach((dec) => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'btn-ghost';
+              btn.textContent = dec === 'approve' ? 'Aprovar' : 'Negar';
+              btn.addEventListener('click', async () => {
+                await fetch('/api/approvals/decide', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+                  body: JSON.stringify({ id: rec.id, decision: dec }),
+                });
+                refreshHitlPanel();
+              });
+              acts.appendChild(btn);
+            });
+            row.appendChild(acts);
+          }
+          hitlApprovalsList.appendChild(row);
+        });
+      }
+
+      mcpTokensList.innerHTML = '';
+      const toks = tJson.tokens || [];
+      if (!toks.length) {
+        mcpTokensList.textContent = 'Nenhum token MCP com escopo emitido nesta sessão.';
+      } else {
+        toks.forEach((tk) => {
+          const row = document.createElement('div');
+          row.className = 'hitl-row';
+          const info = document.createElement('span');
+          info.textContent = `${tk.client} (${tk.tokenPrefix}...) [${(tk.allowedTools || []).join(',') || '*'}]`;
+          row.appendChild(info);
+          mcpTokensList.appendChild(row);
+        });
+      }
+    } catch (err) {
+      hitlApprovalsList.textContent = `[ERRO] ${err.message}`;
+    }
+  }
+
+  function openHitlModal() {
+    if (!hitlBackdrop) return;
+    hitlBackdrop.classList.remove('hidden');
+    refreshHitlPanel();
+  }
+
+  function closeHitlModal() {
+    hitlBackdrop?.classList.add('hidden');
+  }
+
+  document.getElementById('btn-open-hitl')?.addEventListener('click', openHitlModal);
+  document.getElementById('btn-dock-hitl')?.addEventListener('click', openHitlModal);
+  document.getElementById('btn-close-hitl')?.addEventListener('click', closeHitlModal);
+  hitlBackdrop?.addEventListener('click', (e) => {
+    if (e.target === hitlBackdrop) closeHitlModal();
+  });
+
+  document.getElementById('btn-hitl-demo')?.addEventListener('click', async () => {
+    await fetch('/api/approvals/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+      body: JSON.stringify({ client: 'mcp-agent', action: 'files.write', detail: 'demo_hitl.txt' }),
+    });
+    refreshHitlPanel();
+  });
+
+  mcpTokenForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const client = (document.getElementById('mcp-client-name')?.value || 'mcp-client').trim();
+    const toolsRaw = (document.getElementById('mcp-client-tools')?.value || '').trim();
+    const ttlSeconds = Number.parseInt(document.getElementById('mcp-client-ttl')?.value || '3600', 10) || 0;
+    const allowedTools = toolsRaw ? toolsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const res = await fetch('/api/mcp-tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+      body: JSON.stringify({ client, allowedTools, ttlSeconds }),
+    });
+    const data = await res.json();
+    if (data.ok && mcpTokenIssued) {
+      mcpTokenIssued.textContent = `Token emitido (${data.client}): ${data.token}`;
+      const revBtn = document.createElement('button');
+      revBtn.type = 'button';
+      revBtn.className = 'btn-ghost';
+      revBtn.textContent = 'Revogar';
+      revBtn.addEventListener('click', async () => {
+        await fetch('/api/mcp-tokens', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+          body: JSON.stringify({ token: data.token }),
+        });
+        mcpTokenIssued.textContent = `Token revogado (${data.client}).`;
+        refreshHitlPanel();
+      });
+      mcpTokenIssued.appendChild(document.createTextNode(' '));
+      mcpTokenIssued.appendChild(revBtn);
+    }
+    refreshHitlPanel();
+  });
+
   if (typeof EventSource !== 'undefined' && TOKEN) {
     try {
       const es = new EventSource(`/api/stream?token=${encodeURIComponent(TOKEN)}`);
@@ -599,6 +747,7 @@
         try {
           const rec = JSON.parse(ev.data);
           append(`\n[HITL-MCP] Solicitacao ${rec.id} (${rec.client}: ${rec.action}) -> ${rec.status.toUpperCase()}\n`);
+          if (hitlBackdrop && !hitlBackdrop.classList.contains('hidden')) refreshHitlPanel();
         } catch {}
       });
     } catch {}
@@ -613,6 +762,7 @@
       if (!palBackdrop.classList.contains('hidden')) closePalette();
       if (officeBackdrop && !officeBackdrop.classList.contains('hidden')) closeOfficeModal();
       if (connBackdrop && !connBackdrop.classList.contains('hidden')) connBackdrop.classList.add('hidden');
+      if (hitlBackdrop && !hitlBackdrop.classList.contains('hidden')) closeHitlModal();
     }
   });
 

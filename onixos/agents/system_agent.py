@@ -234,6 +234,11 @@ class SystemAgent(BaseAgent):
         "time_replay_matrix",
         "time_burst_rollback",
         "time_merkle",
+        "branch_list",
+        "branch_create",
+        "branch_stage",
+        "branch_merge",
+        "branch_discard",
         "plugin_status",
         "policy_rules",
         "a2a_card",
@@ -860,3 +865,65 @@ class SystemAgent(BaseAgent):
             "  Predicate   : %s" % stmt.get("predicateType", "?"),
             "  Subject SHA : %s" % subject_sha,
         ])
+
+    def do_branch_list(self) -> str:
+        tt = self._get_time_travel()
+        items = tt.list_branches()
+        lines = ["=== Time-Travel Branches (Git para o SO - %d ativo(s)) ===" % len(items)]
+        if not items:
+            lines.append("  [INFO] Nenhum branch efemero ativo (use 'branch criar <nome> [arquivo]').")
+            return "\n".join(lines)
+        for br in items:
+            lines.append(
+                "  - %-18s base=step-%04d | arquivos=%d | staged=%d | %s"
+                % (
+                    br.get("name", "?"),
+                    int(br.get("base_step", 0)),
+                    len(br.get("files") or []),
+                    len(br.get("staged") or {}),
+                    br.get("created_utc", ""),
+                )
+            )
+        return "\n".join(lines)
+
+    def do_branch_create(self, name: str = "", files: list = None) -> str:
+        if not str(name or "").strip():
+            return "[ERRO] informe o nome do branch (ex.: branch criar teste README.md)"
+        try:
+            br = self._get_time_travel().create_branch(name, files=files or [], config=self.config)
+            return "[OK] Branch Time-Travel '%s' criado (base=step-%04d, arquivos=%d)." % (
+                br["name"], int(br["base_step"]), len(br["files"])
+            )
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_branch_stage(self, name: str = "", path: str = "", content: str = "") -> str:
+        if not (str(name or "").strip() and str(path or "").strip()):
+            return "[ERRO] uso: branch stage <nome> <arquivo> <conteudo>"
+        try:
+            res = self._get_time_travel().stage_in_branch(name, path, content, config=self.config)
+            return "[OK] Alteracao staged no branch '%s': %s (blob=%s, staged=%d)." % (
+                res["branch"], res["path"], res["blob"][:12], res["staged_count"]
+            )
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_branch_merge(self, name: str = "") -> str:
+        if not str(name or "").strip():
+            return "[ERRO] informe o nome do branch para merge (ex.: branch merge teste)"
+        try:
+            res = self._get_time_travel().merge_branch(name, config=self.config)
+            return "[OK] Branch '%s' aplicado atomicamente (%d arquivo(s): %s)." % (
+                res["branch"], len(res["merged_files"]), ", ".join(os.path.basename(p) for p in res["merged_files"]) or "nenhum"
+            )
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_branch_discard(self, name: str = "") -> str:
+        if not str(name or "").strip():
+            return "[ERRO] informe o nome do branch para descartar"
+        try:
+            ok = self._get_time_travel().discard_branch(name)
+            return "[OK] Branch '%s' descartado." % name if ok else "[INFO] Branch '%s' nao encontrado." % name
+        except Exception as exc:
+            return "[ERRO] %s" % exc

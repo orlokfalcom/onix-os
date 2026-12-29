@@ -276,6 +276,68 @@ class TestV6AuditHardening(unittest.TestCase):
         finally:
             hub.shutdown()
 
+    def test_cli_branch_shamir_typst_and_web_csp_integrity(self):
+        import re
+        from onixos.core.prompt_engine import is_sensitive_command
+
+        cfg = Config(
+            audit_log_path=os.path.join(self.tmp, "audit3.jsonl"),
+            file_jail_roots=[self.tmp],
+        )
+        hub = OnixSystemHub.boot(cfg)
+        try:
+            # 1) Full CLI Time-Travel branch lifecycle
+            target_f = os.path.join(self.tmp, "cfg.txt")
+            with open(target_f, "w", encoding="utf-8") as fh:
+                fh.write("original")
+            _, out_c = hub.run("branch criar exp_cli %s" % target_f)
+            self.assertIn("[OK] Branch Time-Travel 'exp_cli' criado", out_c)
+            _, out_s = hub.run("branch stage exp_cli %s atualizado_via_branch" % target_f)
+            self.assertIn("[OK] Alteracao staged", out_s)
+            _, out_l = hub.run("branch listar")
+            self.assertIn("exp_cli", out_l)
+            # Without confirm, merge must be cancelled
+            _, out_mc = hub.run("branch merge exp_cli", confirm_fn=lambda _a: False)
+            self.assertIn("[CANCELADO]", out_mc)
+            # With confirm, merge applies atomically
+            _, out_m = hub.run("branch merge exp_cli", confirm_fn=lambda _a: True)
+            self.assertIn("[OK] Branch 'exp_cli' aplicado", out_m)
+            with open(target_f, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "atualizado_via_branch")
+            _, out_d = hub.run("branch descartar exp_cli")
+            self.assertIn("[OK] Branch 'exp_cli' descartado", out_d)
+
+            # 2) Shamir CLI split + recover + sensitive history redaction
+            self.assertTrue(is_sensitive_command("shamir dividir 2 3 Segredo#2026"))
+            self.assertTrue(is_sensitive_command("cofre shamir 2 3 Segredo#2026"))
+            _, out_sp = hub.run("shamir dividir 2 3 SegredoMestre#2026")
+            self.assertIn("ONIX-SSS-V1:2:3:", out_sp)
+            shares = re.findall(r"ONIX-SSS-V1:[0-9]+:[0-9]+:[0-9]+:[A-Za-z0-9+/=]+", out_sp)
+            self.assertEqual(len(shares), 3)
+            _, out_rec = hub.run("shamir recuperar %s %s" % (shares[0], shares[2]))
+            self.assertIn("SegredoMestre#2026", out_rec)
+
+            # 3) Office Writer Typst export CLI
+            doc_p = os.path.join(self.tmp, "rel.onixdoc")
+            typ_p = os.path.join(self.tmp, "rel.typ")
+            _, out_doc = hub.run("office doc %s relatorio" % doc_p, confirm_fn=lambda _a: True)
+            self.assertIn("Documento criado", out_doc)
+            _, out_typ = hub.run("office typst %s %s" % (doc_p, typ_p), confirm_fn=lambda _a: True)
+            self.assertIn("Typst (.typ) exportado com sucesso", out_typ)
+            self.assertTrue(os.path.isfile(typ_p))
+        finally:
+            hub.shutdown()
+
+        # 4) Web Spatial Shell CSP & DOM ID integrity check
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        html = open(os.path.join(root, "web-dashboard", "index.html"), "r", encoding="utf-8").read()
+        js = open(os.path.join(root, "web-dashboard", "app.js"), "r", encoding="utf-8").read()
+        self.assertEqual(len(re.findall(r"\bstyle\s*=", html)), 0)
+        self.assertEqual(len(re.findall(r"\bon[a-z]+\s*=", html)), 0)
+        html_ids = set(re.findall(r'id="([^"]+)"', html))
+        js_ids = set(re.findall(r"getElementById\(['\"]([^'\"]+)['\"]\)", js))
+        self.assertEqual(sorted(js_ids - html_ids), [])
+
 
 if __name__ == "__main__":
     unittest.main()

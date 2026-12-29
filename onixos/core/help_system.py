@@ -195,6 +195,24 @@ HELP_ENTRIES = [
         "examples": ["merkle", "slsa", "pqc", "a2a json", "plugins", "politicas"],
         "tags": ["merkle", "slsa", "in-toto", "pqc", "a2a", "spiffe", "plugins", "opa"],
     },
+    {
+        "cmd": "branch",
+        "category": "onix-ia",
+        "safety": "leitura (listar) | isolado (criar/stage/descartar) | confirmacao s/N (merge)",
+        "summary": "Gerencia branches efemeros Time-Travel (Git para o SO) com merge atomico sob File Jail.",
+        "syntax": "branch [listar | criar <nome> [arqs...] | stage <nome> <arq> <texto> | merge <nome> | descartar <nome>]",
+        "examples": ["branch listar", "branch criar exp1 README.md", "branch merge exp1"],
+        "tags": ["timetravel", "branch", "git", "overlay", "snapshot"],
+    },
+    {
+        "cmd": "shamir",
+        "category": "defesa",
+        "safety": "vault (redigido no historico)",
+        "summary": "Divide e reconstroi chaves mestras com Shamir's Secret Sharing (M-de-N) sobre GF(256) + SHA-256.",
+        "syntax": "shamir dividir <M> <N> <passphrase> | shamir recuperar <frag1> <frag2> ... | cofre shamir <M> <N> <passphrase>",
+        "examples": ["shamir dividir 3 5 MinhaChaveMestra", "cofre shamir 2 3 Segredo"],
+        "tags": ["shamir", "sss", "cofre", "vault", "criptografia", "gf256"],
+    },
     # --- Arquivos & Plan 9 ---
     {
         "cmd": "listar",

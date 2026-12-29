@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Instalador & Empacotador Standalone Universal do Onix OS v4.0 (100% stdlib).
+"""Instalador & Empacotador Standalone Universal do Onix OS v6.0 (100% stdlib).
 
 Instala e executa o Onix OS em QUALQUER sistema operacional (Windows, Linux,
 macOS, FreeBSD, OpenBSD, NetBSD, illumos/Solaris) SEM depender de WSL, Docker,
@@ -8,7 +8,7 @@ apt, pip ou npm.
 Modos de uso:
   python3 install_onix_standalone.py --check
   python3 install_onix_standalone.py --prefix /caminho/onix-standalone
-  python3 install_onix_standalone.py --build-zipapp dist/onix-os-v4.pyz
+  python3 install_onix_standalone.py --build-zipapp dist/onix-os-v6.pyz
 """
 
 import argparse
@@ -80,6 +80,7 @@ def install_standalone(prefix: str, domain: str = "work", role: str = "operator"
         "vault_path": os.path.join(dirs["state_dir"], "vault.json"),
         "tcc_policy_path": os.path.join(dirs["state_dir"], "app_perms.json"),
         "firewall_l7_path": os.path.join(dirs["state_dir"], "firewall_l7.json"),
+        "declarative_policy_path": os.path.join(dirs["config_dir"], "policies.json"),
         "generations_dir": os.path.join(dirs["state_dir"], "generations"),
     }
     with open(cfg_path, "w", encoding="utf-8") as fh:

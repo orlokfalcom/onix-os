@@ -138,6 +138,8 @@
           <button class="rail-btn" data-cmd="plugins">Signed Plugin SDK (Ed25519)</button>
           <button class="rail-btn" data-cmd="politicas">Políticas Declarativas (OPA-lite)</button>
           <button class="rail-btn" data-cmd="quarentena">Quarentena Cirúrgica IPS</button>
+          <button class="rail-btn" data-cmd="branch listar">Time-Travel Branches (Git para o SO)</button>
+          <button class="rail-btn" id="btn-open-hitl" type="button">Aprovações HITL &amp; Tokens MCP</button>
           <button class="rail-btn" id="btn-open-connectome" type="button">Visualizador 16D &amp; Mapa de Agentes</button>
           <button class="rail-btn" id="btn-wallboard" type="button">Modo SOC Wallboard (Tela Cheia)</button>
           <button class="rail-btn" data-cmd="escudo ips">Active Defense IDS/IPS (DEFCON / Anti-Ransomware)</button>
@@ -261,6 +263,7 @@
     <button class="dock-pill-btn" data-cmd="compliance" title="Conformidade NIST / OWASP / ISO27001 / CIS">COMP</button>
     <button class="dock-pill-btn" data-cmd="timeline" title="Time-Travel Timeline (Diff/Undo/Proof)">TIME</button>
     <button class="dock-pill-btn" id="btn-dock-mcp" type="button" title="Testar Kernel MCP Live (POST /mcp)">MCP</button>
+    <button class="dock-pill-btn" id="btn-dock-hitl" type="button" title="Fila HITL &amp; Tokens MCP com Escopo">HITL</button>
     <button class="dock-pill-btn" data-cmd="kali" title="Kali SecOps & DFIR Suite">KALI</button>
     <button class="dock-pill-btn" data-cmd="imutabilidade" title="Imutabilidade A/B & Geracoes">GEN</button>
     <button class="dock-pill-btn" data-cmd="pacotes tcc" title="Pacotes & Permissoes TCC">TCC</button>
@@ -308,6 +311,40 @@
         <button id="btn-close-connectome" class="btn-ghost" type="button">Fechar (ESC)</button>
       </div>
       <canvas id="connectome-canvas" class="connectome-canvas" width="760" height="320"></canvas>
+    </div>
+  </div>
+
+  <div id="hitl-backdrop" class="palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="HITL Approvals & Scoped MCP Tokens">
+    <div class="office-modal glass-card">
+      <div class="office-head">
+        <div>
+          <h3>Zero-Trust Governance // Fila HITL &amp; Tokens MCP com Escopo</h3>
+          <span class="subtitle">Aprovação humana em tempo real (SSE) + emissão/revogação de tokens MCP least-privilege</span>
+        </div>
+        <button id="btn-close-hitl" class="btn-ghost" type="button">Fechar (ESC)</button>
+      </div>
+      <div class="hitl-grid">
+        <div class="hitl-col">
+          <div class="hitl-subhead">
+            <h4>Fila de Aprovações HITL (/api/approvals)</h4>
+            <button id="btn-hitl-demo" class="btn-ghost" type="button">Simular Pedido</button>
+          </div>
+          <div id="hitl-approvals-list" class="hitl-list">Carregando fila HITL...</div>
+        </div>
+        <div class="hitl-col">
+          <div class="hitl-subhead">
+            <h4>Tokens MCP com Escopo (/api/mcp-tokens)</h4>
+          </div>
+          <form id="mcp-token-form" class="hitl-form">
+            <input id="mcp-client-name" type="text" value="cursor-readonly" placeholder="Nome do cliente (ex.: cursor)" />
+            <input id="mcp-client-tools" type="text" value="onix_hub_status,onix_mitre_heatmap" placeholder="Tools separadas por vírgula" />
+            <input id="mcp-client-ttl" type="number" min="0" max="604800" value="3600" placeholder="TTL (s)" />
+            <button type="submit" class="btn-primary">Emitir Token</button>
+          </form>
+          <div id="mcp-token-issued" class="hitl-issued"></div>
+          <div id="mcp-tokens-list" class="hitl-list">Carregando tokens MCP...</div>
+        </div>
+      </div>
     </div>
   </div>
 

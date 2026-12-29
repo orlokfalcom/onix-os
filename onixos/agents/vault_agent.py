@@ -17,7 +17,7 @@ from onixos.security.vault import DEFAULT_ITERATIONS, SecretVault
 class VaultAgent(BaseAgent):
     name = "vault"
     description = "cofre criptografico local (PBKDF2-SHA256 + Encrypt-then-MAC)"
-    capabilities = {"status", "list", "seal", "unseal", "sync_export", "sync_import", "sops_seal"}
+    capabilities = {"status", "list", "seal", "unseal", "sync_export", "sync_import", "sops_seal", "shamir_split", "shamir_recover"}
 
     def _vault(self) -> SecretVault:
         vpath = getattr(self.config, "vault_path", ".onix_vault.json") if self.config else ".onix_vault.json"
@@ -132,3 +132,30 @@ class VaultAgent(BaseAgent):
             "  Verif.MAC : [%s] autenticacao Encrypt-then-MAC validada"
             % (enc["_sops"]["schema"], enc["_sops"]["keys_encrypted"], key, str(enc[str(key)])[:34], "OK" if ok else "FAIL")
         )
+
+    def do_shamir_split(self, passphrase: str = "", threshold: int = 3, shares: int = 5) -> str:
+        if not str(passphrase or ""):
+            return "[ERRO] informe a passphrase mestra para divisao Shamir"
+        try:
+            k = int(threshold)
+            n = int(shares)
+            tokens = SecretVault.split_master_passphrase(str(passphrase), threshold=k, shares=n)
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+        lines = [
+            "=== Shamir's Secret Sharing GF(256) (%d-de-%d fragmentos gerados) ===" % (k, n),
+            "  Guarde cada fragmento em custodios separados (quaisquer %d reconstroem a chave):" % k,
+        ]
+        for idx, tok in enumerate(tokens, 1):
+            lines.append("  [%d/%d] %s" % (idx, n, tok))
+        return "\n".join(lines)
+
+    def do_shamir_recover(self, shares: list = None) -> str:
+        toks = [str(s).strip() for s in (shares or []) if str(s).strip()]
+        if len(toks) < 2:
+            return "[ERRO] informe pelo menos 2 fragmentos ONIX-SSS-V1 para reconstrucao"
+        try:
+            secret = SecretVault.recover_master_passphrase(toks)
+            return "[OK] Segredo reconstruido via Lagrange GF(256) + SHA-256: %s" % secret
+        except Exception as exc:
+            return "[NEGADO] %s" % exc

@@ -560,8 +560,79 @@ select {
   border: 1px solid var(--border);
 }
 
+.hitl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.hitl-col {
+  background: rgba(4, 8, 18, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+.hitl-subhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.hitl-subhead h4 {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--cyan);
+}
+.hitl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 0.78rem;
+}
+.hitl-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid var(--border);
+}
+.hitl-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.hitl-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.hitl-form input {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 8px;
+  font-family: Consolas, monospace;
+  font-size: 0.76rem;
+}
+.hitl-issued {
+  font-family: Consolas, monospace;
+  font-size: 0.74rem;
+  color: #34d399;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
 /* PWA Touch / Mobile / Tablet Responsive Layout */
 @media (max-width: 960px) {
+  .hitl-grid { grid-template-columns: 1fr; }
   .topbar { flex-wrap: wrap; gap: 8px; padding: 10px; }
   .workspace { grid-template-columns: 1fr; }
   .rail { max-height: 220px; overflow-y: auto; }

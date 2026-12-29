@@ -29,6 +29,7 @@ from onixos.office.engine import (
     export_docx,
     export_pptx,
     export_sheet_pdf,
+    export_typst,
     export_xlsx,
 )
 from onixos.security.permissions import check_file_jail
@@ -67,6 +68,7 @@ class OfficeAgent(BaseAgent):
         "export_deck_html",
         "export_pptx",
         "export_pdf",
+        "export_typst",
         "doc_stats",
         "ai_formula",
         "calc_chart_svg",
@@ -77,7 +79,7 @@ class OfficeAgent(BaseAgent):
         ver = getattr(self.config, "version", __version__) if self.config else __version__
         return "\n".join([
             "=== Onix Office Suite v%s (100%% Python stdlib, Zero-Trust) ===" % ver,
-            "  Onix Writer : .onixdoc, .onixdoc.enc, .docx (leitura+escrita), .pdf, .md, .html",
+            "  Onix Writer : .onixdoc, .onixdoc.enc, .docx (leitura+escrita), .pdf, .typ (Typst), .md, .html",
             "                Modelos: %s" % ", ".join(sorted(DOC_TEMPLATES)),
             "  Onix Calc   : .onixsheet, .onixsheet.enc, .xlsx (leitura+escrita), .pdf, .csv + Multi-Abas + Pivot + Graficos",
             "                Formulas: SOMA, SOMASE, SOMASES, MEDIA, MEDIANA, DESVPAD, CONT, CONTSE, CONTSES, SE, SEERRO,",
@@ -110,6 +112,19 @@ class OfficeAgent(BaseAgent):
         doc = OnixWriterDoc.load(src_t)
         n = export_docx(doc, dst_t)
         return "DOCX exportado com sucesso: %s (%d bytes)" % (dst_t, n)
+
+    def do_export_typst(self, src, dst="") -> str:
+        src_t = _resolve_existing(src)
+        dst_t = _resolve(dst) if dst else (os.path.splitext(src_t)[0] + ".typ")
+        for p in (src_t, dst_t):
+            jerr = check_file_jail(self.config, p)
+            if jerr:
+                return jerr
+        if not os.path.isfile(src_t):
+            return "[ERRO] documento origem nao encontrado: %s" % src_t
+        doc = OnixWriterDoc.load(src_t)
+        res = export_typst(doc, dst_t)
+        return "Typst (.typ) exportado com sucesso: %s (%d bytes)" % (res["path"], int(res["size_bytes"]))
 
     def do_doc_stats(self, path) -> str:
         target = _resolve_existing(path)

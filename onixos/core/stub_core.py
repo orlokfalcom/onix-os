@@ -282,6 +282,12 @@ class StubCore(AICore):
                 dst_p = dp[1].strip() if len(dp) > 1 else ""
                 intent.reply = "Exportando %s para DOCX..." % src_p
                 intent.actions.append(Action("office", "export_docx", {"src": src_p, "dst": dst_p}, description="exportar DOCX de %s" % src_p))
+            elif sub in ("typst", "typ") and arg:
+                dp = arg.split(None, 1)
+                src_p = dp[0]
+                dst_p = dp[1].strip() if len(dp) > 1 else ""
+                intent.reply = "Exportando %s para Typst (.typ)..." % src_p
+                intent.actions.append(Action("office", "export_typst", {"src": src_p, "dst": dst_p}, description="exportar Typst de %s" % src_p))
             elif sub == "xlsx" and arg:
                 dp = arg.split(None, 1)
                 dst_p = dp[0]
@@ -526,6 +532,40 @@ class StubCore(AICore):
         elif cmd in ("merkle", "ancora"):
             intent.reply = "Calculando raiz Merkle SHA-256 + assinatura Ed25519..."
             intent.actions.append(Action("system", "time_merkle", {}, description="ancora Merkle Ed25519"))
+        elif cmd in ("branch", "branches"):
+            bp = rest.split()
+            bsub = bp[0].lower() if bp else "listar"
+            if bsub in ("listar", "list", "status"):
+                intent.reply = "Listando branches efemeros Time-Travel..."
+                intent.actions.append(Action("system", "branch_list", {}, description="listar branches Time-Travel"))
+            elif bsub in ("criar", "create", "new") and len(bp) >= 2:
+                intent.reply = "Criando branch Time-Travel '%s'..." % bp[1]
+                intent.actions.append(Action("system", "branch_create", {"name": bp[1], "files": bp[2:]}, description="criar branch %s" % bp[1]))
+            elif bsub == "stage" and len(bp) >= 4:
+                b_rest = rest.split(None, 3)
+                intent.reply = "Gravando alteracao isolada no branch '%s'..." % b_rest[1]
+                intent.actions.append(Action("system", "branch_stage", {"name": b_rest[1], "path": b_rest[2], "content": b_rest[3]}, description="stage branch %s" % b_rest[1]))
+            elif bsub in ("merge", "aplicar") and len(bp) >= 2:
+                intent.reply = "Aplicando merge atomico do branch '%s' (requer s/N)..." % bp[1]
+                intent.actions.append(Action("system", "branch_merge", {"name": bp[1]}, requires_confirm=True, description="merge branch %s" % bp[1]))
+            elif bsub in ("descartar", "discard", "rm") and len(bp) >= 2:
+                intent.reply = "Descartando branch Time-Travel '%s'..." % bp[1]
+                intent.actions.append(Action("system", "branch_discard", {"name": bp[1]}, description="descartar branch %s" % bp[1]))
+            else:
+                intent.reply = "Uso: branch [listar | criar <nome> [arqs...] | stage <nome> <arq> <texto> | merge <nome> | descartar <nome>]"
+        elif cmd == "shamir":
+            sp = rest.split()
+            ssub = sp[0].lower() if sp else ""
+            if ssub in ("dividir", "split") and len(sp) >= 4 and sp[1].isdigit() and sp[2].isdigit():
+                k_s, n_s = int(sp[1]), int(sp[2])
+                pw_s = " ".join(sp[3:])
+                intent.reply = "Dividindo segredo via Shamir GF(256) (%d-de-%d)..." % (k_s, n_s)
+                intent.actions.append(Action("vault", "shamir_split", {"passphrase": pw_s, "threshold": k_s, "shares": n_s}, description="Shamir split %d/%d" % (k_s, n_s)))
+            elif ssub in ("recuperar", "recover") and len(sp) >= 3:
+                intent.reply = "Reconstruindo segredo via Shamir GF(256)..."
+                intent.actions.append(Action("vault", "shamir_recover", {"shares": sp[1:]}, description="Shamir recover"))
+            else:
+                intent.reply = "Uso: shamir dividir <M> <N> <passphrase> | shamir recuperar <frag1> <frag2> ..."
         elif cmd in ("plugins", "plugin-sdk"):
             intent.reply = "Consultando Onix Signed Plugin SDK..."
             intent.actions.append(Action("system", "plugin_status", {}, description="status Plugin SDK"))
@@ -648,6 +688,14 @@ class StubCore(AICore):
             elif sub in ("listar", "list", "chaves"):
                 intent.reply = "Listando chaves do Cofre Criptografico..."
                 intent.actions.append(Action("vault", "list", {}, description="listar chaves do cofre"))
+            elif sub == "shamir" and len(vparts) >= 4 and vparts[1].isdigit() and vparts[2].isdigit():
+                k_s, n_s = int(vparts[1]), int(vparts[2])
+                pw_s = " ".join(vparts[3:])
+                intent.reply = "Dividindo chave mestra via Shamir GF(256) (%d-de-%d)..." % (k_s, n_s)
+                intent.actions.append(Action("vault", "shamir_split", {"passphrase": pw_s, "threshold": k_s, "shares": n_s}, description="Shamir split %d/%d" % (k_s, n_s)))
+            elif sub in ("recuperar", "recover") and len(vparts) >= 3:
+                intent.reply = "Reconstruindo chave mestra via Shamir GF(256)..."
+                intent.actions.append(Action("vault", "shamir_recover", {"shares": vparts[1:]}, description="Shamir recover"))
             elif sub in ("selar", "seal") and len(vparts) >= 4:
                 key_n = vparts[1]
                 pw = vparts[-1]

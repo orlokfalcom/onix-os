@@ -153,9 +153,9 @@ def is_sensitive_command(line: str) -> bool:
         tokens = seg.strip().lower().split()
         if not tokens:
             continue
-        if tokens[0] in ("senha", "password"):
+        if tokens[0] in ("senha", "password", "shamir"):
             return True
-        if tokens[0] in ("cofre", "vault") and len(tokens) >= 2 and tokens[1] in ("selar", "seal", "abrir", "unseal"):
+        if tokens[0] in ("cofre", "vault") and len(tokens) >= 2 and tokens[1] in ("selar", "seal", "abrir", "unseal", "shamir", "recuperar", "recover"):
             return True
         if tokens[0] == "sync" and len(tokens) >= 2 and tokens[1] in ("exportar", "export", "importar", "import"):
             return True
