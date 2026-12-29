@@ -12,14 +12,84 @@ Contra-medidas defensivas em tempo real (100% Python stdlib, zero dependencias):
 """
 
 import base64
+import hashlib
 import html
+import json
 import math
+import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
 import urllib.parse
 from collections import Counter
+
+# Mapa de Correlacao MITRE ATT&CK v15 para todas as familias e eventos IPS do Onix OS
+MITRE_ATTACK_MAP = {
+    "prompt_injection": ("T1059", "Execution", "Prompt/Agentic Instruction Hijack"),
+    "trojan_source_bidi": ("T1027", "Defense Evasion", "Obfuscated/Trojan Source Unicode"),
+    "unicode_homoglyph_confusable": ("T1036", "Defense Evasion", "Masquerading Homoglyphs"),
+    "null_byte_injection": ("T1027", "Defense Evasion", "Null-Byte Truncation Evasion"),
+    "reverse_shell": ("T1059.004", "Execution", "Unix/PowerShell Reverse Shell"),
+    "command_injection_rce": ("T1059", "Execution", "Command and Scripting Interpreter"),
+    "sql_injection": ("T1190", "Initial Access", "Exploit Public-Facing App (SQLi)"),
+    "xss_script": ("T1059.007", "Execution", "Cross-Site Scripting / JS Execution"),
+    "ssrf_cloud_metadata": ("T1552.005", "Credential Access", "Cloud Instance Metadata API (SSRF)"),
+    "path_traversal_sensitive": ("T1005", "Collection", "Data from Local System / Traversal"),
+    "ssti_code_exec": ("T1190", "Initial Access", "Template Injection / Code Execution"),
+    "credential_exfil": ("T1041", "Exfiltration", "Exfiltration Over C2 / Network"),
+    "xxe_xml_injection": ("T1005", "Collection", "XML External Entity (XXE)"),
+    "ldap_nosql_crlf_smuggling": ("T1190", "Initial Access", "Injection & Request Smuggling"),
+    "privilege_escalation_auth": ("T1548", "Privilege Escalation", "Abuse Elevation Control Mechanism"),
+    "ransomware_wiper_cmd": ("T1486", "Impact", "Data Encrypted for Impact / Wiper"),
+    "persistence_antiforensics": ("T1547", "Persistence", "Boot/Logon Autostart & Indicator Removal"),
+    "office_dde_csv_injection": ("T1559.002", "Execution", "Dynamic Data Exchange (DDE/CSV)"),
+    "ransomware_extension_target": ("T1486", "Impact", "Ransomware File Extension Behavior"),
+    "ransomware_high_entropy_write": ("T1486", "Impact", "High-Entropy Encrypted Write"),
+    "ransomware_burst_behavior": ("T1486", "Impact", "Rapid File Encryption Burst"),
+    "denied_destructive_verb": ("T1485", "Impact", "Data Destruction / System Shutdown"),
+    "pledge_violation": ("T1611", "Privilege Escalation", "Sandbox / Pledge Escape Attempt"),
+    "unveil_violation": ("T1083", "Discovery", "Filesystem Unveil Boundary Probe"),
+    "sel4_cap_violation": ("T1078", "Defense Evasion", "Forged or Revoked Capability Token"),
+    "mcp_d8_attack": ("T1059", "Execution", "Malicious MCP Tool Payload"),
+}
+
+
+def generate_honeycreds(target_dir: str) -> list:
+    """Implanta credenciais-isca sinteticas (AWS/JWT/.env) para decepcao ativa local."""
+    base = os.path.abspath(os.path.expanduser(str(target_dir)))
+    os.makedirs(base, exist_ok=True)
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    decoys = {
+        ".onix_honey_aws.env": (
+            "# ONIX HONEYCRED - CREDENCIAL SINTETICA DE DECEPCAO ATIVA\n"
+            "AWS_ACCESS_KEY_ID=AKIAONIXDECOY0000001\n"
+            "AWS_SECRET_ACCESS_KEY=onix-honeytoken-do-not-use-%s\n" % ts
+        ),
+        ".onix_honey_jwt.txt": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJzdWIiOiJvbml4X2hvbmV5dG9rZW4iLCJyb2xlIjoiZGVjb3kifQ."
+            "ONIXDECOYSIGNATURE00000000000000000000000000\n"
+        ),
+    }
+    created = []
+    for fname, body in decoys.items():
+        full = os.path.join(base, fname)
+        fd, tmp = tempfile.mkstemp(prefix=".onix_hc_", dir=base)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(body)
+                fh.flush()
+            os.replace(tmp, full)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        created.append({"path": full, "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest()})
+    return created
 
 BIDI_AND_ZW = frozenset({
     "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
@@ -352,6 +422,7 @@ class ActiveDefenseEngine:
         self._lockdown_reason = ""
         self._lockdown_since_utc = ""
         self._total_blocked = 0
+        self._quarantine = {}
 
     @staticmethod
     def _shannon_entropy(data: bytes) -> float:
@@ -446,6 +517,9 @@ class ActiveDefenseEngine:
         sev = str(severity or "HIGH").upper()
         pts = SEV_POINTS.get(sev, 20)
         now = time.monotonic()
+        mitre_tid, mitre_tactic, mitre_name = MITRE_ATTACK_MAP.get(
+            str(category), ("T1190", "Initial Access", str(category))
+        )
         with self._lock:
             self._prune_locked(now)
             self._total_blocked += 1
@@ -457,6 +531,9 @@ class ActiveDefenseEngine:
                 "points": pts,
                 "source": str(source),
                 "detail": str(detail)[:140],
+                "mitre_id": mitre_tid,
+                "mitre_tactic": mitre_tactic,
+                "mitre_name": mitre_name,
             }
             self._events.append(rec)
             if len(self._events) > 200:
@@ -554,4 +631,123 @@ class ActiveDefenseEngine:
                 ))
         else:
             lines.append("  Incidentes Recentes: nenhum ataque detectado na janela ativa.")
+        return "\n".join(lines)
+
+    # =========================================================================
+    # Active Defense v6: Quarentena Cirurgica + Correlacao / Heatmap MITRE ATT&CK
+    # =========================================================================
+
+    def quarantine_entity(self, kind: str, target: str, reason: str = "atividade anomala", event_bus=None) -> dict:
+        """Isola cirurgicamente um agente, caminho ou cliente MCP sem travar todo o sistema."""
+        k = str(kind or "agent").strip().lower()
+        t = str(target or "").strip()
+        if not t:
+            raise ValueError("alvo de quarentena obrigatorio")
+        key = "%s:%s" % (k, t.lower())
+        rec = {
+            "kind": k,
+            "target": t,
+            "reason": str(reason or "quarentena ativa")[:140],
+            "since_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        with self._lock:
+            self._quarantine[key] = rec
+        if event_bus is not None:
+            event_bus.publish("ips.quarantine", rec)
+        return rec
+
+    def release_quarantine(self, kind: str, target: str, event_bus=None) -> bool:
+        key = "%s:%s" % (str(kind or "agent").strip().lower(), str(target or "").strip().lower())
+        with self._lock:
+            removed = self._quarantine.pop(key, None) is not None
+        if removed and event_bus is not None:
+            event_bus.publish("ips.quarantine_release", {"kind": kind, "target": target})
+        return removed
+
+    def is_quarantined(self, kind: str, target: str) -> tuple:
+        k = str(kind or "agent").strip().lower()
+        t_low = str(target or "").strip().lower()
+        with self._lock:
+            rec = self._quarantine.get("%s:%s" % (k, t_low))
+            if rec is not None:
+                return True, rec["reason"]
+            if k == "path":
+                norm_t = t_low.replace("\\", "/")
+                for qkey, qrec in self._quarantine.items():
+                    if qkey.startswith("path:"):
+                        qpref = qrec["target"].replace("\\", "/").lower()
+                        if norm_t == qpref or norm_t.startswith(qpref.rstrip("/") + "/"):
+                            return True, qrec["reason"]
+        return False, ""
+
+    def list_quarantines(self) -> list:
+        with self._lock:
+            return list(self._quarantine.values())
+
+    def mitre_heatmap(self) -> dict:
+        """Retorna matriz de cobertura e hits correlacionados ao framework MITRE ATT&CK."""
+        with self._lock:
+            events_copy = list(self._events)
+        tactics = {}
+        techniques = {}
+        for cat, (tid, tactic, name) in MITRE_ATTACK_MAP.items():
+            tactics.setdefault(tactic, {"tactic": tactic, "techniques": set(), "hits": 0})
+            tactics[tactic]["techniques"].add(tid)
+            techniques.setdefault(tid, {"id": tid, "tactic": tactic, "name": name, "hits": 0, "rules": []})
+            techniques[tid]["rules"].append(cat)
+        for ev in events_copy:
+            tid = ev.get("mitre_id")
+            if tid in techniques:
+                techniques[tid]["hits"] += 1
+                tactics[techniques[tid]["tactic"]]["hits"] += 1
+        tactic_rows = [
+            {"tactic": t["tactic"], "techniques_covered": len(t["techniques"]), "hits": t["hits"]}
+            for t in sorted(tactics.values(), key=lambda x: (-x["hits"], x["tactic"]))
+        ]
+        tech_rows = sorted(techniques.values(), key=lambda x: (-x["hits"], x["id"]))
+        return {
+            "schema": "onix-mitre-heatmap/1.0",
+            "tactics_count": len(tactic_rows),
+            "techniques_covered": len(tech_rows),
+            "total_hits": sum(x["hits"] for x in tech_rows),
+            "tactics": tactic_rows,
+            "techniques": tech_rows,
+        }
+
+    def format_mitre_heatmap(self, fmt: str = "text") -> str:
+        hm = self.mitre_heatmap()
+        f = str(fmt or "text").strip().lower()
+        if f == "json":
+            return json.dumps(hm, indent=2, ensure_ascii=False)
+        if f == "svg":
+            cols = 4
+            cw, ch = 170, 56
+            techs = hm["techniques"]
+            rows_n = max(1, (len(techs) + cols - 1) // cols)
+            w = cols * cw + 24
+            h = rows_n * ch + 58
+            parts = [
+                "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 %d %d'>" % (w, h, w, h),
+                "<rect width='100%%' height='100%%' fill='#070b14' rx='10'/>",
+                "<text x='14' y='26' fill='#38bdf8' font-family='Segoe UI,sans-serif' font-size='14' font-weight='bold'>Onix OS - MITRE ATT&amp;CK Heatmap (%d tecnicas | %d hits)</text>"
+                % (hm["techniques_covered"], hm["total_hits"]),
+            ]
+            for idx, tech in enumerate(techs):
+                r, c = divmod(idx, cols)
+                x, y = 12 + c * cw, 40 + r * ch
+                fill = "#7f1d1d" if tech["hits"] >= 3 else ("#78350f" if tech["hits"] >= 1 else "#0f172a")
+                stroke = "#f87171" if tech["hits"] >= 3 else ("#fbbf24" if tech["hits"] >= 1 else "#1e293b")
+                parts.append("<rect x='%d' y='%d' width='%d' height='%d' rx='6' fill='%s' stroke='%s'/>" % (x, y, cw - 8, ch - 8, fill, stroke))
+                parts.append("<text x='%d' y='%d' fill='#e2e8f0' font-family='Consolas,monospace' font-size='11' font-weight='bold'>%s (%d)</text>" % (x + 8, y + 19, html.escape(tech["id"]), tech["hits"]))
+                parts.append("<text x='%d' y='%d' fill='#94a3b8' font-family='Segoe UI,sans-serif' font-size='9'>%s</text>" % (x + 8, y + 35, html.escape(tech["tactic"][:24])))
+            parts.append("</svg>")
+            return "\n".join(parts)
+        lines = [
+            "=== Onix OS - Correlacao & Heatmap MITRE ATT&CK ===",
+            "  Cobertura : %d taticas | %d tecnicas | %d hit(s) na janela ativa"
+            % (hm["tactics_count"], hm["techniques_covered"], hm["total_hits"]),
+        ]
+        for t in hm["techniques"]:
+            bar = "#" * min(10, t["hits"]) if t["hits"] else "."
+            lines.append("  %-10s | %-20s | hits=%-3d [%-10s] %s" % (t["id"], t["tactic"][:20], t["hits"], bar, t["name"][:38]))
         return "\n".join(lines)

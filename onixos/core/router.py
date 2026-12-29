@@ -17,6 +17,7 @@ from onixos.core.smf_reincarnator import ServiceGraphManager
 from onixos.core.supervisor import AgentSupervisor
 from onixos.security.active_defense import ActiveDefenseEngine
 from onixos.security.capabilities import CapabilityBroker
+from onixos.security.crypto_advanced import DeclarativePolicyEngine
 from onixos.security.permissions import PermissionPolicy
 from onixos.security.unix_pledge import PledgeUnveilGuard
 
@@ -65,6 +66,7 @@ class Router:
         cap_broker=None,
         time_travel=None,
         active_defense=None,
+        declarative_policy=None,
     ):
         if isinstance(agents, dict):
             self.agents = dict(agents)
@@ -80,6 +82,7 @@ class Router:
         self.cap_broker = cap_broker or CapabilityBroker()
         self.time_travel = time_travel
         self.active_defense = active_defense or ActiveDefenseEngine()
+        self.declarative_policy = declarative_policy or DeclarativePolicyEngine()
         for ag in self.agents.values():
             try:
                 setattr(ag, "_router_ref", self)
@@ -159,6 +162,46 @@ class Router:
                 self._record_tt(action, "DENY", 0.0, None, "ips_lockdown")
                 results.append(msg)
                 continue
+
+            # Enforcement Quarentena Cirurgica IPS (por agente ou caminho)
+            q_ag, q_ag_reason = self.active_defense.is_quarantined("agent", action.agent)
+            if q_ag and str(action.verb).lower() not in LOCKDOWN_SAFE_VERBS:
+                msg = "[QUARENTENA-IPS] agente '%s' isolado cirurgicamente (%s)." % (action.agent, q_ag_reason)
+                self._audit(action, "DENY", "quarantine_agent:" + q_ag_reason)
+                self._record_tt(action, "DENY", 0.0, None, msg)
+                results.append(msg)
+                continue
+            q_path_hit = ""
+            for pkey in ("path", "src", "dst"):
+                pval = (action.args or {}).get(pkey)
+                if pval:
+                    qp, qp_reason = self.active_defense.is_quarantined("path", str(pval))
+                    if qp:
+                        q_path_hit = "[QUARENTENA-IPS] caminho '%s' isolado cirurgicamente (%s)." % (pval, qp_reason)
+                        break
+            if q_path_hit:
+                self._audit(action, "DENY", "quarantine_path")
+                self._record_tt(action, "DENY", 0.0, None, q_path_hit)
+                results.append(q_path_hit)
+                continue
+
+            # Enforcement DeclarativePolicyEngine (OPA/Rego-lite)
+            if self.declarative_policy is not None and self.declarative_policy.rules:
+                dp = self.declarative_policy.evaluate(
+                    action.agent,
+                    action.verb,
+                    domain=getattr(self.policy, "domain", "work"),
+                    role=getattr(self.policy, "role", "operator"),
+                    args=action.args or {},
+                )
+                if dp["decision"] == "deny":
+                    msg = "[NEGADO] Politica Declarativa (%s) - %s" % (dp["rule_id"], dp["reason"])
+                    self._audit(action, "DENY", msg)
+                    self._record_tt(action, "DENY", 0.0, None, msg)
+                    results.append(msg)
+                    continue
+                if dp["decision"] in ("require_confirm", "require_fido2", "require_two_person"):
+                    action.requires_confirm = True
 
             # Enforcement OpenBSD pledge(2) / unveil(2) / FreeBSD Capsicum
             ok_pl, pl_reason = self.pledge_guard.check_action(action.agent, action.verb)

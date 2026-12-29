@@ -148,18 +148,20 @@ class SecretVault:
         with InterProcessFileLock(self.path):
             self._save_unlocked(payload)
 
-    def seal(self, name: str, secret_value: str, passphrase: str) -> dict:
+    def seal(self, name: str, secret_value: str, passphrase: str, ttl_seconds: int = 0) -> dict:
         key = str(name or "").strip()
         if not key:
             raise ValueError("nome do segredo obrigatorio")
         sealed_entry = encrypt_secret(secret_value, passphrase, self.iterations)
+        if ttl_seconds and int(ttl_seconds) > 0:
+            sealed_entry["expires_epoch"] = int(time.time()) + int(ttl_seconds)
         with InterProcessFileLock(self.path):
             data = self._load()
             data["format"] = VAULT_FORMAT
             data["entries"][key] = sealed_entry
             self._save_unlocked(data)
             count = len(data["entries"])
-        return {"key": key, "path": self.path, "count": count}
+        return {"key": key, "path": self.path, "count": count, "ttl_seconds": int(ttl_seconds or 0)}
 
     def unseal(self, name: str, passphrase: str) -> str:
         key = str(name or "").strip()
@@ -174,8 +176,13 @@ class SecretVault:
         data = self._load()
         if key not in data["entries"]:
             raise KeyError("segredo nao encontrado: %s" % key)
+        blob = data["entries"][key]
+        exp_ts = blob.get("expires_epoch")
+        if exp_ts is not None and time.time() > float(exp_ts):
+            self.purge_expired()
+            raise KeyError("segredo efemero '%s' expirado (TTL excedido)" % key)
         try:
-            plain = decrypt_secret(data["entries"][key], passphrase)
+            plain = decrypt_secret(blob, passphrase)
         except ValueError:
             with self._bf_lock:
                 fails = self._failed_attempts.get(key, 0) + 1
@@ -188,6 +195,40 @@ class SecretVault:
             self._failed_attempts.pop(key, None)
             self._lockout_until.pop(key, None)
         return plain
+
+    def purge_expired(self) -> int:
+        """Remove atomicamente todos os segredos efemeros com TTL vencido."""
+        if not os.path.isfile(self.path):
+            return 0
+        now_ep = time.time()
+        removed = 0
+        with InterProcessFileLock(self.path):
+            data = self._load()
+            keep = {}
+            for k, blob in data["entries"].items():
+                exp_ts = blob.get("expires_epoch")
+                if exp_ts is not None and now_ep > float(exp_ts):
+                    removed += 1
+                else:
+                    keep[k] = blob
+            if removed > 0:
+                data["entries"] = keep
+                self._save_unlocked(data)
+        return removed
+
+    @staticmethod
+    def split_master_passphrase(passphrase: str, threshold: int = 3, shares: int = 5) -> list:
+        """Divide a passphrase mestra do cofre em fragmentos Shamir (M-de-N)."""
+        from onixos.security.crypto_advanced import shamir_split_secret
+
+        return shamir_split_secret(str(passphrase).encode("utf-8"), threshold=threshold, shares=shares)
+
+    @staticmethod
+    def recover_master_passphrase(share_tokens: list) -> str:
+        """Reconstroi a passphrase mestra a partir de >= threshold fragmentos Shamir."""
+        from onixos.security.crypto_advanced import shamir_recover_secret
+
+        return shamir_recover_secret(share_tokens).decode("utf-8")
 
     def list_keys(self) -> list:
         data = self._load()

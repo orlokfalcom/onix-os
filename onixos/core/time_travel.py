@@ -16,8 +16,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import time
+import zlib
 
 from onixos.core.file_lock import InterProcessFileLock
 from onixos.core.intent import Action, Intent
@@ -104,13 +106,18 @@ class TimeTravelEngine:
     def _save_blob(self, data: bytes) -> str:
         self._ensure_dirs()
         digest = _sha256_bytes(data)
+        zpath = os.path.join(self.blobs_dir, digest + ".z")
         bpath = os.path.join(self.blobs_dir, digest)
-        if not os.path.isfile(bpath):
+        if not os.path.isfile(zpath) and not os.path.isfile(bpath):
+            comp = zlib.compress(data, level=6)
+            use_z = len(comp) < len(data)
+            target_p = zpath if use_z else bpath
+            payload = comp if use_z else data
             fd, tmp = tempfile.mkstemp(prefix=".tt_blob_", dir=self.blobs_dir)
             try:
                 with os.fdopen(fd, "wb") as fh:
-                    fh.write(data)
-                os.replace(tmp, bpath)
+                    fh.write(payload)
+                os.replace(tmp, target_p)
             except Exception:
                 try:
                     os.unlink(tmp)
@@ -123,6 +130,10 @@ class TimeTravelEngine:
         d = str(digest or "").strip().lower()
         if not re.fullmatch(r"[0-9a-f]{64}", d):
             raise ValueError("identificador de blob SHA-256 invalido: %s" % digest)
+        zpath = os.path.join(self.blobs_dir, d + ".z")
+        if os.path.isfile(zpath):
+            with open(zpath, "rb") as fh:
+                return zlib.decompress(fh.read())
         bpath = os.path.join(self.blobs_dir, d)
         with open(bpath, "rb") as fh:
             return fh.read()
@@ -381,7 +392,8 @@ class TimeTravelEngine:
                 fpath = os.path.join(self.blobs_dir, name)
                 if not os.path.isfile(fpath):
                     continue
-                if name in referenced:
+                base_hash = name[:-2] if name.endswith(".z") else name
+                if base_hash in referenced:
                     kept += 1
                     continue
                 try:
@@ -492,3 +504,184 @@ class TimeTravelEngine:
             )
         lines.append("  Dica: use 'diff step-0001', 'proof step-0001', 'rollback step-0001' (s/N) ou 'replay step-0001 [dom]'.")
         return "\n".join(lines)
+
+    # =========================================================================
+    # Time-Travel v6: Matrix Replay, Branches (Git para o SO), Burst Rollback & Merkle
+    # =========================================================================
+
+    def replay_matrix(self, step_ref: str, router) -> dict:
+        """Reexecuta um passo em dry-run sobre toda a matriz 5 dominios x 4 papeis RBAC."""
+        step = self.get_step(step_ref)
+        if step is None:
+            raise KeyError("passo nao encontrado na timeline: %s" % step_ref)
+        domains = ("work", "vault", "untrusted", "soc", "gaming")
+        roles = ("viewer", "auditor", "operator", "admin")
+        matrix = {}
+        for dom in domains:
+            matrix[dom] = {}
+            for role in roles:
+                res = self.replay(step["step_id"], router, domain=dom, role=role, dry_run=True)
+                out = str(res.get("replay_output", ""))
+                if "[DRY-RUN]" in out:
+                    verdict = "ALLOW"
+                elif "[NEGADO]" in out or "pledge(2)" in out:
+                    verdict = "DENY"
+                else:
+                    verdict = "OTHER"
+                matrix[dom][role] = verdict
+        return {
+            "step_id": step["step_id"],
+            "action": "%s.%s" % (step["agent"], step["verb"]),
+            "domains": list(domains),
+            "roles": list(roles),
+            "matrix": matrix,
+        }
+
+    def format_replay_matrix(self, matrix_data: dict) -> str:
+        lines = [
+            "=== Time-Travel Matrix Replay (%s | %s) ===" % (matrix_data["step_id"], matrix_data["action"]),
+            "  %-12s | %-8s | %-8s | %-8s | %-8s" % ("DOMINIO", "VIEWER", "AUDITOR", "OPERATOR", "ADMIN"),
+            "  " + "-" * 56,
+        ]
+        for dom in matrix_data["domains"]:
+            row = matrix_data["matrix"][dom]
+            lines.append(
+                "  %-12s | %-8s | %-8s | %-8s | %-8s"
+                % (dom.upper(), row["viewer"], row["auditor"], row["operator"], row["admin"])
+            )
+        return "\n".join(lines)
+
+    def rollback_last_burst(self, count: int = 5, config=None) -> dict:
+        """Reverte atomicamente os ultimos `count` passos reversiveis (recuperacao pos-ransomware)."""
+        n = max(1, min(int(count or 5), 50))
+        candidates = [r for r in reversed(self.list_steps(limit=200)) if r.get("undo_ready")]
+        reverted = []
+        errors = []
+        for step in candidates[:n]:
+            try:
+                rb = self.rollback(step["step_id"], config=config)
+                reverted.append({"step_id": step["step_id"], "restored": rb["restored"]})
+            except Exception as exc:
+                errors.append({"step_id": step["step_id"], "error": str(exc)})
+        return {"ok": len(errors) == 0, "reverted_count": len(reverted), "reverted": reverted, "errors": errors}
+
+    def _branches_dir(self) -> str:
+        return os.path.join(self.store_dir, "branches")
+
+    def _safe_branch_name(self, name: str) -> str:
+        clean = str(name or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", clean):
+            raise ValueError("nome de branch invalido (use a-z, 0-9, -, _): %s" % name)
+        return clean
+
+    def create_branch(self, name: str, files: list = None, config=None) -> dict:
+        """Cria um branch efemero com snapshot de arquivos para experimentacao segura."""
+        bname = self._safe_branch_name(name)
+        bdir = os.path.join(self._branches_dir(), bname)
+        os.makedirs(bdir, exist_ok=True)
+        captured = []
+        for raw_p in (files or []):
+            target = os.path.abspath(os.path.expanduser(str(raw_p)))
+            jerr = check_file_jail(config, target)
+            if jerr:
+                raise PermissionError(jerr)
+            if os.path.isfile(target) and os.path.getsize(target) <= MAX_BLOB_BYTES:
+                with open(target, "rb") as fh:
+                    blob = self._save_blob(fh.read())
+                captured.append({"path": target, "blob": blob})
+        meta = {
+            "schema": "onix-tt-branch/1.0",
+            "name": bname,
+            "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "base_step": self._last_entry_meta()[0],
+            "files": captured,
+            "staged": {},
+        }
+        mpath = os.path.join(bdir, "branch.json")
+        with open(mpath, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2, sort_keys=True)
+        return meta
+
+    def stage_in_branch(self, name: str, target_path: str, content: str, config=None) -> dict:
+        """Escreve alteracao isolada no overlay do branch sem tocar no arquivo real."""
+        bname = self._safe_branch_name(name)
+        mpath = os.path.join(self._branches_dir(), bname, "branch.json")
+        if not os.path.isfile(mpath):
+            raise KeyError("branch nao encontrado: %s" % bname)
+        target = os.path.abspath(os.path.expanduser(str(target_path)))
+        jerr = check_file_jail(config, target)
+        if jerr:
+            raise PermissionError(jerr)
+        blob = self._save_blob(str(content).encode("utf-8"))
+        with open(mpath, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        meta.setdefault("staged", {})[target] = blob
+        with open(mpath, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2, sort_keys=True)
+        return {"branch": bname, "path": target, "blob": blob, "staged_count": len(meta["staged"])}
+
+    def merge_branch(self, name: str, config=None) -> dict:
+        """Aplica atomicamente todas as alteracoes staged de um branch no filesystem real."""
+        bname = self._safe_branch_name(name)
+        mpath = os.path.join(self._branches_dir(), bname, "branch.json")
+        if not os.path.isfile(mpath):
+            raise KeyError("branch nao encontrado: %s" % bname)
+        with open(mpath, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        applied = []
+        for target, blob in sorted((meta.get("staged") or {}).items()):
+            jerr = check_file_jail(config, target)
+            if jerr:
+                raise PermissionError(jerr)
+            data = self._read_blob(blob)
+            parent = os.path.dirname(target) or "."
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".tt_merge_", dir=parent)
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(data)
+                    fh.flush()
+                os.replace(tmp, target)
+            except Exception:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            applied.append(target)
+        return {"branch": bname, "merged_files": applied, "ok": True}
+
+    def list_branches(self) -> list:
+        broot = self._branches_dir()
+        if not os.path.isdir(broot):
+            return []
+        out = []
+        for entry in sorted(os.listdir(broot)):
+            mp = os.path.join(broot, entry, "branch.json")
+            if os.path.isfile(mp):
+                try:
+                    with open(mp, "r", encoding="utf-8") as fh:
+                        out.append(json.load(fh))
+                except (OSError, json.JSONDecodeError):
+                    continue
+        return out
+
+    def discard_branch(self, name: str) -> bool:
+        bname = self._safe_branch_name(name)
+        bdir = os.path.join(self._branches_dir(), bname)
+        if not os.path.isdir(bdir):
+            return False
+        shutil.rmtree(bdir, ignore_errors=True)
+        return True
+
+    def merkle_anchor(self) -> dict:
+        """Gera Arvore de Merkle SHA-256 + ancora assinada Ed25519 sobre a timeline."""
+        from onixos.security.crypto_advanced import build_signed_merkle_anchor
+
+        lines = []
+        if os.path.isfile(self.timeline_path):
+            with InterProcessFileLock(self.timeline_path):
+                with open(self.timeline_path, "r", encoding="utf-8", errors="replace") as fh:
+                    lines = [ln.strip() for ln in fh if ln.strip()]
+        priv_hex, _ = self._load_or_create_keypair()
+        return build_signed_merkle_anchor(lines, source_name="time_travel_timeline", private_key_hex=priv_hex)

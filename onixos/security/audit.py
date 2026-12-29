@@ -202,3 +202,41 @@ class AuditLog:
                 % (_cef_esc(version), _cef_esc(sig), _cef_esc(st), sev, ext)
             )
         return "\n".join(lines)
+
+    def merkle_anchor(self, private_key_hex: str = "") -> dict:
+        """Gera Arvore de Merkle SHA-256 + ancora assinada Ed25519 sobre toda a trilha."""
+        from onixos.security.crypto_advanced import build_signed_merkle_anchor
+
+        lines = []
+        with self._lock, InterProcessFileLock(self.path):
+            if os.path.isfile(self.path):
+                with open(self.path, "r", encoding="utf-8", errors="replace") as fh:
+                    lines = [ln.strip() for ln in fh if ln.strip()]
+        return build_signed_merkle_anchor(lines, source_name="audit_log", private_key_hex=private_key_hex)
+
+    def rotate_if_needed(self, max_bytes: int = 5 * 1024 * 1024) -> dict:
+        """Rotaciona log quando excede `max_bytes`, preservando ancora SHA-256 no novo arquivo."""
+        with self._lock, InterProcessFileLock(self.path):
+            if not os.path.isfile(self.path):
+                return {"rotated": False, "reason": "arquivo inexistente"}
+            sz = os.path.getsize(self.path)
+            if sz < int(max_bytes):
+                return {"rotated": False, "size_bytes": sz, "max_bytes": int(max_bytes)}
+            seq, last_hash = self._last_state()
+            ts_tag = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            archive_path = "%s.%s.archive" % (self.path, ts_tag)
+            os.replace(self.path, archive_path)
+            seal_entry = {
+                "seq": 1,
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "agent": "audit",
+                "verb": "log_rotate",
+                "status": "ALLOW",
+                "detail": "rotated_from=%s prev_seq=%d prev_tip=%s" % (os.path.basename(archive_path), seq, last_hash[:16]),
+                "prev_hash": GENESIS_HASH,
+            }
+            seal_entry["hash"] = _compute_hash(seal_entry)
+            with open(self.path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(seal_entry, sort_keys=True) + "\n")
+                fh.flush()
+            return {"rotated": True, "archive_path": archive_path, "previous_events": seq, "previous_tip_hash": last_hash}
