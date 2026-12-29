@@ -1359,8 +1359,8 @@ def run_selftest() -> int:
             o_att = ig_rt.execute(st.interpret("atestar"))
             o_cap = ig_rt.execute(st.interpret("caps"))
             o_ign = ig_rt.execute(st.interpret("ignition"))
-            o_bfs = ig_rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": td_g}))
-            o_jail = ig_rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": ROOT}))
+            o_bfs = ig_rt.execute(Intent("bfs", "", [Action("files", "meta_query", {"expr": "ext=py", "path": td_g})]))
+            o_jail = ig_rt.execute(Intent("bfs", "", [Action("files", "meta_query", {"expr": "ext=py", "path": ROOT})]))
             return (
                 widen_blocked
                 and ok_use

@@ -340,7 +340,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
     def test_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene(self):
         from onixos.core.bfs_index import MetadataFileIndex
         from onixos.core.ignition import apply_ignition_spec, export_ignition_template, validate_ignition_spec
-        from onixos.core.intent import Action
+        from onixos.core.intent import Action, Intent
         from onixos.core.stub_core import StubCore
         from onixos.security.attestation import (
             compute_tcb_metrics,
@@ -389,8 +389,8 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("Atestacao Remota Ed25519", rt.execute(st.interpret("atestar")))
         self.assertIn("CapabilityBroker", rt.execute(st.interpret("caps")))
         self.assertIn("onix-ignition/1.0", rt.execute(st.interpret("ignition")))
-        self.assertIn("meta_probe.py", rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": self.tmpdir})))
-        self.assertIn("[NEGADO]", rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": root_dir})))
+        self.assertIn("meta_probe.py", rt.execute(Intent("bfs", "", [Action("files", "meta_query", {"expr": "ext=py", "path": self.tmpdir})])))
+        self.assertIn("[NEGADO]", rt.execute(Intent("bfs", "", [Action("files", "meta_query", {"expr": "ext=py", "path": root_dir})])))
         self.assertTrue(os.path.isfile(os.path.join(root_dir, "linux", "Containerfile.bootc")))
 
 
