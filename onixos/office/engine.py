@@ -1098,7 +1098,7 @@ class FormulaEngine:
                 ref = self._eval_node(node.args[0], visiting)
                 val = self.evaluate_cell(str(ref), visiting)
                 if val == "#CIRC!":
-                    raise ValueError("ciclo")
+                    return "#CIRC!"
                 return 0 if val == "" else val
             if fname == "__RANGE":
                 c1 = self._eval_node(node.args[0], visiting)

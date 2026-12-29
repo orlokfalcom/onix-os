@@ -238,7 +238,7 @@ class TestCyberDefenseRedTeam(unittest.TestCase):
             mcp_w = OnixMCPServer(hub, allow_mutations=True)
             r_lk = mcp_w.handle_request({
                 "jsonrpc": "2.0", "id": 99, "method": "tools/call",
-                "params": {"name": "onix_file_write", "arguments": {"path": os.path.join(self.tmpdir, "lk.txt"), "content": "x"}},
+                "params": {"name": "onix_files_write", "arguments": {"path": os.path.join(self.tmpdir, "lk.txt"), "content": "x"}},
             })
             self.assertTrue(r_lk["result"]["isError"])
             self.assertIn("[LOCKDOWN-IPS]", r_lk["result"]["content"][0]["text"])
