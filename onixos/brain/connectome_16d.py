@@ -10,6 +10,8 @@ e aplica plasticidade Hebbiana online com escalonamento homeostatico durante a s
 import json
 import os
 import time
+
+from onixos.core.logging_core import log_recoverable
 import unicodedata
 
 TOTAL_LAYERS = 512
@@ -73,8 +75,8 @@ class Connectome16D:
                 for k in ("DA", "ACh", "NE"):
                     if k in (saved.get("neuromodulators") or {}):
                         self._nm[k] = max(0.1, min(1.0, float(saved["neuromodulators"][k])))
-        except Exception:
-            pass
+        except Exception as exc:
+            log_recoverable("connectome_16d", "falha ao carregar plasticidade", exc)
 
     def consolidate(self, target_path: str = "") -> dict:
         """Consolida plasticidade Hebbiana da sessao (ciclo REM seguro em JSON atomico)."""

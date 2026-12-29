@@ -8,6 +8,8 @@ import json
 import os
 import tempfile
 
+from onixos.core.logging_core import log_recoverable
+
 
 class FirewallL7Engine:
     """Motor persistente de regras L7 por processo com gravacao atomica."""
@@ -31,8 +33,8 @@ class FirewallL7Engine:
                 data = json.load(fh)
             if isinstance(data, dict) and isinstance(data.get("rules"), list):
                 return data
-        except Exception:
-            pass
+        except Exception as exc:
+            log_recoverable("firewall_l7", "falha ao carregar regras L7", exc)
         return {"schema": "onix-fw-l7/1.0", "default_action": "deny", "rules": []}
 
     def _save(self, payload: dict) -> None:

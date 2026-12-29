@@ -8,6 +8,8 @@ from collections import deque
 import threading
 import time
 
+from onixos.core.logging_core import log_recoverable
+
 
 class EventBus:
     def __init__(self, max_events: int = 200):
@@ -31,8 +33,8 @@ class EventBus:
         for cb in callbacks:
             try:
                 cb(event)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_recoverable("event_bus", "falha em subscriber do topico %s" % topic, exc)
         return event
 
     def recent(self, limit: int = 10) -> list:

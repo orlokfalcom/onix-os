@@ -8,6 +8,7 @@ Recursos:
 
 import re
 
+from onixos.core.logging_core import log_recoverable
 from onixos.office.engine import OnixCalcSheet, OnixSlidesDeck, OnixWriterDoc
 
 ERROR_EXPLANATIONS = {
@@ -121,8 +122,8 @@ def nl_to_calc_formula(prompt: str, default_col: str = "G") -> dict:
                 "formula": "=%s" % raw.lstrip("="),
                 "explanation": "Calculo verificado pelo Cerebro Onix IA (AST seguro): resultado = %s." % fmt,
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        log_recoverable("office.ai_assistant", "fallback local na ponte IA 16D", exc)
 
     return {
         "formula": "=ARRED(MEDIA(%s),2)" % rng,
@@ -160,8 +161,8 @@ def summarize_writer_doc(doc: OnixWriterDoc) -> str:
             prop = Connectome16D().propagate(plain[:400])
             ext_sum = summarize_extractive(plain, max_sentences=2)
             lines.append("- Sintese Onix IA 16D (%s): %s" % (prop["dominant_id"], ext_sum[:180]))
-    except Exception:
-        pass
+    except Exception as exc:
+        log_recoverable("office.ai_assistant", "fallback local na ponte IA 16D", exc)
     return "\n".join(lines)
 
 
