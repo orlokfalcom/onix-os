@@ -17,8 +17,8 @@ def _resize_cursor() -> str:
 
 
 DESKTOP_THEMES = {
-    "win10": {
-        "name": "Windows 10 Fluent",
+    "onix_dark": {
+        "name": "Onix Fluent Dark",
         "desktop": "#081426",
         "desktop_top": "#0E2340",
         "desktop_bottom": "#040B16",
@@ -235,7 +235,7 @@ DESKTOP_THEMES = {
     },
 }
 
-PALETTE = dict(DESKTOP_THEMES["win10"])
+PALETTE = dict(DESKTOP_THEMES["onix_dark"])
 
 DOMAIN_BORDER_KEYS = {
     "work": "cyan",
@@ -450,7 +450,7 @@ class DesktopWindow:
         )
         self.min_btn.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Hover classico Windows 10 nos botoes de controle da janela (vermelho #E81123 no X)
+        # Hover nos botoes de controle da janela (vermelho #E81123 no X)
         def _bind_ctrl_hover(btn, hover_bg, hover_fg):
             btn.bind("<Enter>", lambda _e, b=btn: b.configure(bg=hover_bg, fg=hover_fg))
             btn.bind(
@@ -802,7 +802,7 @@ class WindowManager:
         taskbar_win_frame,
         workspace_bar_frame=None,
         num_workspaces: int = 4,
-        theme_name: str = "win10",
+        theme_name: str = "onix_dark",
         on_state_change=None,
     ):
         self.root = root
@@ -813,7 +813,7 @@ class WindowManager:
         self.current_workspace = 1
         self.edge_snap_enabled = True
         self.security_domain = "work"
-        self.theme_name = theme_name if theme_name in DESKTOP_THEMES else "win10"
+        self.theme_name = theme_name if theme_name in DESKTOP_THEMES else "onix_dark"
         self.palette = dict(DESKTOP_THEMES[self.theme_name])
         self.on_state_change = on_state_change
         self.layout = WindowLayoutEngine()

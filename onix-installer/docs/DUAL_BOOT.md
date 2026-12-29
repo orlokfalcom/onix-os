@@ -86,7 +86,7 @@ O `os-prober` detecta automaticamente os kernels da outra distribuição e os in
 
 Se você não quiser mexer em partições do disco:
 - **Windows (7/8/10/11):** execute `python main.py` diretamente (Python 3.10+ puro, zero dependências).
-- **WSL2 (Windows 10/11):** rode dentro do Debian/Ubuntu WSL2 com `python3 main.py`.
+- **WSL2 (Windows):** rode dentro do Debian/Ubuntu/Kali WSL2 com `python3 main.py`.
 - **Docker/Podman em qualquer Linux ou Windows:**
   ```bash
   docker build -f linux/Dockerfile -t onix-os .

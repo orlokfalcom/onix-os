@@ -1269,7 +1269,7 @@ def run_selftest() -> int:
             return (
                 len(k_ags) == 13
                 and "kali" in DESKTOP_THEMES
-                and "win10" in DESKTOP_THEMES
+                and "onix_dark" in DESKTOP_THEMES
                 and "kali" in PROMPT_MODES
                 and "06-Forensics-DFIR" in o_st
                 and "SHA-256" in o_hash
@@ -1936,7 +1936,7 @@ def run_selftest() -> int:
                 ping_ok = '"id": 9' in buf_out.getvalue()
 
                 return (
-                    "[OK]" in o_wr
+                    "Arquivo gravado" in o_wr
                     and "[NEGADO]" in o_rep
                     and "[CANCELADO]" in o_rb_cancel
                     and "[OK] Time-Travel Rollback" in o_rb_ok

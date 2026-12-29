@@ -27,7 +27,7 @@ onix_kali_compat_plan() {
   Win-KeX (WSL2)  : ${kex_st}
   Pacotes Base    : python3 python3-tk gcc make nodejs (100% compativeis com kali-rolling)
   Metapackages OK : kali-tools-forensics, kali-tools-information-gathering, kali-tools-web, kali-tools-reporting
-  Integracao UI   : Tema Kali Dragon Dark ('kali') + Modo Kali Undercover ('win10') + App KALI Lab
+  Integracao UI   : Tema Kali Dragon Dark ('kali') + Modo Kali Undercover ('onix_dark') + App KALI Lab
   Zero-Trust      : Toda execucao de ferramenta permanece sob PermissionPolicy, RBAC, Dominios e SHA-256.
 EOF
 }

@@ -140,7 +140,7 @@ class OnixDesktop:
             print("       Dica: verifique a variavel DISPLAY (Linux/WSL) ou use o Web HUD: node web-dashboard/server.mjs")
             return 1
 
-        root.title("%s v%s // Windows 10 Desktop" % (self.config.system_name, self.config.version))
+        root.title("%s v%s // Onix AI-Native Desktop" % (self.config.system_name, self.config.version))
         sw = max(800, root.winfo_screenwidth() or 1280)
         sh = max(600, root.winfo_screenheight() or 720)
         init_w = min(1340, max(860, sw - 48))
@@ -150,8 +150,8 @@ class OnixDesktop:
         root.geometry("%dx%d+%d+%d" % (init_w, init_h, pos_x, pos_y))
         root.minsize(min(820, sw - 20), min(520, sh - 40))
 
-        cfg_theme = getattr(self.config, "default_theme", "win10")
-        init_theme = cfg_theme if (cfg_theme in DESKTOP_THEMES and cfg_theme != "cyber") else "win10"
+        cfg_theme = getattr(self.config, "default_theme", "onix_dark")
+        init_theme = cfg_theme if (cfg_theme in DESKTOP_THEMES and cfg_theme != "cyber") else "onix_dark"
         PALETTE.clear()
         PALETTE.update(DESKTOP_THEMES[init_theme])
         root.configure(bg=PALETTE["desktop"])
@@ -375,7 +375,7 @@ class OnixDesktop:
             return holder, txt
 
         # =====================================================================
-        # AREA DE TRABALHO PRINCIPAL + BARRA DE TAREFAS INFERIOR ESTILO WINDOWS 10
+        # AREA DE TRABALHO PRINCIPAL + BARRA DE TAREFAS INFERIOR ONIX OS
         # =====================================================================
         popups = {"start": None, "spotlight": None, "switcher": None}
 
@@ -408,26 +408,24 @@ class OnixDesktop:
         taskbar.pack(fill=tk.X, side=tk.BOTTOM)
         taskbar.pack_propagate(False)
 
-        # Botao Iniciar classico Windows 10 (logo 4-quadrantes azul Fluent)
+        # Botao Iniciar exclusivo Onix OS (emblema Hexagono Prisma Onix)
         start_btn = tk.Frame(taskbar, bg=PALETTE["taskbar"], width=48, height=44, cursor="hand2")
         start_btn.pack(side=tk.LEFT, fill=tk.Y)
         start_btn.pack_propagate(False)
         start_cv = tk.Canvas(start_btn, width=22, height=22, bg=PALETTE["taskbar"], highlightthickness=0, bd=0, cursor="hand2")
         start_cv.place(relx=0.5, rely=0.5, anchor="center")
 
-        def draw_win10_start_logo(color: str, bg_c: str):
+        def draw_onix_start_logo(color: str, bg_c: str):
             start_btn.configure(bg=bg_c)
             start_cv.configure(bg=bg_c)
             start_cv.delete("all")
-            # 4 quadrantes classicos estilo Windows 10
-            start_cv.create_rectangle(2, 2, 10, 10, fill=color, outline="")
-            start_cv.create_rectangle(12, 2, 20, 10, fill=color, outline="")
-            start_cv.create_rectangle(2, 12, 10, 20, fill=color, outline="")
-            start_cv.create_rectangle(12, 12, 20, 20, fill=color, outline="")
+            # Emblema exclusivo Onix OS: hexagono prismatico + nucleo neural central
+            start_cv.create_polygon(11, 1, 20, 6, 20, 16, 11, 21, 2, 16, 2, 6, fill="", outline=color, width=2)
+            start_cv.create_polygon(11, 6, 15, 11, 11, 16, 7, 11, fill=color, outline="")
 
-        draw_win10_start_logo(PALETTE["text"], PALETTE["taskbar"])
+        draw_onix_start_logo(PALETTE["cyan"], PALETTE["taskbar"])
 
-        # Barra de Pesquisa integrada na barra de tarefas (estilo Windows 10)
+        # Barra de Pesquisa integrada na barra de tarefas Onix OS
         tb_search_box = tk.Frame(
             taskbar,
             bg=PALETTE["card"],
@@ -519,15 +517,15 @@ class OnixDesktop:
         taskbar_wins = tk.Frame(taskbar, bg=PALETTE["taskbar"])
         taskbar_wins.pack(side=tk.LEFT, fill=tk.Y)
 
-        # Area de Notificacao (System Tray) a direita - estilo Windows 10
+        # Area de Notificacao (System Tray) a direita
         tray = tk.Frame(taskbar, bg=PALETTE["taskbar"])
         tray.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Fatia vertical "Mostrar Area de Trabalho" (Peek) no extremo direito (classico Win10)
+        # Fatia vertical "Mostrar Area de Trabalho" (Peek) no extremo direito
         peek_btn = tk.Frame(tray, bg=PALETTE["border_inactive"], width=6, cursor="hand2")
         peek_btn.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0))
 
-        # Botao Central de Acoes (Action Center Win10)
+        # Botao Central de Acoes (Action Center Onix OS)
         notif_btn = tk.Button(
             tray,
             text="[0]",
@@ -542,7 +540,7 @@ class OnixDesktop:
         )
         notif_btn.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Relogio classico Windows 10 em 2 linhas (HH:MM / DD/MM/AAAA)
+        # Relogio da barra de tarefas em 2 linhas (HH:MM / DD/MM/AAAA)
         clock_box = tk.Frame(tray, bg=PALETTE["taskbar"], padx=8, cursor="hand2")
         clock_box.pack(side=tk.RIGHT, fill=tk.Y)
         clock_time_lbl = tk.Label(clock_box, text="00:00", bg=PALETTE["taskbar"], fg=PALETTE["text"], font=("Segoe UI", 8, "bold"))
@@ -854,7 +852,7 @@ class OnixDesktop:
                 if fw is not None and fw.is_visible_in_current_workspace():
                     root.title("%s - %s v%s" % (fw.title, self.config.system_name, self.config.version))
                 else:
-                    root.title("%s v%s // Windows 10 Desktop" % (self.config.system_name, self.config.version))
+                    root.title("%s v%s // Onix AI-Native Desktop" % (self.config.system_name, self.config.version))
             except Exception:
                 pass
 
@@ -880,23 +878,47 @@ class OnixDesktop:
                     for gy in range(24, h, step):
                         wallpaper.create_rectangle(gx, gy, gx + 1, gy + 1, fill=dot_c, outline="")
 
-            # Papel de parede Hero estilo Windows 10: feixes de luz azul + janela 4-quadrantes em perspectiva
+            # Papel de parede exclusivo Onix OS: feixes de luz + Prisma Hexagonal Neural
             px = int(w * 0.62)
             py = int(h * 0.46)
             ray_col = _lerp_color(p["desktop_top"], p["border_active"], 0.22)
-            ray_col2 = _lerp_color(p["desktop_top"], p["cyan"], 0.34)
+            ray_col2 = _lerp_color(p["desktop_top"], p["cyan"], 0.30)
             wallpaper.create_polygon(px - 220, py - 140, w, 0, w, int(h * 0.55), px - 60, py + 40, fill=ray_col, outline="")
             wallpaper.create_polygon(px - 120, py - 60, w, int(h * 0.18), w, h, px - 180, py + 150, fill=ray_col2, outline="")
 
-            # Prisma 4-quadrantes em perspectiva (Hero Win10 / Onix)
-            q_fill = _lerp_color(p["desktop"], p["border_active"], 0.58)
+            # Emblema geometrico exclusivo Onix Prism (hexagono facetado + anel orbital + nucleo)
+            hex_fill = _lerp_color(p["desktop"], p["border_active"], 0.45)
+            hex_inner = _lerp_color(p["desktop"], p["cyan"], 0.25)
             q_hi = p["cyan"]
-            wallpaper.create_polygon(px - 90, py - 88, px - 6, py - 102, px - 6, py - 8, px - 90, py - 8, fill=q_fill, outline=q_hi, width=1)
-            wallpaper.create_polygon(px + 6, py - 105, px + 112, py - 124, px + 112, py - 8, px + 6, py - 8, fill=q_fill, outline=q_hi, width=1)
-            wallpaper.create_polygon(px - 90, py + 6, px - 6, py + 6, px - 6, py + 100, px - 90, py + 86, fill=q_fill, outline=q_hi, width=1)
-            wallpaper.create_polygon(px + 6, py + 6, px + 112, py + 6, px + 112, py + 122, px + 6, py + 103, fill=q_fill, outline=q_hi, width=1)
+            wallpaper.create_oval(px - 126, py - 126, px + 126, py + 126, outline=_lerp_color(p["desktop"], q_hi, 0.32), width=1)
+            wallpaper.create_polygon(
+                px, py - 108,
+                px + 94, py - 54,
+                px + 94, py + 54,
+                px, py + 108,
+                px - 94, py + 54,
+                px - 94, py - 54,
+                fill=hex_fill,
+                outline=q_hi,
+                width=2,
+            )
+            wallpaper.create_polygon(
+                px, py - 62,
+                px + 54, py - 31,
+                px + 54, py + 31,
+                px, py + 62,
+                px - 54, py + 31,
+                px - 54, py - 31,
+                fill=hex_inner,
+                outline=p["violet"],
+                width=1,
+            )
+            wallpaper.create_line(px, py - 108, px, py, fill=q_hi, width=1)
+            wallpaper.create_line(px + 94, py + 54, px, py, fill=q_hi, width=1)
+            wallpaper.create_line(px - 94, py + 54, px, py, fill=q_hi, width=1)
+            wallpaper.create_oval(px - 10, py - 10, px + 10, py + 10, fill=q_hi, outline=p["text"], width=1)
 
-            wallpaper.create_text(px + 12, py + 148, text="ONIX OS  //  WINDOWS 10 FLUENT ZERO-TRUST", fill=p["muted"], font=("Segoe UI", 9, "bold"))
+            wallpaper.create_text(px, py + 148, text="ONIX OS  //  AI-NATIVE ZERO-TRUST", fill=p["muted"], font=("Segoe UI", 9, "bold"))
 
             position_desktop_widget()
             sync_topbar_active_title()
@@ -954,7 +976,7 @@ class OnixDesktop:
                 return
             close_popups()
             p = wm.palette
-            # Central de Acoes Windows 10 (Action Center na borda direita de ponta a ponta)
+            # Central de Acoes Onix OS (Action Center na borda direita de ponta a ponta)
             drawer = tk.Frame(workspace, bg=p["surface"], highlightthickness=1, highlightbackground=p["border_active"])
             aw, ah = wm.workspace_size()
             drawer.place(x=max(12, aw - 360), y=0, width=360, height=max(320, ah))
@@ -963,7 +985,7 @@ class OnixDesktop:
 
             hdr = tk.Frame(drawer, bg=p["title_active"])
             hdr.pack(fill=tk.X)
-            tk.Label(hdr, text="Central de Acoes  //  Onix Win10", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 9, "bold"), padx=12, pady=9).pack(side=tk.LEFT)
+            tk.Label(hdr, text="Central de Acoes  //  Onix OS", bg=p["title_active"], fg=p["cyan"], font=("Segoe UI", 9, "bold"), padx=12, pady=9).pack(side=tk.LEFT)
             tk.Button(
                 hdr,
                 text="Limpar tudo",
@@ -985,15 +1007,15 @@ class OnixDesktop:
                     txt.insert(tk.END, "[%s] %s (%s)\n  %s\n\n" % (ts, ttl, lvl.upper(), bdy))
             txt.configure(state=tk.DISABLED)
 
-            # Grade 4x2 de Acoes Rapidas estilo Windows 10 na base da Central de Acoes
+            # Grade 4x2 de Acoes Rapidas na base da Central de Acoes
             qa_box = tk.Frame(drawer, bg=p["surface"], padx=8, pady=8)
             qa_box.pack(fill=tk.X, side=tk.BOTTOM)
             tk.Label(qa_box, text="ACOES RAPIDAS", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(0, 4))
             qa_grid = tk.Frame(qa_box, bg=p["surface"])
             qa_grid.pack(fill=tk.X)
             qa_items = [
-                ("Kali Undercover", lambda: (apply_desktop_theme("win10" if wm.theme_name == "kali" else "kali"), close_popups())),
-                ("Alto Contraste", lambda: (apply_desktop_theme("contrast" if wm.theme_name != "contrast" else "win10"), close_popups())),
+                ("Kali Undercover", lambda: (apply_desktop_theme("onix_dark" if wm.theme_name == "kali" else "kali"), close_popups())),
+                ("Alto Contraste", lambda: (apply_desktop_theme("contrast" if wm.theme_name != "contrast" else "onix_dark"), close_popups())),
                 ("Grade HUD", lambda: (ui_state.__setitem__("show_grid", not ui_state["show_grid"]), draw_wallpaper())),
                 ("Telemetria", lambda: (ui_state.__setitem__("show_widget", not ui_state["show_widget"]), position_desktop_widget())),
                 ("System Doctor", lambda: (close_popups(), open_terminal("sistema doctor"))),
@@ -2017,7 +2039,7 @@ class OnixDesktop:
             workspace.configure(bg=p["desktop"])
             taskbar_line.configure(bg=p["border_inactive"])
             taskbar.configure(bg=p["taskbar"])
-            draw_win10_start_logo(p["text"], p["taskbar"])
+            draw_onix_start_logo(p["cyan"], p["taskbar"])
             tb_search_box.configure(bg=p["card"], highlightbackground=p["border_inactive"])
             search_btn.configure(bg=p["card"], fg=p["cyan"])
             tb_search_entry.configure(bg=p["card"], fg=p["muted"] if tb_search_var.get() == "Pesquisar no Onix..." else p["text"])
@@ -2056,7 +2078,7 @@ class OnixDesktop:
             redraw_all_icons()
             draw_wallpaper()
             refresh_desktop_widget()
-            push_toast("Tema Windows 10", "Tema ativo: %s" % DESKTOP_THEMES[tkey]["name"], "ok")
+            push_toast("Tema Onix OS", "Tema ativo: %s" % DESKTOP_THEMES[tkey]["name"], "ok")
 
         def toggle_control_center():
             if ui_state["cc_drawer"] is not None:
@@ -2402,9 +2424,9 @@ class OnixDesktop:
                     run_k("tls_audit", {"host": h, "port": 443}, "Auditoria TLS/SSL")
 
             def do_undercover():
-                nxt = "win10" if wm.theme_name == "kali" else "kali"
+                nxt = "onix_dark" if wm.theme_name == "kali" else "kali"
                 apply_desktop_theme(nxt)
-                win.set_status("Modo %s ativado" % ("Windows 10 Undercover" if nxt == "win10" else "Kali Dragon Dark"))
+                win.set_status("Modo %s ativado" % ("Onix Desktop Undercover" if nxt == "onix_dark" else "Kali Dragon Dark"))
 
             for bl, bfn, bfg in (
                 ("Suite Kali", lambda: run_k("kali_status", {}, "Kali SecOps & Categorias"), p["cyan"]),
@@ -2413,7 +2435,7 @@ class OnixDesktop:
                 ("Portas Loopback", lambda: run_k("local_ports", {"host": "127.0.0.1"}, "Portas Loopback"), p["amber"]),
                 ("HTTP Audit...", do_http, p["text"]),
                 ("TLS/SSL...", do_tls, p["text"]),
-                ("Undercover (Win10/Kali)", do_undercover, p["violet"]),
+                ("Undercover (Onix/Kali)", do_undercover, p["violet"]),
             ):
                 tk.Button(top, text=bl, command=bfn, bg=p["card"], fg=bfg, font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=3, pady=5)
 
@@ -2654,7 +2676,7 @@ class OnixDesktop:
         busy_badge.bind("<Button-1>", lambda _e: toggle_spotlight())
         sys_tray_lbl.bind("<Button-1>", lambda _e: launch_app("monitor"))
 
-        # === ICONES VETORIAIS NA AREA DE TRABALHO (GRADE 2 COLUNAS ESTILO WINDOWS 10) ===
+        # === ICONES VETORIAIS NA AREA DE TRABALHO (GRADE 2 COLUNAS ONIX OS) ===
         icon_col = tk.Frame(workspace, bg=PALETTE["desktop"])
         icon_col.place(x=14, y=14)
 
@@ -2716,7 +2738,7 @@ class OnixDesktop:
 
         audit_badge.bind("<Button-1>", lambda _e: launch_app("security"))
 
-        # === MENU INICIAR WINDOWS 10 (ANCORADO NA BASE ESQUERDA, 2 COLUNAS + LIVE TILES) ===
+        # === MENU INICIAR ONIX OS (ANCORADO NA BASE ESQUERDA, 2 COLUNAS + LIVE TILES) ===
         def toggle_start_menu(_evt=None):
             if popups["start"] is not None:
                 close_popups()
@@ -2739,7 +2761,7 @@ class OnixDesktop:
             tk.Button(rail, text="CFG", command=lambda: launch_app("settings"), bg=p["taskbar"], fg=p["text"], activebackground=p["hover"], font=("Consolas", 7, "bold"), relief=tk.FLAT, pady=9, cursor="hand2").pack(side=tk.BOTTOM, fill=tk.X)
             tk.Button(rail, text="ARQ", command=lambda: launch_app("files"), bg=p["taskbar"], fg=p["amber"], activebackground=p["hover"], font=("Consolas", 7, "bold"), relief=tk.FLAT, pady=9, cursor="hand2").pack(side=tk.BOTTOM, fill=tk.X)
 
-            # Coluna 1: Lista alfabetica de aplicativos estilo Windows 10
+            # Coluna 1: Lista alfabetica de aplicativos Onix OS
             app_col = tk.Frame(menu, bg=p["surface"], width=220)
             app_col.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 4), pady=8)
             app_col.pack_propagate(False)
@@ -2773,7 +2795,7 @@ class OnixDesktop:
                     cursor="hand2",
                 ).pack(fill=tk.X, pady=1)
 
-            # Coluna 2: Live Tiles Metro/Fluent estilo Windows 10
+            # Coluna 2: Live Tiles Onix OS
             tile_col = tk.Frame(menu, bg=p["surface"])
             tile_col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 10), pady=8)
             tk.Label(tile_col, text="Produtividade & Office", bg=p["surface"], fg=p["muted"], font=("Segoe UI", 8, "bold"), anchor="w", pady=4).pack(fill=tk.X)
@@ -2813,7 +2835,7 @@ class OnixDesktop:
                 ("Centro Seguranca", "13 Agentes | SHA-256", "#4C1D95", lambda: launch_app("security")),
                 ("Kali SecOps Lab", "DFIR / hashid / TLS", "#1B3B82", lambda: launch_app("kali")),
                 ("Pacotes & TCC", "Sandbox Store", "#1E40AF", lambda: launch_app("packages")),
-                ("Kali Undercover", "Alternar Win10 / Kali", "#0E7490", lambda: (apply_desktop_theme("win10" if wm.theme_name == "kali" else "kali"), close_popups())),
+                ("Kali Undercover", "Alternar Onix / Kali", "#0E7490", lambda: (apply_desktop_theme("onix_dark" if wm.theme_name == "kali" else "kali"), close_popups())),
             )):
                 tr_i, tc_i = divmod(idx_g, 2)
                 b = tk.Button(
@@ -2837,8 +2859,8 @@ class OnixDesktop:
 
         for _w_st in (start_btn, start_cv):
             _w_st.bind("<Button-1>", toggle_start_menu)
-            _w_st.bind("<Enter>", lambda _e: draw_win10_start_logo("#FFFFFF", wm.palette["border_active"]))
-            _w_st.bind("<Leave>", lambda _e: draw_win10_start_logo(wm.palette["text"], wm.palette["taskbar"]))
+            _w_st.bind("<Enter>", lambda _e: draw_onix_start_logo("#FFFFFF", wm.palette["border_active"]))
+            _w_st.bind("<Leave>", lambda _e: draw_onix_start_logo(wm.palette["cyan"], wm.palette["taskbar"]))
         wallpaper.bind("<Button-1>", lambda _e: close_popups())
 
         # === MENU DE CONTEXTO DA AREA DE TRABALHO ===

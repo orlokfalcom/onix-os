@@ -335,7 +335,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("Loopback", rt.execute(st.interpret("kali ports 127.0.0.1")))
         self.assertIn("[NEGADO]", rt.execute(st.interpret("kali ports 1.1.1.1")))
         self.assertIn("kali", DESKTOP_THEMES)
-        self.assertIn("win10", DESKTOP_THEMES)
+        self.assertIn("onix_dark", DESKTOP_THEMES)
 
     def test_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene(self):
         from onixos.core.bfs_index import MetadataFileIndex

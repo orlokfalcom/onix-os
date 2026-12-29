@@ -1,7 +1,7 @@
 """ThemeEngine - sistema visual moderno para terminal (ANSI) com paletas trocaveis.
 
 Respeita automaticamente TTY e a variavel padrao NO_COLOR.
-Ativa modo ANSI nativo no console Windows 10/11 via ctypes (zero dependencias).
+Ativa modo ANSI nativo no console Windows via ctypes (zero dependencias).
 """
 
 import os

@@ -135,9 +135,9 @@ Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https:/
   - **Triagem Forense DFIR (`kali triage <arq>`):** magic bytes (ELF, PE, Mach-O, PDF, ZIP/OOXML, SQLite), MD5/SHA-1/SHA-256, detecção de entropia elevada/packing, extração de IOCs (URLs/IPs) e Trojan Source.
   - **Auditoria de Portas Loopback (`kali ports`), Cabeçalhos HTTP (`kali http`) e TLS/SSL X.509 (`kali tls`):** auditoria de portas estritamente limitada a loopback (`127.0.0.1`/`localhost`/`::1`) sob Zero-Trust.
   - Novo modo `kali` no `PromptEngine` e plano multi-ação **`@kali-auditoria`**.
-- **Tema `Kali Dragon Dark` (`kali`) + Modo `Kali Undercover` (`kali` ↔ `win10`) + App Nativo `KALI` Lab:**
-  - Novo app **Kali SecOps & DFIR Lab (`KALI`)** no Desktop Windows 10, Menu Iniciar, Live Tiles, Spotlight e Spatial Web Shell (`13 AGENTES`).
-  - Botão **Kali Undercover** na Central de Ações e Live Tiles alternando instantaneamente entre o tema **Kali Dragon Dark** e o visual **Windows 10 Fluent**.
+- **Tema `Kali Dragon Dark` (`kali`) + Modo `Kali Undercover` (`kali` ↔ `onix_dark`) + App Nativo `KALI` Lab:**
+  - Novo app **Kali SecOps & DFIR Lab (`KALI`)** no Desktop Onix OS, Menu Iniciar, Live Tiles, Spotlight e Spatial Web Shell (`13 AGENTES`).
+  - Botão **Kali Undercover** na Central de Ações e Live Tiles alternando instantaneamente entre o tema **Kali Dragon Dark** e o visual **Onix Fluent Dark**.
 
 ## [2.1.0] — Desktop Multitasking Pro, Onix Office IA Zero-Trust & PWA Service Worker
 ### Adicionado

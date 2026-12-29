@@ -125,7 +125,7 @@ def format_kali_status() -> str:
         "  Kali Nativo      : %s (Win-KeX=%s | Undercover=%s)" % (
             "SIM (kali-rolling)" if inv["is_kali_host"] else "MODO COMPATIVEL (embutido no Onix OS)",
             "OK" if inv["win_kex"] else "WSLg/nativo",
-            "binario" if inv["kali_undercover_bin"] else "Onix-Win10-Toggle",
+            "binario" if inv["kali_undercover_bin"] else "Onix-Desktop-Toggle",
         ),
         "  Ferramentas CLI  : %d/%d detectadas no PATH (+ motores stdlib nativos sempre ativos)" % (
             inv["found_count"], inv["checked_count"]

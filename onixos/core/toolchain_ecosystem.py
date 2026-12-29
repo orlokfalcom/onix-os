@@ -46,7 +46,7 @@ TOOL_CATALOG = (
     {"id": "nushell", "name": "Nushell (nu)", "category": "office-prod", "bins": ("nu",), "fallback": "nu_query_table (tabelas estruturadas where/select)"},
     # 5. Sistema Imutavel, Wayland & Monitor
     {"id": "bootc", "name": "bootc / OCI OS", "category": "immutable-os", "bins": ("bootc", "podman", "docker"), "fallback": "Containerfile.bootc + GenerationStore A/B + Ignition"},
-    {"id": "wayland_sway", "name": "Wayland / Sway / COSMIC", "category": "desktop", "bins": ("sway", "cosmic-comp", "cage"), "fallback": "OnixDesktop Multi-SO (Win10/Kali/11 Apps) + onix-wayland"},
+    {"id": "wayland_sway", "name": "Wayland / Sway / COSMIC", "category": "desktop", "bins": ("sway", "cosmic-comp", "cage"), "fallback": "OnixDesktop Multi-SO (Onix/Kali/11 Apps) + onix-wayland"},
     {"id": "btop", "name": "btop++ Monitor", "category": "monitor", "bins": ("btop", "htop"), "fallback": "System Monitor GUI + system.memory_disk + DTrace"},
 )
 

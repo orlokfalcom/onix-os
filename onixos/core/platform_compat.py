@@ -110,7 +110,7 @@ def platform_profile() -> dict:
         "standalone_capable": True,
         "external_os_dependency": False,
         "supported_targets": [
-            "Windows 10/11 (Nativo x64/ARM64)",
+            "Windows (Nativo x64/ARM64)",
             "Linux Bare-Metal / Live ISO / bootc OCI",
             "WSL2 / Kali Linux / Win-KeX",
             "macOS (Darwin Apple Silicon / Intel)",

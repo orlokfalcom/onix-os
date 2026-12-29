@@ -128,7 +128,7 @@ function New-OnixWslShortcuts([string]$TargetDistro) {
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  ONIX OS v4.1.0 - Instalador, Rollback & WSLg Start Menu" -ForegroundColor Cyan
+Write-Host "  ONIX OS v5.0.0 - Instalador, Rollback & WSLg Start Menu" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $osVer = [System.Environment]::OSVersion.Version
@@ -144,7 +144,7 @@ Write-Host "  wsl.exe         : $(if ($wslCmd) { $wslCmd.Source } else { 'AUSENT
 if (-not $wslCmd) {
     Write-Host ""
     Write-Host "[BLOQUEADO] wsl.exe nao encontrado neste Windows." -ForegroundColor Red
-    Write-Host "Requisitos: Windows 10 2004+ (build 19041) ou Windows 11." -ForegroundColor Yellow
+    Write-Host "Requisitos: Windows com suporte a WSL2 (build 19041+)." -ForegroundColor Yellow
     exit 1
 }
 

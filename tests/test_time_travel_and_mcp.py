@@ -33,7 +33,7 @@ class TestTimeTravelAndMCP(unittest.TestCase):
             fh.write("CONTEUDO_ORIGINAL_123")
 
         _, o1 = self.hub.run("escrever %s : CONTEUDO_ALTERADO_999" % existing, confirm_fn=lambda _a: True)
-        self.assertIn("[OK]", o1)
+        self.assertIn("Arquivo gravado", o1)
         with open(existing, "r", encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "CONTEUDO_ALTERADO_999")
 
@@ -54,7 +54,7 @@ class TestTimeTravelAndMCP(unittest.TestCase):
         # Arquivo novo criado (existed=False) e removido atomicamente no rollback
         brand_new = os.path.join(self.tmpdir, "brand_new.txt")
         _, o2 = self.hub.run("escrever %s : NOVO_ARQUIVO" % brand_new, confirm_fn=lambda _a: True)
-        self.assertIn("[OK]", o2)
+        self.assertIn("Arquivo gravado", o2)
         self.assertTrue(os.path.isfile(brand_new))
         new_step = [s for s in self.hub.time_travel.list_steps(limit=10) if s["verb"] == "write" and s["status"] == "ALLOW"][-1]
         _, o_rb2 = self.hub.run("rollback %s" % new_step["step_id"], confirm_fn=lambda _a: True)
