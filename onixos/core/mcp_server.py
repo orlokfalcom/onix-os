@@ -168,6 +168,41 @@ MCP_TOOLS_SPEC = (
         "verb": "verify_incident_bundle",
         "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
     },
+    {
+        "name": "onix_mitre_heatmap",
+        "description": "Retorna correlacao e heatmap MITRE ATT&CK (text, json ou svg) da janela ativa do IDS/IPS.",
+        "agent": "shield",
+        "verb": "mitre_heatmap",
+        "inputSchema": {"type": "object", "properties": {"fmt": {"type": "string", "enum": ["text", "json", "svg"]}}},
+    },
+    {
+        "name": "onix_chaos_drill",
+        "description": "Executa Purple Team Chaos Security Drill com metricas MTTD/MTTR e cobertura MITRE ATT&CK.",
+        "agent": "shield",
+        "verb": "chaos_drill",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_time_replay_matrix",
+        "description": "Executa Replay Deterministico em matriz completa (5 dominios x 4 papeis RBAC) para um passo.",
+        "agent": "system",
+        "verb": "time_replay_matrix",
+        "inputSchema": {"type": "object", "properties": {"step_id": {"type": "string"}}, "required": ["step_id"]},
+    },
+    {
+        "name": "onix_audit_merkle",
+        "description": "Gera raiz Merkle SHA-256 assinada em Ed25519 sobre AuditLog e Time-Travel Timeline.",
+        "agent": "system",
+        "verb": "time_merkle",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_dlp_redact",
+        "description": "Executa filtro DLP (Data Loss Prevention) redigindo PII, chaves AWS/GitHub, JWTs e segredos.",
+        "agent": "_dlp",
+        "verb": "redact",
+        "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+    },
 )
 
 MCP_RESOURCES_SPEC = (
@@ -185,9 +220,10 @@ MCP_RESOURCES_SPEC = (
 class OnixMCPServer:
     """Servidor JSON-RPC 2.0 compativel com Model Context Protocol (Zero-Trust)."""
 
-    def __init__(self, hub, allow_mutations: bool = False):
+    def __init__(self, hub, allow_mutations: bool = False, allowed_tools: set = None):
         self.hub = hub
         self.allow_mutations = bool(allow_mutations)
+        self.allowed_tools = {str(x).strip() for x in allowed_tools} if allowed_tools is not None else None
         self._tool_map = {t["name"]: t for t in MCP_TOOLS_SPEC}
         self.stats = {"requests": 0, "tool_calls": 0, "blocked_d8": 0, "errors": 0}
 
@@ -236,6 +272,7 @@ class OnixMCPServer:
             tools = [
                 {"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]}
                 for t in MCP_TOOLS_SPEC
+                if self.allowed_tools is None or t["name"] in self.allowed_tools
             ]
             return self._ok(req_id, {"tools": tools})
 
@@ -300,13 +337,13 @@ class OnixMCPServer:
         tname = str(params.get("name", "")).strip()
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         spec = self._tool_map.get(tname)
-        if spec is None:
+        if spec is None or (self.allowed_tools is not None and tname not in self.allowed_tools):
             self.stats["errors"] += 1
             return self._err(req_id, -32602, "Ferramenta MCP desconhecida ou nao autorizada: %s" % tname)
         self.stats["tool_calls"] += 1
 
-        # Varredura D8 de ciber-imunidade nos argumentos (exceto quando auditando YARA/hash)
-        if tname not in ("onix_secops_yara", "onix_secops_hash_id"):
+        # Varredura D8 de ciber-imunidade nos argumentos (exceto quando auditando YARA/hash/DLP)
+        if tname not in ("onix_secops_yara", "onix_secops_hash_id", "onix_dlp_redact"):
             joined = " ".join(str(v) for v in args.values())
             d8 = scan_d8_cyber_immunity(joined)
             if d8["threats_count"] > 0:
@@ -327,6 +364,15 @@ class OnixMCPServer:
                         "text": "[NEGADO-D8] Padrao suspeito bloqueado em chamada MCP (%s)." % ", ".join(d8["threats"]),
                     }],
                 })
+
+        if spec["agent"] == "_dlp":
+            from onixos.brain.knowledge_graph import redact_pii_and_secrets
+
+            dlp_res = redact_pii_and_secrets(str(args.get("text", "")))
+            return self._ok(req_id, {
+                "isError": False,
+                "content": [{"type": "text", "text": json.dumps(dlp_res, ensure_ascii=False)}],
+            })
 
         if spec["agent"] == "_brain":
             q = str(args.get("query", "")).strip()

@@ -69,6 +69,8 @@ class OfficeAgent(BaseAgent):
         "export_pdf",
         "doc_stats",
         "ai_formula",
+        "calc_chart_svg",
+        "deck_from_report",
     }
 
     def do_status(self) -> str:
@@ -249,3 +251,32 @@ class OfficeAgent(BaseAgent):
         if res["formula"]:
             return "Formula sugerida (IA Local Zero-Trust): %s\n  Explicacao: %s" % (res["formula"], res["explanation"])
         return "Diagnostico IA Calc: %s" % res["explanation"]
+
+    def do_calc_chart_svg(self, path: str, label_col: str = "A", value_col: str = "G", kind: str = "bar") -> str:
+        target = _resolve_existing(path)
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        if not os.path.isfile(target):
+            return "[ERRO] planilha nao encontrada: %s" % target
+        sheet = OnixCalcSheet.load(target)
+        return sheet.chart_svg(label_col=label_col, value_col=value_col, kind=kind)
+
+    def do_deck_from_report(self, path: str = "onix_executivo.html") -> str:
+        from onixos.office.engine import build_executive_deck_from_hub
+
+        target = _resolve(path or "onix_executivo.html")
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        hub = getattr(self, "_hub_ref", None)
+        if hub is None:
+            return "[ERRO] OnixSystemHub indisponivel para gerar deck executivo"
+        deck = build_executive_deck_from_hub(hub)
+        if target.lower().endswith(".pptx"):
+            n = export_pptx(deck, target)
+        elif target.lower().endswith(".onixdeck"):
+            n = atomic_write_bytes(target, deck.to_json_bytes())
+        else:
+            n = atomic_write_bytes(target, deck.to_html_slideshow().encode("utf-8"))
+        return "[OK] Apresentacao Executiva gerada da telemetria viva: %s (%d bytes, %d slides)" % (target, n, len(deck.slides))

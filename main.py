@@ -130,6 +130,11 @@ def main(argv=None) -> int:
         help="habilita mutacoes MCP com auto-checkpoint Time-Travel (padrao: somente-leitura)",
     )
     parser.add_argument(
+        "--worker",
+        action="store_true",
+        help="inicia worker persistente JSON-lines para execucao ultrarrapida (<15ms) pelo Web HUD",
+    )
+    parser.add_argument(
         "--selftest",
         action="store_true",
         help="roda a bateria completa de testes",
@@ -171,6 +176,75 @@ def main(argv=None) -> int:
     audit_log = hub.audit_log
     router = hub.router
     prompt_engine = hub.prompt_engine
+
+    if args.worker:
+        from onixos.security.permissions import PermissionPolicy
+        from onixos.security.unix_pledge import PledgeUnveilGuard
+
+        try:
+            for raw_line in sys.stdin:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                t0 = time.monotonic()
+                try:
+                    req = json.loads(line)
+                    cmd_text = str(req.get("command", "")).strip()
+                    req_mode = str(req.get("mode") or active_mode).strip().lower()
+                    req_dom = str(req.get("domain") or config.security_domain).strip().lower()
+                    req_role = str(req.get("role") or config.role).strip().lower()
+                    req_dry = bool(req.get("dryRun", False))
+                    if req_mode in PROMPT_MODES:
+                        prompt_engine.mode = req_mode
+                    prev_pol = router.policy
+                    prev_pg = router.pledge_guard
+                    prev_dry = router.dry_run
+                    try:
+                        if req_dom != prev_pol.domain or req_role != prev_pol.role:
+                            router.policy = PermissionPolicy(domain=req_dom, role=req_role)
+                            router.pledge_guard = PledgeUnveilGuard(domain=req_dom)
+                        router.dry_run = req_dry
+                        intent = prompt_engine.interpret(core, cmd_text)
+                        output = router.execute(intent, confirm_fn=lambda _a: False)
+                    finally:
+                        router.policy = prev_pol
+                        router.pledge_guard = prev_pg
+                        router.dry_run = prev_dry
+                    elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    has_failure = any(
+                        tok in (output or "")
+                        for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]", "[LOCKDOWN-IPS]", "[QUARENTENA-IPS]")
+                    )
+                    audit_ok, audit_total, _ = audit_log.verify_chain()
+                    resp = {
+                        "system": config.system_name,
+                        "version": config.version,
+                        "core": core.name,
+                        "origin": origin,
+                        "mode": prompt_engine.mode,
+                        "security_domain": req_dom,
+                        "role": req_role,
+                        "dry_run": req_dry,
+                        "command": cmd_text,
+                        "reply": intent.reply,
+                        "actions": [
+                            {"agent": a.agent, "verb": a.verb, "description": a.description}
+                            for a in intent.actions
+                        ],
+                        "output": output,
+                        "ok": not has_failure,
+                        "elapsed_ms": elapsed_ms,
+                        "audit_chain_ok": audit_ok,
+                        "audit_events": audit_total,
+                        "worker_warm": True,
+                    }
+                except Exception as exc:
+                    resp = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc), "worker_warm": True}
+                sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            return 0
+        finally:
+            core.shutdown()
 
     if args.mcp or args.mcp_once:
         from onixos.core.mcp_server import OnixMCPServer

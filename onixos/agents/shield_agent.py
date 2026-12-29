@@ -94,6 +94,11 @@ class ShieldAgent(BaseAgent):
         "ips_status",
         "ips_lockdown",
         "ips_release",
+        "mitre_heatmap",
+        "chaos_drill",
+        "quarantine_status",
+        "quarantine_set",
+        "quarantine_release",
     }
 
     def __init__(self, config=None):
@@ -411,3 +416,42 @@ class ShieldAgent(BaseAgent):
         eb = getattr(rref, "event_bus", None)
         self._get_ips().release_lockdown(event_bus=eb)
         return "[OK] Modo Lockdown IPS desativado (DEFCON 5 - NORMAL)."
+
+    def do_mitre_heatmap(self, fmt: str = "text") -> str:
+        return self._get_ips().format_mitre_heatmap(fmt=fmt)
+
+    def do_chaos_drill(self) -> str:
+        from onixos.security.redteam_sim import run_chaos_drill
+
+        r = run_chaos_drill()
+        return "\n".join([
+            "=== Purple Team Chaos Security Drill (MTTD / MTTR) ===",
+            "  Bloqueios  : %d/%d (%.1f%%) | Auto-Lockdown=%s" % (
+                r["blocked"], r["total_probes"], r["score_pct"], "ATIVO" if r["lockdown_triggered"] else "OFF"
+            ),
+            "  MTTD/MTTR  : MTTD=%.3f ms | MTTR=%.2f ms" % (r["mttd_ms"], r["mttr_ms"]),
+            "  MITRE ATT&CK (%d): %s" % (len(r["mitre_techniques_verified"]), ", ".join(r["mitre_techniques_verified"])),
+        ])
+
+    def do_quarantine_status(self) -> str:
+        items = self._get_ips().list_quarantines()
+        if not items:
+            return "[OK] Quarentena Cirurgica IPS: nenhuma entidade isolada."
+        lines = ["=== Quarentena Cirurgica IPS (%d entidade(s)) ===" % len(items)]
+        for it in items:
+            lines.append("  [%s] %s (%s) desde %s" % (it["kind"].upper(), it["target"], it["reason"], it["since_utc"]))
+        return "\n".join(lines)
+
+    def do_quarantine_set(self, kind: str = "agent", target: str = "", reason: str = "isolamento preventivo") -> str:
+        if not str(target or "").strip():
+            return "[ERRO] informe o alvo (ex.: quarentena isolar agent apps)"
+        rref = getattr(self, "_router_ref", None)
+        eb = getattr(rref, "event_bus", None)
+        rec = self._get_ips().quarantine_entity(kind, target, reason, event_bus=eb)
+        return "[QUARENTENA-IPS] %s '%s' isolado cirurgicamente (%s)." % (rec["kind"], rec["target"], rec["reason"])
+
+    def do_quarantine_release(self, kind: str = "agent", target: str = "") -> str:
+        rref = getattr(self, "_router_ref", None)
+        eb = getattr(rref, "event_bus", None)
+        ok = self._get_ips().release_quarantine(kind, target, event_bus=eb)
+        return "[OK] Quarentena liberada para %s '%s'." % (kind, target) if ok else "[INFO] Entidade nao estava em quarentena."

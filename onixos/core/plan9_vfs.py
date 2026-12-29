@@ -52,7 +52,7 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "audit/", "smf/", "tcb"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -73,6 +73,9 @@ class Plan9VirtualFS:
             "/onix/mcp": self._read_mcp,
             "/onix/compliance": self._read_compliance,
             "/onix/ips": self._read_ips,
+            "/onix/mitre": self._read_mitre,
+            "/onix/merkle": self._read_merkle,
+            "/onix/plugins": self._read_plugins,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -207,6 +210,28 @@ class Plan9VirtualFS:
         from onixos.security.active_defense import ActiveDefenseEngine
 
         return ActiveDefenseEngine().format_status()
+
+    def _read_mitre(self) -> str:
+        ips = getattr(self.router_ref, "active_defense", None) if self.router_ref is not None else None
+        if ips is not None:
+            return ips.format_mitre_heatmap(fmt="text")
+        from onixos.security.active_defense import ActiveDefenseEngine
+
+        return ActiveDefenseEngine().format_mitre_heatmap(fmt="text")
+
+    def _read_merkle(self) -> str:
+        if self.audit_log is None:
+            return "merkle_unattached"
+        anc = self.audit_log.merkle_anchor()
+        p = anc["anchor"]["payload"]
+        return "root=%s leaves=%d ed25519_ok=%s pub=%s" % (
+            p["merkle_root"], p["leaves_count"], anc["verified"], anc["public_key_hex"][:24]
+        )
+
+    def _read_plugins(self) -> str:
+        from onixos.core.plugin_sdk import SignedPluginRegistry
+
+        return SignedPluginRegistry().format_status()
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

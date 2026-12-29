@@ -231,6 +231,11 @@ class SystemAgent(BaseAgent):
         "time_replay",
         "time_diff",
         "time_proof",
+        "time_replay_matrix",
+        "time_burst_rollback",
+        "time_merkle",
+        "plugin_status",
+        "policy_rules",
         "mcp_status",
     }
 
@@ -727,3 +732,56 @@ class SystemAgent(BaseAgent):
         from onixos.core.mcp_server import format_mcp_status
 
         return format_mcp_status(allow_mutations=False)
+
+    def do_time_replay_matrix(self, step_id: str = "") -> str:
+        if not str(step_id or "").strip():
+            return "[ERRO] informe o step_id (ex.: replay-matrix step-0001)"
+        rref = getattr(self, "_router_ref", None)
+        if rref is None:
+            return "[ERRO] Router indisponivel"
+        try:
+            tt = self._get_time_travel()
+            mat = tt.replay_matrix(str(step_id).strip(), rref)
+            return tt.format_replay_matrix(mat)
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_time_burst_rollback(self, count: int = 5) -> str:
+        res = self._get_time_travel().rollback_last_burst(count=int(count or 5), config=self.config)
+        return "[OK] Burst Rollback concluido: %d passo(s) revertido(s) | erros=%d" % (
+            res["reverted_count"], len(res["errors"])
+        )
+
+    def do_time_merkle(self) -> str:
+        tt = self._get_time_travel()
+        tt_anc = tt.merkle_anchor()
+        aud_line = "AuditLog: nao anexado"
+        if self.audit_log is not None:
+            aud_anc = self.audit_log.merkle_anchor()
+            ap = aud_anc["anchor"]["payload"]
+            aud_line = "AuditLog Merkle  : root=%s (folhas=%d | Ed25519=%s)" % (
+                ap["merkle_root"][:24] + "...", ap["leaves_count"], "OK" if aud_anc["verified"] else "FAIL"
+            )
+        tp = tt_anc["anchor"]["payload"]
+        return "\n".join([
+            "=== Ancoras Criptograficas Merkle SHA-256 + Ed25519 ===",
+            "  " + aud_line,
+            "  Timeline Merkle  : root=%s (folhas=%d | Ed25519=%s)" % (
+                tp["merkle_root"][:24] + "...", tp["leaves_count"], "OK" if tt_anc["verified"] else "FAIL"
+            ),
+            "  Chave Ed25519    : %s..." % tt_anc["public_key_hex"][:32],
+        ])
+
+    def do_plugin_status(self) -> str:
+        from onixos.core.plugin_sdk import SignedPluginRegistry
+
+        return SignedPluginRegistry().format_status()
+
+    def do_policy_rules(self) -> str:
+        rref = getattr(self, "_router_ref", None)
+        dp = getattr(rref, "declarative_policy", None)
+        if dp is None:
+            from onixos.security.crypto_advanced import DeclarativePolicyEngine
+
+            dp = DeclarativePolicyEngine()
+        return dp.format_rules()

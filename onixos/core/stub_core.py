@@ -515,6 +515,42 @@ class StubCore(AICore):
             role_r = rp[2].strip() if len(rp) > 2 else ""
             intent.reply = "Executando Replay Deterministico de %s..." % sid
             intent.actions.append(Action("system", "time_replay", {"step_id": sid, "domain": dom_r, "role": role_r}, description="replay %s" % sid))
+        elif cmd in ("replay-matrix", "matriz-replay") and rest:
+            sid = rest.split()[0].strip()
+            intent.reply = "Executando Replay Matrix (5 dominios x 4 papeis RBAC) para %s..." % sid
+            intent.actions.append(Action("system", "time_replay_matrix", {"step_id": sid}, description="replay-matrix %s" % sid))
+        elif cmd in ("rollback-burst", "reverter-rajada"):
+            cnt = int(rest.split()[0]) if rest and rest.split()[0].isdigit() else 5
+            intent.reply = "Revertendo ultimos %d passos reversiveis (Burst Rollback)..." % cnt
+            intent.actions.append(Action("system", "time_burst_rollback", {"count": cnt}, description="burst rollback %d" % cnt))
+        elif cmd in ("merkle", "ancora"):
+            intent.reply = "Calculando raiz Merkle SHA-256 + assinatura Ed25519..."
+            intent.actions.append(Action("system", "time_merkle", {}, description="ancora Merkle Ed25519"))
+        elif cmd in ("plugins", "plugin-sdk"):
+            intent.reply = "Consultando Onix Signed Plugin SDK..."
+            intent.actions.append(Action("system", "plugin_status", {}, description="status Plugin SDK"))
+        elif cmd in ("politicas", "opa"):
+            intent.reply = "Consultando Motor de Politicas Declarativas (OPA/Rego-lite)..."
+            intent.actions.append(Action("system", "policy_rules", {}, description="politicas declarativas"))
+        elif cmd in ("mitre", "attack", "heatmap"):
+            fmt_m = rest.strip().lower() if rest.strip().lower() in ("text", "json", "svg") else "text"
+            intent.reply = "Gerando correlacao e Heatmap MITRE ATT&CK (%s)..." % fmt_m
+            intent.actions.append(Action("shield", "mitre_heatmap", {"fmt": fmt_m}, description="MITRE ATT&CK heatmap"))
+        elif cmd in ("chaos-drill", "purple-team"):
+            intent.reply = "Executando Purple Team Chaos Security Drill (MTTD/MTTR)..."
+            intent.actions.append(Action("shield", "chaos_drill", {}, description="Chaos Security Drill"))
+        elif cmd in ("quarentena", "quarantine"):
+            qp = rest.split()
+            qsub = qp[0].lower() if qp else "status"
+            if qsub in ("isolar", "add", "set") and len(qp) >= 3:
+                intent.reply = "Aplicando Quarentena Cirurgica IPS em %s '%s'..." % (qp[1], qp[2])
+                intent.actions.append(Action("shield", "quarantine_set", {"kind": qp[1], "target": qp[2], "reason": " ".join(qp[3:]) or "quarentena manual"}, description="quarentena %s %s" % (qp[1], qp[2])))
+            elif qsub in ("liberar", "release", "del") and len(qp) >= 3:
+                intent.reply = "Liberando Quarentena Cirurgica IPS de %s '%s'..." % (qp[1], qp[2])
+                intent.actions.append(Action("shield", "quarantine_release", {"kind": qp[1], "target": qp[2]}, description="liberar quarentena %s %s" % (qp[1], qp[2])))
+            else:
+                intent.reply = "Consultando Quarentena Cirurgica IPS..."
+                intent.actions.append(Action("shield", "quarantine_status", {}, description="status quarentena IPS"))
         elif cmd in ("diff", "time-diff") and rest:
             sid = rest.split()[0].strip()
             intent.reply = "Gerando Unified Diff pre/pos para %s..." % sid
