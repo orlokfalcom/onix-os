@@ -1,4 +1,4 @@
-"""Onix Amnesic Session Controller (inspirado no Tails OS — RAM-Only & Zero-Trace Wipe).
+"""Onix Amnesic Session Controller (inspirado no Tails OS - RAM-Only & Zero-Trace Wipe).
 
 Cria um espaco de execucao efemero (preferindo /dev/shm tmpfs no Linux) para audit_log,
 vault, time_travel e memoria semantica, com zeragem multi-passo (0x00 + aleatorio + 0x00)

@@ -1,7 +1,7 @@
 """LocalAIBridge - Ponte Zero-Trust para IA Local Real (Ollama / llama.cpp / Whisper / Kokoro).
 
 Conecta o Onix OS a modelos locais reais (LLM/VLM/STT/TTS) mantendo 100% de soberania:
-  1. Restrito por padrao a loopback (127.0.0.1 / localhost) — zero vazamento para nuvem;
+  1. Restrito por padrao a loopback (127.0.0.1 / localhost) - zero vazamento para nuvem;
   2. Aplica filtro DLP (redact_pii_and_secrets) obrigatorio ANTES de enviar qualquer prompt;
   3. Aplica D8 Cyber-Immunity (deep_threat_scan) na entrada e na resposta do modelo;
   4. Suporta Ollama (/api/tags, /api/generate), OpenAI-compat local (llama.cpp / LM Studio / vLLM),
