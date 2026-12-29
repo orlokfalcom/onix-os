@@ -337,6 +337,62 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("kali", DESKTOP_THEMES)
         self.assertIn("win10", DESKTOP_THEMES)
 
+    def test_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene(self):
+        from onixos.core.bfs_index import MetadataFileIndex
+        from onixos.core.ignition import apply_ignition_spec, export_ignition_template, validate_ignition_spec
+        from onixos.core.intent import Action
+        from onixos.core.stub_core import StubCore
+        from onixos.security.attestation import (
+            compute_tcb_metrics,
+            generate_attestation_quote,
+            verify_attestation_quote,
+        )
+        from onixos.security.capabilities import CapabilityBroker
+
+        broker = CapabilityBroker(master_secret=b"unit-sel4-onix-key-32bytes-seed!")
+        parent = broker.mint("files", "read", resource_prefix="/var/onix", ttl_seconds=120, max_uses=5)
+        child = broker.delegate(parent["id"], resource_prefix="/var/onix/docs", ttl_seconds=30, max_uses=2)
+        with self.assertRaises(PermissionError):
+            broker.delegate(parent["id"], resource_prefix="/etc/passwd", ttl_seconds=10, max_uses=1)
+        self.assertTrue(broker.verify_and_consume(child, "files", "read", "/var/onix/docs/a.txt")[0])
+        self.assertFalse(broker.verify_and_consume(dict(child, mac="0" * 64), "files", "read", "/var/onix/docs/a.txt")[0])
+        self.assertGreaterEqual(broker.revoke(parent["id"]), 2)
+        self.assertFalse(broker.verify_and_consume(child, "files", "read", "/var/onix/docs/a.txt")[0])
+
+        self.cfg.tcc_policy_path = os.path.join(self.tmpdir, "tcc.json")
+        self.cfg.firewall_l7_path = os.path.join(self.tmpdir, "fw.json")
+        self.cfg.generations_dir = os.path.join(self.tmpdir, "gens")
+        self.cfg.file_jail_roots = [self.tmpdir]
+        tpl = export_ignition_template(self.cfg)
+        self.assertTrue(validate_ignition_spec(tpl)[0])
+        self.assertFalse(validate_ignition_spec({"schema": "bad/0"})[0])
+        applied = apply_ignition_spec(tpl, self.cfg)
+        self.assertTrue(applied["generation_id"].startswith("gen-"))
+
+        sf = os.path.join(self.tmpdir, "meta_probe.py")
+        with open(sf, "w", encoding="utf-8") as fh:
+            fh.write("x = 42\n")
+        idx = MetadataFileIndex(self.tmpdir)
+        idx.build()
+        self.assertEqual(len(idx.query("ext=py min_size=1 name=meta")), 1)
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.assertGreater(compute_tcb_metrics(root_dir)["memory_safe_pct"], 90.0)
+        q, pub = generate_attestation_quote(self.tmpdir, config=self.cfg)
+        self.assertTrue(verify_attestation_quote(q, expected_pub_hex=pub)[0])
+        self.assertFalse(verify_attestation_quote(dict(q, payload=dict(q["payload"], memory_safe_pct=0.0)), expected_pub_hex=pub)[0])
+
+        pol = PermissionPolicy(domain="work", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("Auditoria TCB", rt.execute(st.interpret("tcb")))
+        self.assertIn("Atestacao Remota Ed25519", rt.execute(st.interpret("atestar")))
+        self.assertIn("CapabilityBroker", rt.execute(st.interpret("caps")))
+        self.assertIn("onix-ignition/1.0", rt.execute(st.interpret("ignition")))
+        self.assertIn("meta_probe.py", rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": self.tmpdir})))
+        self.assertIn("[NEGADO]", rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": root_dir})))
+        self.assertTrue(os.path.isfile(os.path.join(root_dir, "linux", "Containerfile.bootc")))
+
 
 if __name__ == "__main__":
     unittest.main()

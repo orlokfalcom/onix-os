@@ -1294,8 +1294,101 @@ def run_selftest() -> int:
                 and "Firewall Aplicacional L7" in o_tpl
             )
 
+        def t_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene():
+            from onixos.core.bfs_index import MetadataFileIndex
+            from onixos.core.ignition import apply_ignition_spec, export_ignition_template, validate_ignition_spec
+            from onixos.security.attestation import (
+                compute_tcb_metrics,
+                generate_attestation_quote,
+                verify_attestation_quote,
+            )
+            from onixos.security.capabilities import CapabilityBroker
+
+            td_g = os.path.join(tmpdir_root, "v23_github_os")
+            os.makedirs(td_g, exist_ok=True)
+            # 1) seL4 CapabilityBroker: mint, atenuacao estrita, bloqueio ampliacao, revogacao em cascata e anti-tamper
+            broker = CapabilityBroker(master_secret=b"sel4-onix-test-key-32bytes-seed!")
+            parent = broker.mint("files", "read", resource_prefix="/var/onix", ttl_seconds=120, max_uses=5)
+            child = broker.delegate(parent["id"], resource_prefix="/var/onix/docs", ttl_seconds=30, max_uses=2)
+            widen_blocked = False
+            try:
+                broker.delegate(parent["id"], resource_prefix="/etc/shadow", ttl_seconds=30, max_uses=1)
+            except PermissionError:
+                widen_blocked = True
+            ok_use, _ = broker.verify_and_consume(child, "files", "read", "/var/onix/docs/a.txt")
+            tampered = dict(child, mac="0" * 64)
+            ok_tamper, _ = broker.verify_and_consume(tampered, "files", "read", "/var/onix/docs/a.txt")
+            rev_count = broker.revoke(parent["id"])
+            ok_after_rev, _ = broker.verify_and_consume(child, "files", "read", "/var/onix/docs/a.txt")
+
+            # 2) Flatcar Ignition: template, validacao estrita e aplicacao deterministica
+            ig_cfg = Config(
+                audit_log_path=os.path.join(td_g, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_g, "f.json"),
+                canary_db_path=os.path.join(td_g, "c.json"),
+                tcc_policy_path=os.path.join(td_g, "tcc.json"),
+                firewall_l7_path=os.path.join(td_g, "fw.json"),
+                generations_dir=os.path.join(td_g, "gens"),
+                file_jail_roots=[td_g],
+            )
+            tpl = export_ignition_template(ig_cfg)
+            ok_ig, _ = validate_ignition_spec(tpl)
+            bad_ig, _ = validate_ignition_spec({"schema": "invalid/0.0"})
+            applied = apply_ignition_spec(tpl, ig_cfg)
+
+            # 3) Haiku BFS MetadataFileIndex + files.meta_query sob File Jail
+            sample_py = os.path.join(td_g, "audit_helper.py")
+            with open(sample_py, "w", encoding="utf-8") as fh:
+                fh.write("# onix bfs test\nprint('ok')\n")
+            idx = MetadataFileIndex(td_g)
+            idx.build()
+            hits = idx.query("ext=py min_size=1 name=audit")
+
+            # 4) Asterinas TCB + GrapheneOS Ed25519 Attestation + CLI wiring + bootc Containerfile
+            tcb_m = compute_tcb_metrics(ROOT)
+            quote, pub_hex = generate_attestation_quote(td_g, config=ig_cfg)
+            ok_q, _ = verify_attestation_quote(quote, expected_pub_hex=pub_hex)
+            bad_q = dict(quote, payload=dict(quote["payload"], memory_safe_pct=0.0))
+            ok_bad_q, _ = verify_attestation_quote(bad_q, expected_pub_hex=pub_hex)
+
+            ig_pol = PermissionPolicy(domain="work", role="operator")
+            ig_al = AuditLog(ig_cfg.audit_log_path)
+            ig_rt = Router(build_agents(ig_cfg, audit_log=ig_al, policy=ig_pol), ig_pol, audit_log=ig_al)
+            st = StubCore()
+            o_tcb = ig_rt.execute(st.interpret("tcb"))
+            o_att = ig_rt.execute(st.interpret("atestar"))
+            o_cap = ig_rt.execute(st.interpret("caps"))
+            o_ign = ig_rt.execute(st.interpret("ignition"))
+            o_bfs = ig_rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": td_g}))
+            o_jail = ig_rt.execute(Action("files", "meta_query", {"expr": "ext=py", "path": ROOT}))
+            return (
+                widen_blocked
+                and ok_use
+                and (not ok_tamper)
+                and rev_count >= 2
+                and (not ok_after_rev)
+                and ok_ig
+                and (not bad_ig)
+                and applied["tcc_applied"] >= 2
+                and applied["l7_applied"] >= 2
+                and applied["generation_id"].startswith("gen-")
+                and len(hits) == 1
+                and tcb_m["memory_safe_pct"] > 90.0
+                and ok_q
+                and (not ok_bad_q)
+                and "Auditoria TCB" in o_tcb
+                and "Atestacao Remota Ed25519" in o_att
+                and "CapabilityBroker" in o_cap
+                and "onix-ignition/1.0" in o_ign
+                and "audit_helper.py" in o_bfs
+                and "[NEGADO]" in o_jail
+                and os.path.isfile(os.path.join(ROOT, "linux", "Containerfile.bootc"))
+                and os.path.isfile(os.path.join(ROOT, "docs", "PESQUISA_GITHUB_SOS.md"))
+            )
+
         check("v2.1 Onix Office IA Zero-Trust (Writer/Calc/Slides) e PWA Service Worker", t_v21_office_ai_assistant_and_pwa_sw)
         check("v2.2 Kali Linux Compat SecOps/DFIR (13o agente) hashid loopback e Undercover", t_v22_kali_compat_secops_dfir_and_undercover)
+        check("v2.3 GitHub OS Patterns (seL4 Caps, Flatcar Ignition, Haiku BFS, Asterinas TCB, GrapheneOS Ed25519, bootc)", t_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

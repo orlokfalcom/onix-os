@@ -30,7 +30,7 @@ def _human_size(n: int) -> str:
 class FilesAgent(BaseAgent):
     name = "files"
     description = "arquivos e pastas com escrita atomica, copiar/mover e jail"
-    capabilities = {"list", "read", "write", "mkdir", "copy", "move", "stat", "search"}
+    capabilities = {"list", "read", "write", "mkdir", "copy", "move", "stat", "search", "meta_query"}
 
     def _max_chars(self) -> int:
         return getattr(self.config, "max_read_chars", 4000) if self.config else 4000
@@ -280,3 +280,30 @@ class FilesAgent(BaseAgent):
             return "[ERRO] diretorio destino nao encontrado: %s" % parent
         shutil.move(src_t, dst_t)
         return "Item movido (recortar/colar): %s -> %s" % (src_t, dst_t)
+
+    def do_meta_query(self, expr="", path=".") -> str:
+        """Consulta estruturada por metadados de arquivo (estilo Haiku BFS / OpenTracker)."""
+        from onixos.core.bfs_index import MetadataFileIndex
+
+        target = _resolve(path)
+        jail_err = self._check_jail(target)
+        if jail_err:
+            return jail_err
+        if not os.path.isdir(target):
+            return "[ERRO] pasta nao encontrada: %s" % target
+        max_files = getattr(self.config, "max_scan_files", 500) if self.config else 500
+        idx = MetadataFileIndex(target, max_files=max_files)
+        total = idx.build(with_hash=False)
+        hits = idx.query(expr=str(expr or ""), limit=25)
+        lines = [
+            "=== Indice de Metadados BFS (estilo Haiku OS) ===",
+            "  Raiz: %s | Indexados: %d | Consulta: '%s' | Resultados: %d" % (target, total, str(expr or "*"), len(hits)),
+        ]
+        if not hits:
+            lines.append("  [INFO] Nenhum arquivo corresponde ao filtro informado.")
+            return "\n".join(lines)
+        for rec in hits:
+            lines.append(
+                "  [%-6s] %-42s %10s  (.%s)" % (rec["category"], rec["rel"][:42], _human_size(rec["size"]), rec["ext"] or "-")
+            )
+        return "\n".join(lines)

@@ -2,6 +2,21 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] — Padrões Arquiteturais de SOs Open-Source do GitHub (seL4, Flatcar, Haiku, Asterinas, GrapheneOS & bootc)
+### Adicionado
+- **Pesquisa & Matriz de Arquitetura GitHub OS (`docs/PESQUISA_GITHUB_SOS.md`):**
+  - Levantamento técnico de 13 repositórios reais de sistemas operacionais no GitHub (`seL4/seL4`, `flatcar/Flatcar`, `haiku/haiku`, `asterinas/asterinas`, `GrapheneOS`, `containers/bootc`, `ublue-os/bluefin`, `siderolabs/talos`, `NixOS/nixpkgs`, `QubesOS`, `SerenityOS/serenity`, `redox-os/redox`, `pop-os/cosmic-epoch`) com mapeamento de adoção no Onix OS.
+- **Capabilities Delegáveis & Revogáveis estilo `seL4/seL4` (`onixos/security/capabilities.py`):**
+  - `CapabilityBroker` com tokens assinados por HMAC-SHA256, delegação sob **atenuação estrita** (subcaminho, TTL e usos nunca podem ser ampliados) e revogação instantânea em cascata (`defense.cap_status` / comando `caps`).
+- **Provisionamento Declarativo First-Boot estilo `flatcar/Flatcar` (`onixos/core/ignition.py`):**
+  - Schema `onix-ignition/1.0` (`export_ignition_template`, `validate_ignition_spec`, `apply_ignition_spec`) validando e aplicando domínio, RBAC, políticas TCC, regras Firewall L7 e criação da geração inicial A/B (`system.ignition_template` / comando `ignition`).
+- **Índice de Metadados de Arquivos estilo `haiku/haiku` BFS (`onixos/core/bfs_index.py`):**
+  - `MetadataFileIndex` com consultas estruturadas por `ext=`, `cat=`, `min_size=`, `max_size=` e `name=`, exposto em `files.meta_query` (`buscar-meta <filtro>`) sob File Jail.
+- **Auditoria TCB Framekernel (`asterinas/asterinas`) & Atestação Remota Ed25519 (`GrapheneOS`) (`onixos/security/attestation.py`):**
+  - `compute_tcb_metrics` quantificando código memory-safe vs. TCB mínimo em C11 (`defense.tcb_audit` / comando `tcb`) e `generate_attestation_quote` / `verify_attestation_quote` com assinatura Ed25519 cobrindo SBOM SHA-256, TCB e cadeia de auditoria (`defense.attestation` / comando `atestar`).
+- **Blueprint de Imagem OCI Bootável Imutável (`linux/Containerfile.bootc`):**
+  - Receita compatível com `containers/bootc` e `ublue-os/bluefin` para empacotamento atômico do Onix OS como imagem de SO bootável.
+
 ## [2.2.0] — Compatibilidade Kali Linux & Suite SecOps / DFIR (13 Agentes Zero-Trust)
 ### Adicionado
 - **Compatibilidade Real com Kali Linux (`kali-rolling`, WSL2 `kali-linux` / Win-KeX & Bare-Metal):**

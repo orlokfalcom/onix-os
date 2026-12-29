@@ -15,7 +15,7 @@ HELP_TEXT = (
     "  abrir <app>\n"
     "  listar [pasta]\n"
     "  ler <arquivo>\n"
-    "  metadados <caminho> | buscar <termo> [pasta]\n"
+    "  metadados <caminho> | buscar <termo> [pasta] | buscar-meta <filtro>\n"
     "  escrever <arquivo> : <conteudo>\n"
     "  copiar <origem> -> <destino> | mover <origem> -> <destino>\n"
     "  criar pasta <nome>\n"
@@ -33,7 +33,7 @@ HELP_TEXT = (
     "  entropia [pasta]\n"
     "  auditoria [verificar | log [n] | siem [n]]\n"
     "  hardening | postura\n"
-    "  relatorio [json] | nativos\n"
+    "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -94,6 +94,11 @@ class StubCore(AICore):
             intent.reply = "Buscando '%s' em %s..." % (q, target)
             intent.actions.append(
                 Action("files", "search", {"query": q, "path": target}, description="buscar %s em %s" % (q, target))
+            )
+        elif cmd in ("buscar-meta", "meta", "bfs"):
+            intent.reply = "Consultando indice de metadados BFS (estilo Haiku OS)..."
+            intent.actions.append(
+                Action("files", "meta_query", {"expr": rest, "path": "."}, description="buscar-meta %s" % (rest or "*"))
             )
         elif cmd == "escrever" and ":" in rest:
             path, content = rest.split(":", 1)
@@ -436,6 +441,18 @@ class StubCore(AICore):
         elif cmd == "fido2-gate":
             intent.reply = "Consultando portao de aprovacao FIDO2/Hardware-Key..."
             intent.actions.append(Action("defense", "fido2_status", {}, description="status portao FIDO2"))
+        elif cmd in ("tcb", "framekernel"):
+            intent.reply = "Auditando TCB e proporcao Memory-Safe (estilo Asterinas / Redox OS)..."
+            intent.actions.append(Action("defense", "tcb_audit", {}, description="auditoria TCB Asterinas"))
+        elif cmd in ("atestar", "attest", "attestation"):
+            intent.reply = "Gerando quote de atestacao criptografica Ed25519 (estilo GrapheneOS Auditor)..."
+            intent.actions.append(Action("defense", "attestation", {}, description="atestacao Ed25519 GrapheneOS"))
+        elif cmd in ("caps", "capabilities", "sel4"):
+            intent.reply = "Consultando CapabilityBroker delegavel/revogavel (estilo seL4)..."
+            intent.actions.append(Action("defense", "cap_status", {}, description="status CapabilityBroker seL4"))
+        elif cmd == "ignition":
+            intent.reply = "Exportando manifesto declarativo first-boot Ignition (estilo Flatcar)..."
+            intent.actions.append(Action("system", "ignition_template", {}, description="manifesto Ignition Flatcar"))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))

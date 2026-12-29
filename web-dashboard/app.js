@@ -238,6 +238,11 @@
     { label: 'Firewall Aplicacional L7 (Estilo Little Snitch)', cmd: 'fwl7' },
     { label: 'Conformidade Corporativa de Frota (Ed25519)', cmd: 'frota' },
     { label: 'Portão de Aprovação FIDO2 / Hardware-Key', cmd: 'fido2-gate' },
+    { label: 'Auditoria TCB Memory-Safe (Asterinas / Redox OS)', cmd: 'tcb' },
+    { label: 'Atestação Remota Ed25519 (GrapheneOS Auditor)', cmd: 'atestar' },
+    { label: 'CapabilityBroker Delegável/Revogável (seL4)', cmd: 'caps' },
+    { label: 'Manifesto Declarativo First-Boot Ignition (Flatcar)', cmd: 'ignition' },
+    { label: 'Índice de Metadados Haiku BFS (buscar-meta ext=py)', cmd: 'buscar-meta ext=py' },
     { label: 'DNS Criptografado (DoH / DoT)', cmd: 'rede doh' },
     { label: 'Política VPN Kill-Switch', cmd: 'rede killswitch' },
     { label: 'Postura de Domínio Gaming / GPU (Vulkan/DX12)', cmd: 'gaming' },
@@ -406,7 +411,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.2.0 // CONCEPT SPATIAL SHELL + KALI SECOPS (13 Agentes)\n' +
+    '  ONIX OS v2.3.0 // CONCEPT SPATIAL SHELL + GITHUB OS PATTERNS (13 Agentes)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );
