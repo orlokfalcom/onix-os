@@ -9,10 +9,11 @@ e aplica plasticidade Hebbiana online com escalonamento homeostatico durante a s
 
 import json
 import os
+import tempfile
 import time
+import unicodedata
 
 from onixos.core.logging_core import log_recoverable
-import unicodedata
 
 TOTAL_LAYERS = 512
 VEC_DIM = 96
@@ -94,10 +95,17 @@ class Connectome16D:
                 parent = os.path.dirname(os.path.abspath(out_p))
                 if parent:
                     os.makedirs(parent, exist_ok=True)
-                tmp = out_p + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump(payload, fh, indent=2)
-                os.replace(tmp, out_p)
+                fd, tmp = tempfile.mkstemp(prefix=".onix_brain_", suffix=".tmp", dir=(parent or "."))
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        json.dump(payload, fh, indent=2)
+                    os.replace(tmp, out_p)
+                except Exception:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
                 saved = True
             except OSError:
                 saved = False
@@ -110,8 +118,8 @@ class Connectome16D:
                     data = json.load(fh)
                 if isinstance(data, dict):
                     return data
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                log_recoverable("brain.connectome", "falha ao carregar estado neural", exc)
         return {
             "total_passes": 0,
             "consolidation_cycles": 0,

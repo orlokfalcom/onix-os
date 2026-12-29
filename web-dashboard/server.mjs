@@ -140,6 +140,25 @@ class PersistentMcpWorker {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    if (child.stderr) {
+      child.stderr.on('data', () => {
+        // Drena stderr continuamente para evitar deadlock de buffer de pipe do SO
+      });
+    }
+    child.on('error', (err) => {
+      if (this.child === child) {
+        this.child = null;
+        this.rl = null;
+      }
+      if (this.activeItem) {
+        const cur = this.activeItem;
+        clearTimeout(cur.timer);
+        this.activeItem = null;
+        this.busy = false;
+        cur.reject(new Error(`Falha ao iniciar worker MCP: ${err.message}`));
+      }
+      this._drain();
+    });
     const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
     rl.on('line', (line) => {
       const cur = this.activeItem;
@@ -780,6 +799,12 @@ if (process.argv.includes('--selftest')) {
     });
 } else {
   const server = createServer();
+  const shutdown = () => {
+    mcpWorker.stop();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
   server.listen(PORT, HOST, () => {
     console.log('============================================================');
     console.log('  ONIX OS - Executive Web Security Dashboard (Node.js ESM)');

@@ -301,7 +301,7 @@ def http_headers_audit(url: str, timeout: float = 5.0) -> dict:
     finally:
         try:
             resp.close()
-        except Exception:
+        except OSError:
             pass
 
     present = []

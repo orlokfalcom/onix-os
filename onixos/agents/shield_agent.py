@@ -365,7 +365,7 @@ class ShieldAgent(BaseAgent):
                         remote = cols[2]
                         if not remote.startswith(("127.", "[::1]")):
                             est_ext += 1
-            except Exception:
+            except (OSError, subprocess.SubprocessError):
                 pass
         elif os.path.isfile("/proc/net/tcp"):
             try:

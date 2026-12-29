@@ -216,8 +216,49 @@ class TestCyberDefenseRedTeam(unittest.TestCase):
             ver_bad = verify_incident_bundle(tampered_zip)
             self.assertFalse(ver_bad["ok"])
             self.assertIn("adulterado:ips_status.json", ver_bad["mismatches"])
+
+            # 5) Arquivo extra nao assinado injetado no ZIP e arquivo ZIP corrompido devem ser rejeitados
+            extra_zip = os.path.join(self.tmpdir, "extra_ir.zip")
+            with zipfile.ZipFile(ir_zip, "r") as zin, zipfile.ZipFile(extra_zip, "w") as zout:
+                for name in zin.namelist():
+                    zout.writestr(name, zin.read(name))
+                zout.writestr("injected_fake.txt", b"rogue")
+            ver_extra = verify_incident_bundle(extra_zip)
+            self.assertFalse(ver_extra["ok"])
+            self.assertIn("extra:injected_fake.txt", ver_extra["mismatches"])
+
+            corrupt_zip = os.path.join(self.tmpdir, "not_a_zip.zip")
+            with open(corrupt_zip, "wb") as fh:
+                fh.write(b"NOT_A_REAL_ZIP_PAYLOAD")
+            ver_corrupt = verify_incident_bundle(corrupt_zip)
+            self.assertFalse(ver_corrupt["ok"])
+            self.assertIn("corrompido", ver_corrupt["mismatches"])
+
+            # 6) MCP deve reportar isError=True quando bloqueado por LOCKDOWN-IPS
+            mcp_w = OnixMCPServer(hub, allow_mutations=True)
+            r_lk = mcp_w.handle_request({
+                "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+                "params": {"name": "onix_file_write", "arguments": {"path": os.path.join(self.tmpdir, "lk.txt"), "content": "x"}},
+            })
+            self.assertTrue(r_lk["result"]["isError"])
+            self.assertIn("[LOCKDOWN-IPS]", r_lk["result"]["content"][0]["text"])
         finally:
             hub.shutdown()
+
+    def test_debug_office_formula_circular_index_zero_and_left_zero_regressions(self):
+        from onixos.office.engine import FormulaEngine
+
+        fe = FormulaEngine({"A1": "=A2+1", "A2": "=A1+1", "B1": "10", "B2": "20"})
+        # Referencia circular propaga #CIRC! sem concatenar string ("#CIRC!1")
+        self.assertEqual(fe.evaluate_formula("=A1"), "#CIRC!")
+        # INDICE com linha/coluna 0 deve retornar #REF! (nao cair em index 0/1 por falsy)
+        self.assertEqual(fe.evaluate_formula("=INDICE(B1:B2,0)"), "#REF!")
+        self.assertEqual(fe.evaluate_formula("=INDICE(B1:B2,2)"), 20)
+        # PROCV com coluna 0 deve retornar #VALUE!
+        self.assertEqual(fe.evaluate_formula('=PROCV(10,B1:B2,0)'), "#VALUE!")
+        # ESQUERDA/DIREITA com 0 deve retornar string vazia ""
+        self.assertEqual(fe.evaluate_formula('=ESQUERDA("Onix",0)'), "")
+        self.assertEqual(fe.evaluate_formula('=DIREITA("Onix",0)'), "")
 
 
 if __name__ == "__main__":

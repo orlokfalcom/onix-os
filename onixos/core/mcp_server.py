@@ -339,7 +339,10 @@ class OnixMCPServer:
         act = Action(spec["agent"], spec["verb"], dict(args), description="mcp:" + tname)
         confirm_cb = (lambda _a: True) if self.allow_mutations else (lambda _a: False)
         out = self.hub.router.execute(Intent("mcp:" + tname, "", [act]), confirm_fn=confirm_cb)
-        is_err = any(tok in out for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]"))
+        is_err = any(
+            tok in out
+            for tok in ("[ERRO]", "[NEGADO]", "[CANCELADO]", "[ISOLADO]", "[LOCKDOWN-IPS]", "[LOCKDOWN-RANSOMWARE]")
+        )
         return self._ok(req_id, {
             "isError": is_err,
             "content": [{"type": "text", "text": out}],

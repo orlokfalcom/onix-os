@@ -124,46 +124,60 @@ def verify_incident_bundle(zip_path: str, expected_public_key_hex: str = "") -> 
         return {"ok": False, "error": "pacote forense nao encontrado: %s" % target, "checked": 0, "mismatches": []}
 
     mismatches = []
-    with zipfile.ZipFile(target, "r") as zf:
-        infos = zf.infolist()
-        if len(infos) > MAX_IR_ZIP_ENTRIES:
-            return {"ok": False, "error": "pacote rejeitado (excesso de entradas)", "checked": 0, "mismatches": []}
-        total_uncomp = 0
-        for info in infos:
-            norm = info.filename.replace("\\", "/")
-            if norm.startswith("/") or ".." in norm.split("/"):
-                return {"ok": False, "error": "ZipSlip detectado no pacote forense: %s" % info.filename, "checked": 0, "mismatches": []}
-            total_uncomp += info.file_size
-            if total_uncomp > MAX_IR_ZIP_UNCOMPRESSED:
-                return {"ok": False, "error": "ZipBomb detectado no pacote forense", "checked": 0, "mismatches": []}
+    try:
+        with zipfile.ZipFile(target, "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_IR_ZIP_ENTRIES:
+                return {"ok": False, "error": "pacote rejeitado (excesso de entradas)", "checked": 0, "mismatches": []}
+            total_uncomp = 0
+            for info in infos:
+                norm = info.filename.replace("\\", "/")
+                if norm.startswith("/") or ".." in norm.split("/"):
+                    return {"ok": False, "error": "ZipSlip detectado no pacote forense: %s" % info.filename, "checked": 0, "mismatches": []}
+                total_uncomp += info.file_size
+                if total_uncomp > MAX_IR_ZIP_UNCOMPRESSED:
+                    return {"ok": False, "error": "ZipBomb detectado no pacote forense", "checked": 0, "mismatches": []}
 
-        if "manifest_signed.json" not in zf.namelist():
-            return {"ok": False, "error": "manifest_signed.json ausente no pacote", "checked": 0, "mismatches": []}
+            names_in_zip = set(zf.namelist())
+            if "manifest_signed.json" not in names_in_zip:
+                return {"ok": False, "error": "manifest_signed.json ausente no pacote", "checked": 0, "mismatches": []}
 
-        signed = json.loads(zf.read("manifest_signed.json").decode("utf-8"))
-        sig_ok, sig_msg = verify_manifest(
-            signed, expected_public_key_hex=(expected_public_key_hex or None)
-        )
-        if not sig_ok:
-            return {
-                "ok": False,
-                "error": "assinatura Ed25519 invalida: %s" % sig_msg,
-                "signature_ok": False,
-                "checked": 0,
-                "mismatches": ["manifest_signed.json"],
-            }
+            signed = json.loads(zf.read("manifest_signed.json").decode("utf-8"))
+            sig_ok, sig_msg = verify_manifest(
+                signed, expected_public_key_hex=(expected_public_key_hex or None)
+            )
+            if not sig_ok:
+                return {
+                    "ok": False,
+                    "error": "assinatura Ed25519 invalida: %s" % sig_msg,
+                    "signature_ok": False,
+                    "checked": 0,
+                    "mismatches": ["manifest_signed.json"],
+                }
 
-        payload = signed.get("payload") or {}
-        files_map = payload.get("files_sha256") or {}
-        checked = 0
-        for fname, exp_sha in sorted(files_map.items()):
-            if fname not in zf.namelist():
-                mismatches.append("ausente:%s" % fname)
-                continue
-            actual_sha = _sha256_bytes(zf.read(fname))
-            checked += 1
-            if actual_sha != exp_sha:
-                mismatches.append("adulterado:%s" % fname)
+            payload = signed.get("payload") or {}
+            files_map = payload.get("files_sha256") or {}
+            expected_names = set(files_map.keys()) | {"manifest_signed.json"}
+            for extra in sorted(names_in_zip - expected_names):
+                mismatches.append("extra:%s" % extra)
+
+            checked = 0
+            for fname, exp_sha in sorted(files_map.items()):
+                if fname not in names_in_zip:
+                    mismatches.append("ausente:%s" % fname)
+                    continue
+                actual_sha = _sha256_bytes(zf.read(fname))
+                checked += 1
+                if actual_sha != exp_sha:
+                    mismatches.append("adulterado:%s" % fname)
+    except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, UnicodeDecodeError, OSError) as exc:
+        return {
+            "ok": False,
+            "error": "pacote forense corrompido ou invalido: %s" % exc,
+            "signature_ok": False,
+            "checked": 0,
+            "mismatches": ["corrompido"],
+        }
 
     return {
         "ok": len(mismatches) == 0 and checked > 0,

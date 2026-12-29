@@ -491,6 +491,8 @@ class StubCore(AICore):
         elif cmd in ("cerebro", "brain", "onix-ia", "onixia", "connectoma", "16d"):
             intent.reply = "Consultando Onix IA (16D / 512 camadas)..."
             intent.actions.append(Action("system", "brain_status", {}, description="status Onix IA 16D"))
+        elif cmd in ("pensar", "lembrar", "memorizar", "calcular", "consolidar", "contexto"):
+            intent.reply = "[INFO] Comando cognitivo '%s' requer nucleo Onix IA ativo (desative --strict para modo 16D completo)." % cmd
         elif cmd in ("hub", "integracao", "ecossistema"):
             fmt = "json" if rest.strip().lower() == "json" else "text"
             intent.reply = "Consultando Hub Unificado do Onix OS (%s)..." % fmt

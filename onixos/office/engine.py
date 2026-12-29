@@ -813,8 +813,14 @@ class FormulaEngine:
         if fn in ("INDEX", "INDICE"):
             if len(args) < 2:
                 return "#REF!"
-            r_idx = int(_to_number(args[1]) or 1) - 1
-            c_idx = int(_to_number(args[2]) or 1) - 1 if len(args) > 2 else 0
+            raw_r = _to_number(args[1])
+            raw_c = _to_number(args[2]) if len(args) > 2 else 1.0
+            if raw_r is None or raw_c is None:
+                return "#VALUE!"
+            r_idx = int(raw_r) - 1
+            c_idx = int(raw_c) - 1
+            if r_idx < 0 or c_idx < 0:
+                return "#REF!"
             if isinstance(args[0], RangeMatrix):
                 rows = args[0].rows
                 if 0 <= r_idx < len(rows) and 0 <= c_idx < len(rows[r_idx]):
@@ -913,7 +919,10 @@ class FormulaEngine:
                 return "#N/D"
             needle = args[0]
             table = args[1].rows
-            col_i = int(_to_number(args[2]) or 1) - 1
+            raw_col = _to_number(args[2])
+            if raw_col is None or int(raw_col) < 1:
+                return "#VALUE!"
+            col_i = int(raw_col) - 1
             for row in table:
                 if row and _values_equal(row[0], needle):
                     if 0 <= col_i < len(row):
@@ -1005,11 +1014,13 @@ class FormulaEngine:
             return " ".join(str(args[0]).split()) if args else ""
         if fn in ("LEFT", "ESQUERDA"):
             s = str(args[0]) if args else ""
-            n = int(_to_number(args[1]) or 1) if len(args) > 1 else 1
+            raw_n = _to_number(args[1]) if len(args) > 1 else 1.0
+            n = int(raw_n) if raw_n is not None else 1
             return s[:max(0, n)]
         if fn in ("RIGHT", "DIREITA"):
             s = str(args[0]) if args else ""
-            n = int(_to_number(args[1]) or 1) if len(args) > 1 else 1
+            raw_n = _to_number(args[1]) if len(args) > 1 else 1.0
+            n = int(raw_n) if raw_n is not None else 1
             return s[-n:] if n > 0 else ""
         if fn == "CONCAT":
             return "".join(str(v) for v in _flatten_all(args))
@@ -1028,7 +1039,10 @@ class FormulaEngine:
                 return False
             raise ValueError("identificador nao suportado: %s" % node.id)
         if isinstance(node, ast.UnaryOp):
-            val = _to_number(self._eval_node(node.operand, visiting)) or 0.0
+            raw_v = self._eval_node(node.operand, visiting)
+            if isinstance(raw_v, str) and raw_v.startswith("#") and (raw_v.endswith("!") or raw_v == "#N/D"):
+                return raw_v
+            val = _to_number(raw_v) or 0.0
             if isinstance(node.op, ast.UAdd):
                 return +val
             if isinstance(node.op, ast.USub):
@@ -1036,7 +1050,11 @@ class FormulaEngine:
             raise ValueError("operador unario nao permitido")
         if isinstance(node, ast.BinOp):
             left = self._eval_node(node.left, visiting)
+            if isinstance(left, str) and left.startswith("#") and (left.endswith("!") or left == "#N/D"):
+                return left
             right = self._eval_node(node.right, visiting)
+            if isinstance(right, str) and right.startswith("#") and (right.endswith("!") or right == "#N/D"):
+                return right
             if isinstance(node.op, ast.Add) and (isinstance(left, str) or isinstance(right, str)):
                 return str(left) + str(right)
             ln = _to_number(left)
