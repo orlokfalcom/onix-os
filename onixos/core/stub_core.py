@@ -588,7 +588,35 @@ class StubCore(AICore):
             intent.actions.append(Action("system", "pqc_status", {}, description="postura PQC"))
         elif cmd in ("slsa", "in-toto"):
             intent.reply = "Emitindo atestacao in-toto Statement v1 + SLSA Provenance v1.0..."
-            intent.actions.append(Action("system", "slsa_attest", {}, description="atestacao SLSA in-toto"))
+            intent.actions.append(Action("system", "slsa_attest", {"path": rest.strip()}, description="atestacao SLSA in-toto"))
+        elif cmd in ("sandbox", "wasi", "microvm"):
+            intent.reply = "Inspecionando Onix Sandbox Runtime (MicroVM / WASI / OS Jail)..."
+            intent.actions.append(Action("system", "sandbox_status", {}, description="status Sandbox Runtime"))
+        elif cmd in ("hwkey", "tee", "tpm", "dpapi"):
+            do_test = rest.strip().lower() in ("test", "teste", "seal-test", "selftest")
+            intent.reply = "Auditando Hardware Keystore (DPAPI / TPM 2.0) & Confidential Computing TEE..."
+            intent.actions.append(Action("system", "hw_security", {"test_seal": do_test}, description="hardware keystore & TEE"))
+        elif cmd in ("formal-verify", "verificar-formal", "sel4-verify"):
+            intent.reply = "Executando Formal Policy Model Checker (5 invariantes Zero-Trust)..."
+            intent.actions.append(Action("system", "formal_verify", {}, description="verificacao formal de politicas"))
+        elif cmd in ("llm", "ollama", "ia-local"):
+            lp = rest.split(None, 1)
+            lsub = lp[0].lower() if lp else "status"
+            if lsub in ("status", "modelos", "models"):
+                intent.reply = "Consultando LocalAIBridge (Ollama / llama.cpp / Whisper / Kokoro)..."
+                intent.actions.append(Action("system", "llm_bridge", {}, description="status LocalAIBridge"))
+            elif lsub in ("perguntar", "ask", "query") and len(lp) > 1:
+                intent.reply = "Consultando IA local sob guarda DLP + D8..."
+                intent.actions.append(Action("system", "llm_bridge", {"prompt": lp[1].strip()}, description="consulta LocalAIBridge"))
+            else:
+                intent.reply = "Consultando IA local sob guarda DLP + D8..."
+                intent.actions.append(Action("system", "llm_bridge", {"prompt": rest}, description="consulta LocalAIBridge"))
+        elif cmd in ("p2p-sync", "p2p"):
+            intent.reply = "Consultando Onix P2P LAN Sync Daemon (Ed25519 + SAS)..."
+            intent.actions.append(Action("system", "p2p_sync_status", {"peer_pub": rest.strip()}, description="status P2P LAN Sync"))
+        elif cmd in ("amnesic", "tails", "tails-mode"):
+            intent.reply = "Consultando modo Amnesico (RAM-only / wipe 3-passos)..."
+            intent.actions.append(Action("system", "amnesic_status", {}, description="status modo amnesico"))
         elif cmd in ("sigma", "sigmahq"):
             lim_s = int(rest.split()[0]) if rest and rest.split()[0].isdigit() else 50
             intent.reply = "Executando SigmaHQ Detection Engine nos ultimos %d eventos..." % lim_s

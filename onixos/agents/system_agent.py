@@ -244,6 +244,12 @@ class SystemAgent(BaseAgent):
         "a2a_card",
         "pqc_status",
         "slsa_attest",
+        "sandbox_status",
+        "hw_security",
+        "formal_verify",
+        "llm_bridge",
+        "p2p_sync_status",
+        "amnesic_status",
         "mcp_status",
     }
 
@@ -927,3 +933,67 @@ class SystemAgent(BaseAgent):
             return "[OK] Branch '%s' descartado." % name if ok else "[INFO] Branch '%s' nao encontrado." % name
         except Exception as exc:
             return "[ERRO] %s" % exc
+
+    def do_sandbox_status(self) -> str:
+        from onixos.security.sandbox_runtime import format_sandbox_status
+
+        return format_sandbox_status()
+
+    def do_hw_security(self, test_seal: bool = False) -> str:
+        from onixos.security.hw_keystore import (
+            format_hardware_security_report,
+            seal_to_os_keystore,
+            unseal_from_os_keystore,
+        )
+
+        out = format_hardware_security_report()
+        if test_seal:
+            env = seal_to_os_keystore(b"onix-hw-selftest-token", purpose="onix-doctor-seal")
+            dec = unseal_from_os_keystore(env)
+            ok = dec == b"onix-hw-selftest-token"
+            out += "\n  Teste Selagem   : [%s] backend=%s" % ("OK" if ok else "FAIL", env["backend"])
+        return out
+
+    def do_formal_verify(self) -> str:
+        from onixos.security.policy_verifier import format_formal_verification
+
+        return format_formal_verification(agents_dict=self.agents_ref)
+
+    def do_llm_bridge(self, prompt: str = "", model: str = "") -> str:
+        from onixos.brain.local_llm_bridge import LocalAIBridge
+
+        bridge = LocalAIBridge()
+        q = str(prompt or "").strip()
+        if not q:
+            return bridge.format_status(probe_http=False)
+        res = bridge.query(q, model=model)
+        if not res.get("ok"):
+            return str(res.get("error") or "[ERRO] falha no LocalAIBridge")
+        return "[LocalAIBridge | backend=%s | DLP=%d redacao(oes) | D8=%s]\n%s" % (
+            res.get("backend", "?"),
+            int(res.get("dlp_redactions", 0)),
+            res.get("output_d8_risk", "BAIXO"),
+            res.get("reply", ""),
+        )
+
+    def do_p2p_sync_status(self, peer_pub: str = "") -> str:
+        from onixos.security.sync_bundle import generate_sas_code
+
+        tt = self._get_time_travel()
+        _, local_pub = tt._load_or_create_keypair()
+        lines = [
+            "=== Onix P2P LAN Sync Daemon (Zero-Server E2EE + Ed25519 + SAS) ===",
+            "  Chave Local Ed25519 : %s" % local_pub,
+            "  Protocolo           : onix-p2p-sync/2.0 (challenge-response + anti-replay nonce + SHA-256)",
+        ]
+        if str(peer_pub or "").strip():
+            sas = generate_sas_code(local_pub, str(peer_pub).strip())
+            lines.append("  Codigo SAS Pareado  : %s" % sas)
+        else:
+            lines.append("  Dica                : use 'p2p-sync <peer_pubkey_hex>' para calcular o codigo SAS.")
+        return "\n".join(lines)
+
+    def do_amnesic_status(self) -> str:
+        from onixos.security.amnesic_mode import format_amnesic_status
+
+        return format_amnesic_status()

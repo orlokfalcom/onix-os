@@ -234,6 +234,34 @@ MCP_TOOLS_SPEC = (
             "properties": {"limit": {"type": "integer"}, "command": {"type": "string"}},
         },
     },
+    {
+        "name": "onix_sandbox_status",
+        "description": "Inspeciona backends de isolamento multi-camada (MicroVM / WASI / OS Jail / Stdlib).",
+        "agent": "system",
+        "verb": "sandbox_status",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_hw_attest",
+        "description": "Inspeciona Hardware Keystore (Windows DPAPI / TPM 2.0 / Keychain) e Confidential Computing TEE.",
+        "agent": "system",
+        "verb": "hw_security",
+        "inputSchema": {"type": "object", "properties": {"test_seal": {"type": "boolean"}}},
+    },
+    {
+        "name": "onix_formal_verify",
+        "description": "Executa verificacao formal exaustiva das 5 invariantes de seguranca do kernel Zero-Trust (estilo seL4).",
+        "agent": "system",
+        "verb": "formal_verify",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_llm_status",
+        "description": "Consulta a ponte LocalAIBridge (Ollama / llama.cpp / Whisper / Kokoro) protegida por DLP + D8.",
+        "agent": "system",
+        "verb": "llm_bridge",
+        "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string"}, "model": {"type": "string"}}},
+    },
 )
 
 MCP_RESOURCES_SPEC = (

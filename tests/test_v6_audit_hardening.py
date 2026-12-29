@@ -330,8 +330,10 @@ class TestV6AuditHardening(unittest.TestCase):
 
         # 4) Web Spatial Shell CSP & DOM ID integrity check
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        html = open(os.path.join(root, "web-dashboard", "index.html"), "r", encoding="utf-8").read()
-        js = open(os.path.join(root, "web-dashboard", "app.js"), "r", encoding="utf-8").read()
+        with open(os.path.join(root, "web-dashboard", "index.html"), "r", encoding="utf-8") as fh:
+            html = fh.read()
+        with open(os.path.join(root, "web-dashboard", "app.js"), "r", encoding="utf-8") as fh:
+            js = fh.read()
         self.assertEqual(len(re.findall(r"\bstyle\s*=", html)), 0)
         self.assertEqual(len(re.findall(r"\bon[a-z]+\s*=", html)), 0)
         html_ids = set(re.findall(r'id="([^"]+)"', html))

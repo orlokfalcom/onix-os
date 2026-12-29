@@ -135,6 +135,11 @@ def main(argv=None) -> int:
         help="inicia worker persistente JSON-lines para execucao ultrarrapida (<15ms) pelo Web HUD",
     )
     parser.add_argument(
+        "--amnesic",
+        action="store_true",
+        help="inicia sessao efemera estilo Tails (RAM/tmpfs) com zeragem 3-passos ao sair",
+    )
+    parser.add_argument(
         "--selftest",
         action="store_true",
         help="roda a bateria completa de testes",
@@ -148,7 +153,16 @@ def main(argv=None) -> int:
     if args.selftest:
         return run_selftest()
 
-    config = Config.from_file(args.config_path) if args.config_path else Config()
+    amnesic_session = None
+    if args.amnesic:
+        from onixos.security.amnesic_mode import AmnesicSession
+
+        amnesic_session = AmnesicSession()
+        config = amnesic_session.build_config(
+            base_config=Config.from_file(args.config_path) if args.config_path else Config()
+        )
+    else:
+        config = Config.from_file(args.config_path) if args.config_path else Config()
     if args.jail_dirs:
         config.file_jail_roots = [
             os.path.realpath(os.path.expanduser(d)) for d in args.jail_dirs if d.strip()
@@ -252,6 +266,8 @@ def main(argv=None) -> int:
             return 0
         finally:
             core.shutdown()
+            if amnesic_session is not None:
+                amnesic_session.wipe()
 
     if args.mcp or args.mcp_once:
         from onixos.core.mcp_server import OnixMCPServer
@@ -272,6 +288,8 @@ def main(argv=None) -> int:
             return srv.serve_stdio()
         finally:
             core.shutdown()
+            if amnesic_session is not None:
+                amnesic_session.wipe()
 
     if args.doctor:
         try:
@@ -280,6 +298,8 @@ def main(argv=None) -> int:
             return 1 if "[FAIL]" in out else 0
         finally:
             core.shutdown()
+            if amnesic_session is not None:
+                amnesic_session.wipe()
 
     if args.exec_cmd is not None:
         cmd_text = sys.stdin.read().strip() if args.exec_cmd == "-" else args.exec_cmd
@@ -326,6 +346,8 @@ def main(argv=None) -> int:
             return 2 if (args.strict and has_failure) else 0
         finally:
             core.shutdown()
+            if amnesic_session is not None:
+                amnesic_session.wipe()
 
     if args.office:
         from onixos.office.gui_app import run_standalone_office
@@ -334,6 +356,8 @@ def main(argv=None) -> int:
             return run_standalone_office(config)
         finally:
             core.shutdown()
+            if amnesic_session is not None:
+                amnesic_session.wipe()
 
     if args.gui:
         return OnixDesktop(config, core, origin, router, prompt_engine=prompt_engine).run()

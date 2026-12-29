@@ -1,0 +1,84 @@
+name: Onix OS Native Release Build (C11 + Rust + C# + Portable .pyz + SLSA)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux Native FFI (C11 + Rust + .pyz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build C11 Sandbox (Seccomp-BPF + Landlock ABI v6)
+        run: make -C native/onix-sandbox-c
+      - name: Build Rust Guard FFI
+        run: |
+          if command -v cargo >/dev/null 2>&1; then
+            cargo build --release --manifest-path native/onix-guard-rs/Cargo.toml
+            cargo test --manifest-path native/onix-guard-rs/Cargo.toml
+          fi
+      - name: Build Portable .pyz & SLSA Provenance
+        run: |
+          mkdir -p release-artifacts
+          python3 install_onix_standalone.py --build-zipapp release-artifacts/onix-os-portable.pyz
+          cp native/onix-sandbox-c/libonix_sandbox.so release-artifacts/ || true
+          cp native/onix-guard-rs/target/release/libonix_guard.so release-artifacts/ || true
+          sha256sum release-artifacts/* > release-artifacts/SHA256SUMS.linux.txt
+          python3 main.py --exec "slsa" > release-artifacts/SLSA_PROVENANCE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onix-linux-native
+          path: release-artifacts/
+
+  build-windows:
+    name: Build Windows Native Guard (C# + Rust)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build C# WinGuard
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          $csc = Get-ChildItem -Path "C:\Windows\Microsoft.NET\Framework64" -Filter "csc.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($csc) {
+            & $csc.FullName /nologo /optimize+ /out:release-artifacts\onix-win-guard.exe native\onix-win-guard-cs\OnixWinGuard.cs
+            .\release-artifacts\onix-win-guard.exe --version
+          }
+      - name: Build Rust Guard DLL
+        shell: pwsh
+        run: |
+          if (Get-Command cargo -ErrorAction SilentlyContinue) {
+            cargo build --release --manifest-path native/onix-guard-rs/Cargo.toml
+            Copy-Item native\onix-guard-rs\target\release\onix_guard.dll release-artifacts\ -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onix-windows-native
+          path: release-artifacts/
+
+  build-macos:
+    name: Build macOS Native FFI (C11 + Rust)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build C11 & Rust dylibs
+        run: |
+          mkdir -p release-artifacts
+          cc -O2 -shared -fPIC native/onix-sandbox-c/onix_sandbox.c -o release-artifacts/libonix_sandbox.dylib
+          if command -v cargo >/dev/null 2>&1; then
+            cargo build --release --manifest-path native/onix-guard-rs/Cargo.toml
+            cp native/onix-guard-rs/target/release/libonix_guard.dylib release-artifacts/ || true
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onix-macos-native
+          path: release-artifacts/

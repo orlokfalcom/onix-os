@@ -55,6 +55,10 @@ LOCKDOWN_SAFE_VERBS = frozenset({
     "a2a_card",
     "pqc_status",
     "slsa_attest",
+    "sandbox_status",
+    "hw_security",
+    "formal_verify",
+    "amnesic_status",
     "quarantine_status",
     "quarantine_release",
 })

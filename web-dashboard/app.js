@@ -332,11 +332,17 @@
     { label: 'Conformidade Internacional — NIST SP 800-207 / OWASP / ISO 27001 / CIS v8', cmd: 'compliance' },
     { label: 'Plano Executivo CISO — @auditoria-executiva', cmd: '@auditoria-executiva' },
     { label: 'Time-Travel Engine — Linha do Tempo (Diff / Proof / Rollback)', cmd: 'timeline' },
-    { label: 'MCP Zero-Trust Kernel — 28 Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'MCP Zero-Trust Kernel — 32 Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'Sandbox Multi-Camada (MicroVM / WASI / OS Jail)', cmd: 'sandbox' },
+    { label: 'Hardware Keystore (Windows DPAPI / TPM 2.0 / TEE)', cmd: 'hwkey test' },
+    { label: 'Verificação Formal seL4 (5 Invariantes Zero-Trust)', cmd: 'formal-verify' },
+    { label: 'Local AI Bridge (Ollama / llama.cpp / Whisper / DLP)', cmd: 'llm' },
+    { label: 'P2P LAN Sync E2EE (Ed25519 + SAS)', cmd: 'p2p-sync' },
+    { label: 'Modo Amnésico (Tails RAM-Only / Wipe 3-Passos)', cmd: 'amnesic' },
     { label: 'SystemWatchdog — 6 Invariantes (Audit + SMF + Veriexec + Time-Travel)', cmd: 'watchdog' },
     { label: 'Plan 9 9P: /onix/compliance (Score Frameworks)', cmd: '9p /onix/compliance' },
     { label: 'Plan 9 9P: /onix/timeline (Checkpoints Reversíveis)', cmd: '9p /onix/timeline' },
-    { label: 'Ecossistema Universal das 20 Ferramentas (NATIVE + STDLIB)', cmd: 'ferramentas' },
+    { label: 'Ecossistema Universal das 25+ Ferramentas (NATIVE + STDLIB)', cmd: 'ferramentas' },
     { label: 'Portabilidade Universal Multi-SO & Standalone', cmd: 'plataforma' },
     { label: 'Trivy: Auditoria Supply-Chain, SBOM & Containerfile', cmd: 'trivy' },
     { label: 'Nushell: Tabela Estruturada de Ferramentas (nu tools)', cmd: 'nu tools' },
@@ -480,6 +486,7 @@
   // Web Onix Office Pro Modal
   const officeBackdrop = document.getElementById('office-backdrop');
   const officeOut = document.getElementById('office-output');
+  const officeSvgStage = document.getElementById('office-svg-stage');
   const officeForm = document.getElementById('office-formula-form');
   const officeInput = document.getElementById('office-formula-input');
 
@@ -520,7 +527,43 @@
     if (e.target === officeBackdrop) closeOfficeModal();
   });
   document.querySelectorAll('.office-quick').forEach((btn) => {
-    btn.addEventListener('click', () => runOfficeCmd(btn.dataset.ocmd));
+    btn.addEventListener('click', () => {
+      if (officeSvgStage) officeSvgStage.classList.add('hidden');
+      runOfficeCmd(btn.dataset.ocmd);
+    });
+  });
+  document.getElementById('btn-office-chart')?.addEventListener('click', async () => {
+    if (!officeOut) return;
+    officeOut.textContent = 'Gerando gráfico SVG nativo do Benchmark SOs...';
+    try {
+      const res = await fetch('/api/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+        body: JSON.stringify({
+          command: 'office chart docs/benchmark_sistemas_operacionais.onixsheet A G bar',
+          mode: modeEl.value,
+          domain: domainEl ? domainEl.value : 'work',
+          role: roleEl ? roleEl.value : 'operator',
+          dryRun: false,
+        }),
+      });
+      const data = await res.json();
+      const rawSvg = String(data.output || '').trim();
+      if (officeSvgStage && rawSvg.startsWith('<svg')) {
+        const docSvg = new DOMParser().parseFromString(rawSvg, 'image/svg+xml');
+        const svgEl = docSvg.documentElement;
+        if (svgEl && svgEl.tagName.toLowerCase() === 'svg') {
+          svgEl.querySelectorAll('script, foreignObject').forEach((n) => n.remove());
+          officeSvgStage.replaceChildren(document.importNode(svgEl, true));
+          officeSvgStage.classList.remove('hidden');
+          officeOut.textContent = '[OK] Gráfico SVG renderizado com sanitização XML (Zero-Trust).';
+          return;
+        }
+      }
+      officeOut.textContent = rawSvg || data.error || '(sem grafico)';
+    } catch (err) {
+      officeOut.textContent = `[ERRO] ${err.message}`;
+    }
   });
   officeForm?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -768,8 +811,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v6.0.0 // WORKER <15ms, SSE, A2A, SPIFFE, SLSA & MCP (28)\n' +
-    '  Dica: Ctrl+K Command Palette | MITRE | SigmaHQ | PQC | 16D Canvas.\n' +
+    '  ONIX OS v6.0.0 // WORKER <15ms, WASI, DPAPI/TEE, seL4 & MCP (32)\n' +
+    '  Dica: Ctrl+K Command Palette | Formal Verify | Local AI | HITL.\n' +
     '====================================================================\n'
   );
   refreshReport();

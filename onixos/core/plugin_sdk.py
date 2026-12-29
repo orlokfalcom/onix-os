@@ -115,6 +115,15 @@ class SignedPluginRegistry:
     def list_plugins(self) -> list:
         return [{k: v for k, v in rec.items() if k != "handler"} for rec in self._plugins.values()]
 
+    def execute_plugin_wasm(self, plugin_id: str, wasm_path: str, ro_dir: str = "", args: list = None, config=None) -> dict:
+        """Executa modulo WASI (.wasm) de um plugin ja verificado e registrado em sandbox estrita."""
+        pid = str(plugin_id or "").strip().lower()
+        if pid not in self._plugins:
+            raise PermissionError("[NEGADO] plugin '%s' nao esta registrado ou nao foi verificado em Ed25519" % pid)
+        from onixos.security.sandbox_runtime import run_wasm_module
+
+        return run_wasm_module(wasm_path, ro_dir=ro_dir, args=args, config=config)
+
     def format_status(self) -> str:
         items = self.list_plugins()
         lines = [

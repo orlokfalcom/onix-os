@@ -133,6 +133,12 @@
           <button class="rail-btn" data-cmd="a2a">A2A Signed Agent Card &amp; SPIFFE</button>
           <button class="rail-btn" data-cmd="slsa">in-toto / SLSA v1 Provenance (DSSE)</button>
           <button class="rail-btn" data-cmd="pqc">Postura Pós-Quântica (FIPS 203/204)</button>
+          <button class="rail-btn" data-cmd="sandbox">Sandbox Multi-Camada (MicroVM / WASI)</button>
+          <button class="rail-btn" data-cmd="hwkey test">Hardware Keystore (DPAPI / TPM / TEE)</button>
+          <button class="rail-btn" data-cmd="formal-verify">Verificação Formal seL4 (5 Invariantes)</button>
+          <button class="rail-btn" data-cmd="llm">Local AI Bridge (Ollama / Whisper / DLP)</button>
+          <button class="rail-btn" data-cmd="p2p-sync">P2P LAN Sync E2EE (Ed25519 + SAS)</button>
+          <button class="rail-btn" data-cmd="amnesic">Modo Amnésico (Tails RAM-Only / Wipe)</button>
           <button class="rail-btn" data-cmd="chaos-drill">Purple Team Chaos Drill (MTTD/MTTR)</button>
           <button class="rail-btn" data-cmd="merkle">Âncora Merkle SHA-256 + Ed25519</button>
           <button class="rail-btn" data-cmd="plugins">Signed Plugin SDK (Ed25519)</button>
@@ -146,7 +152,7 @@
           <button class="rail-btn" data-cmd="compliance">Conformidade (NIST / OWASP / ISO / CIS)</button>
           <button class="rail-btn" data-cmd="@auditoria-executiva">Plano: @auditoria-executiva (CISO)</button>
           <button class="rail-btn" data-cmd="timeline">Time-Travel: Linha do Tempo &amp; Diff/Undo</button>
-          <button class="rail-btn" data-cmd="mcp">Servidor &amp; Sandbox MCP (28 Tools)</button>
+          <button class="rail-btn" data-cmd="mcp">Servidor &amp; Sandbox MCP (32 Tools)</button>
           <button class="rail-btn" id="btn-test-mcp-live" type="button">Testar MCP Live (POST /mcp JSON-RPC)</button>
           <button class="rail-btn" data-cmd="9p /onix/compliance">9P: /onix/compliance (Frameworks)</button>
           <button class="rail-btn" data-cmd="9p /onix/timeline">9P: /onix/timeline (Checkpoints)</button>
@@ -289,9 +295,11 @@
       <div class="office-actions">
         <button class="btn-ghost office-quick" data-ocmd="office calc docs/benchmark_sistemas_operacionais.onixsheet" type="button">Abrir Benchmark SOs</button>
         <button class="btn-ghost office-quick" data-ocmd="office pivot docs/benchmark_sistemas_operacionais.onixsheet H G" type="button">Pivot por Tier (H/G)</button>
+        <button class="btn-ghost" id="btn-office-chart" type="button">Gráfico SVG (Benchmark)</button>
         <button class="btn-ghost office-quick" data-ocmd="office ia media coluna G" type="button">IA: Gerar Fórmula</button>
         <button class="btn-ghost office-quick" data-ocmd="office status" type="button">Status Office Pro</button>
       </div>
+      <div id="office-svg-stage" class="office-svg-stage hidden"></div>
       <form id="office-formula-form" class="cmd-bar">
         <span class="prompt">fx=</span>
         <input id="office-formula-input" type="text" autocomplete="off" value='=SECONJUNTO(9.3>=9,"ELITE",9.3>=7,"ALTO",1,"BASE")' placeholder="Digite uma formula Calc (ex.: =DIAS(2026-12-31,2026-01-01) ou =TEXTO(1234.5,0.00))" />
