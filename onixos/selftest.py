@@ -1542,7 +1542,7 @@ def run_selftest() -> int:
                 and smf_after_fault >= 1
                 and "PledgeUnveilGuard" in o_9p_pl
                 and "DTrace Dynamic Probes" in o_9p_dt
-                and "total=10" in o_doc10
+                and "total=11" in o_doc10
                 and "Veriexec / SSV SHA-256" in o_doc10
                 and "TCB / SMF / Brain 16D" in o_doc10
                 and "Atestacao Remota Ed25519" in o_ux_plan
@@ -1853,7 +1853,7 @@ def run_selftest() -> int:
                 and tamper_rejected
                 and s_dec["db_pass"] == "s3cr3t"
                 and wav.startswith(b"RIFF")
-                and "Ecossistema Universal Onix OS v4.0" in o_eco
+                and "Ecossistema Universal Onix OS" in o_eco
                 and "Portabilidade Universal Multi-SO" in o_plat
                 and "ONIX_UPX_Packer" in o_yara_bad
                 and "ONIX_PromptInjection_Payload" in o_yara_bad
@@ -1957,7 +1957,77 @@ def run_selftest() -> int:
 
         check("v3.2 SystemWatchdog Auto-Heal, Brain REM/Context/NER, Executive HTML Report & BRAIN Desktop App", t_v32_watchdog_autoheal_rem_context_ner_and_html_report)
         check("v4.0 Universal OS (20+ Tools Native/Stdlib, Multi-SO Compat, YARA/Trivy/age/SOPS/rg/nu/Voice D7 & Standalone .pyz)", t_v40_universal_20_tools_platform_compat_and_standalone_installer)
+        def t_v51_timetravel_chain_verify_diff_proof_watchdog6_and_mcp16():
+            from onixos.core.mcp_server import OnixMCPServer
+            from onixos.core.system_hub import OnixSystemHub
+
+            td_51 = os.path.join(tmpdir_root, "v51_upgrades")
+            os.makedirs(td_51, exist_ok=True)
+            c51 = Config(
+                audit_log_path=os.path.join(td_51, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_51, "f.json"),
+                canary_db_path=os.path.join(td_51, "c.json"),
+                file_jail_roots=[td_51],
+            )
+            hub = OnixSystemHub.boot(c51)
+            try:
+                f_doc = os.path.join(td_51, "spec.txt")
+                with open(f_doc, "w", encoding="utf-8") as fh:
+                    fh.write("linha1_original\nlinha2_comum\n")
+                hub.run("escrever %s : linha1_alterada" % f_doc, confirm_fn=lambda _a: True)
+                wr = [s for s in hub.time_travel.list_steps(limit=10) if s["verb"] == "write"][-1]
+
+                # 1) Diff real pre/pos + Prova Ed25519 via CLI
+                _, o_diff = hub.run("diff %s" % wr["step_id"])
+                _, o_proof = hub.run("proof %s" % wr["step_id"])
+
+                # 2) Watchdog 6 invariantes + Doctor 11 pilares
+                wd_rep = hub.run_watchdog(auto_heal=True)
+                _, o_doc11 = hub.run("sistema doctor")
+
+                # 3) MCP 16 tools + resources/templates/list + stats
+                mcp = OnixMCPServer(hub, allow_mutations=False)
+                r_list = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+                r_tpl = mcp.handle_request({"jsonrpc": "2.0", "id": 2, "method": "resources/templates/list"})
+                r_mdiff = mcp.handle_request({
+                    "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                    "params": {"name": "onix_time_diff", "arguments": {"step_id": wr["step_id"]}},
+                })
+                r_mproof = mcp.handle_request({
+                    "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                    "params": {"name": "onix_time_proof", "arguments": {"step_id": wr["step_id"]}},
+                })
+
+                # 4) Verificacao de cadeia detecta adulteracao real em timeline.jsonl
+                ok_before, _, _ = hub.time_travel.verify_chain()
+                with open(hub.time_travel.timeline_path, "r", encoding="utf-8") as fh:
+                    raw_tl = fh.read()
+                with open(hub.time_travel.timeline_path, "w", encoding="utf-8") as fh:
+                    fh.write(raw_tl.replace("ALLOW", "TAMPER", 1))
+                ok_after, _, msg_after = hub.time_travel.verify_chain()
+
+                return (
+                    "-linha1_original" in o_diff
+                    and "+linha1_alterada" in o_diff
+                    and "Verificacao : VALIDA" in o_proof
+                    and len(wd_rep["checks"]) == 6
+                    and any(n == "time_travel_chain" and st == "PASS" for n, st, _ in wd_rep["checks"])
+                    and "total=11" in o_doc11
+                    and "Time-Travel & MCP" in o_doc11
+                    and len(r_list["result"]["tools"]) >= 16
+                    and len(r_tpl["result"]["resourceTemplates"]) >= 1
+                    and "+linha1_alterada" in r_mdiff["result"]["content"][0]["text"]
+                    and "Verificacao : VALIDA" in r_mproof["result"]["content"][0]["text"]
+                    and mcp.stats["tool_calls"] == 2
+                    and ok_before is True
+                    and ok_after is False
+                    and "adulteracao" in msg_after
+                )
+            finally:
+                hub.shutdown()
+
         check("v5.0 Agentic Time-Travel (Checkpoint, Atomic Rollback, Deterministic Replay, Ed25519 Proof) & Native MCP Zero-Trust Server", t_v50_time_travel_rollback_replay_and_mcp_zero_trust)
+        check("v5.1 Time-Travel Chain Verify/Diff/Proof, Watchdog 6 Invariants, Doctor 11 Pillars & MCP 16 Tools", t_v51_timetravel_chain_verify_diff_proof_watchdog6_and_mcp16)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

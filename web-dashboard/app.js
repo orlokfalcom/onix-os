@@ -198,9 +198,48 @@
     }
   });
 
-  document.querySelectorAll('.rail-btn, .dock-pill-btn[data-cmd]').forEach((btn) => {
+  document.querySelectorAll('.rail-btn[data-cmd], .dock-pill-btn[data-cmd]').forEach((btn) => {
     btn.addEventListener('click', () => runCommand(btn.dataset.cmd));
   });
+
+  async function runLiveMcpProbe() {
+    const dom = domainEl ? domainEl.value : 'work';
+    const role = roleEl ? roleEl.value : 'operator';
+    if (pulseEl) pulseEl.classList.add('busy');
+    append(`\n[MCP-LIVE] Enviando JSON-RPC 2.0 (initialize + tools/list) para POST /mcp [role=${role} dom=${dom}]...\n`);
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Onix-Token': TOKEN,
+        'X-Onix-Domain': dom,
+        'X-Onix-Role': role,
+      };
+      const r1 = await fetch('/mcp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+      });
+      const j1 = await r1.json();
+      const r2 = await fetch('/mcp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+      });
+      const j2 = await r2.json();
+      const info = j1.result?.serverInfo || {};
+      const tools = (j2.result?.tools || []).map((t) => t.name);
+      append(
+        `[OK] MCP ${j1.result?.protocolVersion || '?'} | ${info.name || 'onix'} v${info.version || '?'} | zero_trust=${info.zero_trust} | time_travel=${info.time_travel}\n` +
+        `     Ferramentas Zero-Trust (${tools.length}): ${tools.join(', ')}\n`
+      );
+    } catch (err) {
+      append(`[ERRO-MCP] ${err.message}\n`);
+    } finally {
+      if (pulseEl) pulseEl.classList.remove('busy');
+    }
+  }
+  document.getElementById('btn-test-mcp-live')?.addEventListener('click', runLiveMcpProbe);
+  document.getElementById('btn-dock-mcp')?.addEventListener('click', runLiveMcpProbe);
 
   document.getElementById('btn-refresh').addEventListener('click', refreshReport);
   document.getElementById('btn-clear').addEventListener('click', () => {
@@ -237,9 +276,10 @@
 
   // Spotlight Command Palette (Ctrl+K)
   const PALETTE_ITEMS = [
-    { label: 'Hub Unificado v5.0 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
-    { label: 'Time-Travel Engine — Linha do Tempo de Checkpoints & Rollback', cmd: 'timeline' },
-    { label: 'MCP Zero-Trust Kernel — Status, Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'Hub Unificado v5.1 — Mapa dos 10 Subsistemas Integrados', cmd: 'hub' },
+    { label: 'Time-Travel Engine — Linha do Tempo (Diff / Proof / Rollback)', cmd: 'timeline' },
+    { label: 'MCP Zero-Trust Kernel — 16 Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'SystemWatchdog — 6 Invariantes (Audit + SMF + Veriexec + Time-Travel)', cmd: 'watchdog' },
     { label: 'Plan 9 9P: /onix/timeline (Checkpoints Reversíveis)', cmd: '9p /onix/timeline' },
     { label: 'Ecossistema Universal das 20 Ferramentas (NATIVE + STDLIB)', cmd: 'ferramentas' },
     { label: 'Portabilidade Universal Multi-SO & Standalone', cmd: 'plataforma' },
@@ -447,8 +487,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v5.0.0 // TIME-TRAVEL & MCP ZERO-TRUST AI-NATIVE OS\n' +
-    '  Dica: Ctrl+K para Command Palette | timeline | mcp | OFFICE Web.\n' +
+    '  ONIX OS v5.1.0 // TIME-TRAVEL DIFF/PROOF & MCP ZERO-TRUST (16 TOOLS)\n' +
+    '  Dica: Ctrl+K Command Palette | TIME ou MCP no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );
   refreshReport();

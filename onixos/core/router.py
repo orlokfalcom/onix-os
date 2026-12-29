@@ -71,7 +71,7 @@ class Router:
     def _record_tt(self, action, status: str, elapsed_ms: float = 0.0, pre_snaps=None, summary: str = "") -> None:
         if self.time_travel is None:
             return
-        if action.verb in ("timeline", "time_replay", "mcp_status"):
+        if action.verb in ("timeline", "time_replay", "time_diff", "time_proof", "mcp_status"):
             return
         try:
             self.time_travel.record_step(

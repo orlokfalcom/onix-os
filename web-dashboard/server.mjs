@@ -315,7 +315,7 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/5.0.0 (node-esm)',
+        gateway: 'onix-web-dashboard/5.1.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
         node_version: process.version,
@@ -481,8 +481,18 @@ async function runSelftest() {
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
     });
     const mcpTools = await mcpToolsRes.json();
-    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 14) {
+    if (mcpToolsRes.status !== 200 || !Array.isArray(mcpTools.result?.tools) || mcpTools.result.tools.length < 16) {
       throw new Error('MCP tools/list falhou em /mcp');
+    }
+
+    const mcpTplRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'resources/templates/list' }),
+    });
+    const mcpTpl = await mcpTplRes.json();
+    if (mcpTplRes.status !== 200 || !Array.isArray(mcpTpl.result?.resourceTemplates) || mcpTpl.result.resourceTemplates.length < 1) {
+      throw new Error('MCP resources/templates/list falhou em /mcp');
     }
 
     // 4. Dry-run exec via POST

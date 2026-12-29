@@ -2,6 +2,18 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [5.1.0] — Time-Travel Integrity/Diff/Proof, MCP 16 Tools, Watchdog 6 Invariantes, Identidade Onix Prism & Dual License
+### Adicionado & Aprimorado
+- **Time-Travel v5.1 (`verify_chain()`, `diff <step_id>`, `proof <step_id>`):**
+  - Verificação criptográfica completa da cadeia SHA-256 de `timeline.jsonl` com detecção de adulteração integrada ao **SystemWatchdog (6º invariante)**, **System Doctor (11º pilar)** e **OnixSystemHub**.
+  - Geração de **Unified Diff pré/pós** (`diff <step_id>`) respeitando `check_file_jail` e emissão de **prova criptográfica assinada Ed25519** via CLI (`proof <step_id>`) e MCP.
+- **MCP Zero-Trust v5.1 (16 Ferramentas + Resource Templates + Teste Live no Web Shell):**
+  - Novas ferramentas MCP `onix_time_diff` e `onix_time_proof`, suporte ao método padrão `resources/templates/list` (`onix:///onix/{node}`) e contadores internos de telemetria (`requests`, `tool_calls`, `blocked_d8`, `errors`).
+  - Botões **TIME** e **MCP Live (`POST /mcp`)** adicionados ao Spatial Web Shell (`web-dashboard/`).
+- **Identidade Visual Exclusiva Onix Prism & Licenciamento Duplo Corporativo:**
+  - Remoção total de referências à marca "Windows 10" e substituição do botão Iniciar/papel de parede pelo emblema exclusivo **Onix Prism** (`onix_dark` — *Onix Fluent Dark*).
+  - Arquitetura **Dual License (`AGPL-3.0-or-later` + `COMMERCIAL-LICENSE.md` + `NOTICE` + exceção `Dual BSD/GPL` no módulo eBPF)**.
+
 ## [5.0.0] — Execução Reversível (*Time-Travel Checkpoint, Rollback & Replay*) & Kernel MCP Zero-Trust Nativo
 ### Adicionado
 - **Agentic Time-Travel & Deterministic Replay (`onixos/core/time_travel.py`):**

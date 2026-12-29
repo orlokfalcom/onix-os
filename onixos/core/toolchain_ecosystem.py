@@ -20,6 +20,8 @@ import struct
 import time
 import wave
 
+from onixos import __version__
+
 TOOL_CATALOG = (
     # 1. IA Local, Voz D7 & Busca Vetorial
     {"id": "ollama", "name": "Ollama", "category": "ai-local", "bins": ("ollama",), "fallback": "OnixBrain 16D / 512L + LocalLLMCore"},
@@ -103,7 +105,7 @@ def inspect_ecosystem(use_cache: bool = True) -> dict:
 def format_ecosystem_report() -> str:
     eco = inspect_ecosystem()
     lines = [
-        "=== Ecossistema Universal Onix OS v4.0 (%d Ferramentas | 100%% Operacional) ===" % eco["total_tools"],
+        "=== Ecossistema Universal Onix OS v%s (%d Ferramentas | 100%% Operacional) ===" % (__version__, eco["total_tools"]),
         "  Modo Hibrido : %d NATIVE_BIN + %d STDLIB_BUILTIN (zero dependencias externas)"
         % (eco["native_count"], eco["builtin_count"]),
         "  %-22s %-12s %-15s %s" % ("FERRAMENTA", "CATEGORIA", "MODO", "MOTOR / FALLBACK"),

@@ -36,8 +36,8 @@ HELP_TEXT = (
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
     "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  Cerebro Onix IA 16D: cerebro | pensar <pergunta> | calcular <expr> | memorizar | lembrar\n"
-    "  Hub Unificado v5.0 : hub [json] | watchdog | ferramentas | plataforma | nu <tab> | rg <rx> | voz <txt>\n"
-    "  Time-Travel & MCP  : timeline [n] | rollback <step> | replay <step> [dom] [role] | mcp\n"
+    "  Hub Unificado v5.1 : hub [json] | watchdog | ferramentas | plataforma | nu <tab> | rg <rx> | voz <txt>\n"
+    "  Time-Travel & MCP  : timeline [n] | diff <step> | proof <step> | rollback <step> | replay <step> [dom] | mcp\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -511,6 +511,14 @@ class StubCore(AICore):
             role_r = rp[2].strip() if len(rp) > 2 else ""
             intent.reply = "Executando Replay Deterministico de %s..." % sid
             intent.actions.append(Action("system", "time_replay", {"step_id": sid, "domain": dom_r, "role": role_r}, description="replay %s" % sid))
+        elif cmd in ("diff", "time-diff") and rest:
+            sid = rest.split()[0].strip()
+            intent.reply = "Gerando Unified Diff pre/pos para %s..." % sid
+            intent.actions.append(Action("system", "time_diff", {"step_id": sid}, description="diff %s" % sid))
+        elif cmd in ("proof", "prova", "time-proof") and rest:
+            sid = rest.split()[0].strip()
+            intent.reply = "Emitindo prova criptografica Ed25519 para %s..." % sid
+            intent.actions.append(Action("system", "time_proof", {"step_id": sid}, description="proof %s" % sid))
         elif cmd == "mcp":
             intent.reply = "Consultando Servidor & Sandbox MCP Zero-Trust..."
             intent.actions.append(Action("system", "mcp_status", {}, description="status servidor MCP"))

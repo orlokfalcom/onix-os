@@ -110,6 +110,7 @@ class OnixSystemHub:
         dt = get_dtrace_engine().stats()
         tt_steps = self.time_travel.list_steps(limit=200) if self.time_travel is not None else []
         tt_undo = sum(1 for x in tt_steps if x.get("undo_ready"))
+        tt_chain_ok = self.time_travel.verify_chain()[0] if self.time_travel is not None else False
 
         return {
             "schema": "onix-system-hub/5.0",
@@ -168,7 +169,8 @@ class OnixSystemHub:
                     "disk_pct": dsk.get("pct", 0),
                 },
                 "time_travel": {
-                    "ok": self.time_travel is not None,
+                    "ok": (self.time_travel is not None) and tt_chain_ok,
+                    "chain_ok": tt_chain_ok,
                     "steps": len(tt_steps),
                     "undo_ready": tt_undo,
                 },
@@ -212,8 +214,8 @@ class OnixSystemHub:
             "  [6] Kali SecOps   : %d categorias DFIR/SecOps + Loopback Guard + Undercover" % s["kali_secops"]["categories"],
             "  [7] Nativos FFI   : %s + Spatial Web Shell Loopback" % " + ".join(nat_list),
             "  [8] Recursos Host : RAM=%s%% | Disco=%s%% | Alertas EventBus=%d" % (r["ram_pct"], r["disk_pct"], sec["security_alerts"]),
-            "  [9] Time-Travel   : %d passo(s) encadeados SHA-256 | %d checkpoint(s) reversiveis (Undo/Replay)"
-            % (tt["steps"], tt["undo_ready"]),
+            "  [9] Time-Travel   : SHA-256=%s | %d passo(s) | %d checkpoint(s) reversiveis (Diff/Undo/Replay/Proof)"
+            % ("OK" if tt.get("chain_ok") else "ALERTA", tt["steps"], tt["undo_ready"]),
             "  [10] MCP Kernel   : MCP %s | %d ferramentas Zero-Trust (stdio + HTTP POST /mcp)"
             % (mc["protocol"], mc["tools_count"]),
             "====================================================================",

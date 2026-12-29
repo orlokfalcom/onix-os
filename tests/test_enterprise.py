@@ -489,7 +489,7 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
 
         st = StubCore()
         doc10 = rt.execute(st.interpret("sistema doctor"))
-        self.assertIn("total=10", doc10)
+        self.assertIn("total=11", doc10)
         self.assertIn("Veriexec / SSV SHA-256", doc10)
         self.assertIn("TCB / SMF / Brain 16D", doc10)
         self.assertIn("PledgeUnveilGuard", rt.execute(st.interpret("9p /onix/pledge")))

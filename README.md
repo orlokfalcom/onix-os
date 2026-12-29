@@ -1,10 +1,10 @@
-# ONIX OS v5.0.0
+# ONIX OS v5.1.0
 
 ### A Plataforma Operacional AI-Native, Reversível, Local-First e Zero-Trust para Computação Soberana e Corporativa
 
 > **"A IA Decide. A Política Governa. O Sistema Executa com Prova Criptográfica — e Reverte em 1 Comando."**
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-5.0.0-0ea5e9?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-5.1.0-0ea5e9?style=flat-square)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-Dual%20AGPLv3%20%2B%20Enterprise-6366f1?style=flat-square)
 ![Arquitetura](https://img.shields.io/badge/arquitetura-AI--Native%20Zero--Trust-8b5cf6?style=flat-square)
 ![Time-Travel](https://img.shields.io/badge/execu%C3%A7%C3%A3o-Time--Travel%20Undo%20%26%20Replay-f59e0b?style=flat-square)
@@ -37,7 +37,12 @@ Enquanto soluções tradicionais conectam agentes de IA diretamente ao sistema o
 
 ## Recursos Implantados
 
-### Novidades da Versão `v5.0.0`
+### Novidades da Versão `v5.1.0`
+- [x] **Auditoria Criptográfica Contínua da Linha do Tempo & *Diff* Visual Pré/Pós:** verificação anti-adulteração da cadeia Time-Travel integrada ao diagnóstico de saúde e ao *watchdog* contínuo, acompanhada de comparação linha a linha (*Unified Diff*) e emissão instantânea de recibos assinados digitalmente antes de reverter mudanças.
+- [x] **Expansão do Kernel MCP Zero-Trust & Inspetor ao Vivo:** ampliação do catálogo de ferramentas MCP (incluindo *diff* e prova criptográfica sob demanda), suporte a *Resource Templates* dinâmicos e teste interativo ao vivo diretamente no Painel Executivo Web.
+- [x] **Identidade Visual Exclusiva (*Onix Prism*) & Licenciamento Duplo Corporativo:** ambiente Desktop com emblema e papel de parede 100% proprietários, política formal de proteção de marca e modelo profissional *Dual License* pronto para adoção comunitária e contratos Enterprise.
+
+### Recursos da Versão `v5.0.0`
 - [x] **Execução Reversível (*Agentic Time-Travel*):** captura automática de pontos de restauração antes de modificações críticas, linha do tempo encadeada criptograficamente e **Rollback Atômico** em 1 comando sob confirmação humana e confinamento de diretórios.
 - [x] **Replay Determinístico & Prova Criptográfica:** reexecução simulada de passos históricos sob diferentes políticas/domínios de segurança para auditoria forense, com emissão de recibos assinados digitalmente.
 - [x] **Protocolo Universal MCP Zero-Trust Nativo (*Model Context Protocol*):** servidor e sandbox padrão da indústria (via fluxo local e gateway HTTP loopback autenticado) permitindo que copilotos, IDEs e agentes externos operem ferramentas do Onix OS com proteção anti-injeção, modo somente-leitura por padrão e reversão automática.
@@ -103,7 +108,7 @@ python3 install_onix_standalone.py --check
 
 ## Licenciamento, Proteção de Marca & Relações com Investidores
 
-O **Onix OS v5.0.0** adota o modelo profissional de **Licenciamento Duplo (*Dual Licensing*)**:
+O **Onix OS v5.1.0** adota o modelo profissional de **Licenciamento Duplo (*Dual Licensing*)**:
 - **Open Source (`GNU AGPL v3.0+`):** disponível para avaliação, pesquisa e projetos abertos em conformidade com o copyleft de rede ([LICENSE](LICENSE)).
 - **Licença Comercial Enterprise:** obrigatória para uso proprietário fechado, distribuição OEM/appliance, frotas corporativas com SLA e operação comercial SaaS/MCP ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
 - **Proteção de Marca:** o nome **Onix OS** e o emblema exclusivo **Onix Prism** são protegidos conforme o documento [NOTICE](NOTICE).
@@ -114,4 +119,4 @@ Materiais executivos completos — incluindo **demonstração guiada ao vivo, ar
 
 ---
 
-© **ONIX OS v5.0.0**. Todos os direitos reservados.
+© **ONIX OS v5.1.0**. Todos os direitos reservados.

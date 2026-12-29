@@ -229,6 +229,8 @@ class SystemAgent(BaseAgent):
         "timeline",
         "time_rollback",
         "time_replay",
+        "time_diff",
+        "time_proof",
         "mcp_status",
     }
 
@@ -372,6 +374,20 @@ class SystemAgent(BaseAgent):
             ))
         except Exception as exc:
             checks.append(("FAIL", "TCB / SMF / Brain 16D", str(exc)))
+
+        # Pilar 11: Time-Travel SHA-256 Chain & Native MCP Zero-Trust Kernel
+        try:
+            from onixos.core.mcp_server import MCP_PROTOCOL_VERSION, MCP_TOOLS_SPEC
+
+            tt = self._get_time_travel()
+            tt_ok, tt_cnt, tt_msg = tt.verify_chain()
+            checks.append((
+                "PASS" if tt_ok else "FAIL",
+                "Time-Travel & MCP",
+                "%s (%d passo(s)) | MCP %s (%d tools)" % (tt_msg, tt_cnt, MCP_PROTOCOL_VERSION, len(MCP_TOOLS_SPEC)),
+            ))
+        except Exception as exc:
+            checks.append(("FAIL", "Time-Travel & MCP", str(exc)))
 
         passed = sum(1 for st, _, _ in checks if st == "PASS")
         failed = sum(1 for st, _, _ in checks if st == "FAIL")
@@ -677,6 +693,31 @@ class SystemAgent(BaseAgent):
                 "  Original : status=%s | dom=%s | role=%s" % (rep["original_status"], rep["original_domain"], rep["original_role"]),
                 "  Replay   : dry_run=%s | dom=%s | role=%s" % (rep["dry_run"], rep["replay_domain"], rep["replay_role"]),
                 "  Resultado: %s" % rep["replay_output"],
+            ])
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_time_diff(self, step_id: str = "") -> str:
+        if not str(step_id or "").strip():
+            return "[ERRO] informe o step_id (ex.: diff step-0001)"
+        try:
+            return self._get_time_travel().diff_step(str(step_id).strip(), config=self.config)
+        except Exception as exc:
+            return "[ERRO] %s" % exc
+
+    def do_time_proof(self, step_id: str = "") -> str:
+        if not str(step_id or "").strip():
+            return "[ERRO] informe o step_id (ex.: proof step-0001)"
+        try:
+            signed, pub_hex, ok, msg = self._get_time_travel().export_proof(str(step_id).strip())
+            return "\n".join([
+                "=== Time-Travel Prova Criptografica Ed25519 (%s) ===" % signed["payload"]["step_id"],
+                "  Verificacao : %s (%s)" % ("VALIDA" if ok else "INVALIDA", msg),
+                "  Acao        : %s | status=%s | dom=%s/%s"
+                % (signed["payload"]["action"], signed["payload"]["status"], signed["payload"]["domain"], signed["payload"]["role"]),
+                "  Step SHA256 : %s" % signed["payload"]["step_hash"],
+                "  Public Key  : %s" % pub_hex,
+                "  Signature   : %s" % signed["signature_hex"][:64] + "...",
             ])
         except Exception as exc:
             return "[ERRO] %s" % exc

@@ -172,6 +172,41 @@ class TestTimeTravelAndMCP(unittest.TestCase):
         self.assertEqual(lines[0]["id"], 20)
         self.assertEqual(lines[1]["error"]["code"], -32700)
 
+    def test_v51_chain_tamper_detection_diff_proof_watchdog_and_mcp_templates(self):
+        doc_p = os.path.join(self.tmpdir, "diff_target.txt")
+        with open(doc_p, "w", encoding="utf-8") as fh:
+            fh.write("alpha_v1\n")
+        self.hub.run("escrever %s : alpha_v2" % doc_p, confirm_fn=lambda _a: True)
+        wr = [s for s in self.hub.time_travel.list_steps(limit=10) if s["verb"] == "write"][-1]
+
+        _, d_out = self.hub.run("diff %s" % wr["step_id"])
+        self.assertIn("-alpha_v1", d_out)
+        self.assertIn("+alpha_v2", d_out)
+
+        _, p_out = self.hub.run("proof %s" % wr["step_id"])
+        self.assertIn("Verificacao : VALIDA", p_out)
+
+        wd = self.hub.run_watchdog(auto_heal=True)
+        self.assertEqual(len(wd["checks"]), 6)
+        self.assertTrue(any(n == "time_travel_chain" and st == "PASS" for n, st, _ in wd["checks"]))
+
+        mcp = OnixMCPServer(self.hub, allow_mutations=False)
+        tools = mcp.handle_request({"jsonrpc": "2.0", "id": 30, "method": "tools/list"})["result"]["tools"]
+        self.assertGreaterEqual(len(tools), 16)
+        tpl = mcp.handle_request({"jsonrpc": "2.0", "id": 31, "method": "resources/templates/list"})
+        self.assertIn("onix:///onix/{node}", tpl["result"]["resourceTemplates"][0]["uriTemplate"])
+
+        # Adulteracao proposital na cadeia deve ser detectada
+        ok_pre, _, _ = self.hub.time_travel.verify_chain()
+        self.assertTrue(ok_pre)
+        with open(self.hub.time_travel.timeline_path, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+        with open(self.hub.time_travel.timeline_path, "w", encoding="utf-8") as fh:
+            fh.write(raw.replace("ALLOW", "BROKEN", 1))
+        ok_post, _, msg_post = self.hub.time_travel.verify_chain()
+        self.assertFalse(ok_post)
+        self.assertIn("adulteracao", msg_post)
+
 
 if __name__ == "__main__":
     unittest.main()
