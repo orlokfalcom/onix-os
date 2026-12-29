@@ -30,7 +30,7 @@ def _human_size(n: int) -> str:
 class FilesAgent(BaseAgent):
     name = "files"
     description = "arquivos e pastas com escrita atomica, copiar/mover e jail"
-    capabilities = {"list", "read", "write", "mkdir", "copy", "move", "stat", "search", "meta_query"}
+    capabilities = {"list", "read", "write", "mkdir", "copy", "move", "stat", "search", "meta_query", "plan9_read"}
 
     def _max_chars(self) -> int:
         return getattr(self.config, "max_read_chars", 4000) if self.config else 4000
@@ -307,3 +307,13 @@ class FilesAgent(BaseAgent):
                 "  [%-6s] %-42s %10s  (.%s)" % (rec["category"], rec["rel"][:42], _human_size(rec["size"]), rec["ext"] or "-")
             )
         return "\n".join(lines)
+
+    def do_plan9_read(self, vpath="/onix") -> str:
+        """Navega/le a arvore virtual 9P 'Everything is a File' (estilo Plan 9 / 9front)."""
+        from onixos.core.plan9_vfs import Plan9VirtualFS
+
+        vfs = Plan9VirtualFS(config=self.config)
+        try:
+            return vfs.read(vpath or "/onix")
+        except PermissionError as exc:
+            return str(exc)

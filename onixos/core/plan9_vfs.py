@@ -1,0 +1,132 @@
+"""Namespace Virtual 9P 'Everything is a File' (inspirado no Plan 9 / 9front).
+
+Expoe telemetria, seguranca e estado do Onix OS como uma arvore virtual
+somente-leitura sob `/onix/`, sem acesso ao filesystem real do host:
+  /onix/version
+  /onix/domain
+  /onix/role
+  /onix/agents
+  /onix/mem
+  /onix/disk
+  /onix/audit/status
+  /onix/smf/status
+  /onix/tcb
+"""
+
+import os
+
+from onixos import __version__
+
+
+class Plan9VirtualFS:
+    """Arvore virtual 9P somente-leitura para inspecao uniforme do SO."""
+
+    def __init__(self, config=None, audit_log=None, agents_names=None, smf=None, root_dir: str = ""):
+        self.config = config
+        self.audit_log = audit_log
+        self.agents_names = sorted(agents_names or [])
+        self.smf = smf
+        self.root_dir = root_dir or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    def _normalize(self, vpath: str) -> str:
+        raw = str(vpath or "/onix").strip().replace("\\", "/")
+        if not raw.startswith("/"):
+            raw = "/onix/" + raw.lstrip("/")
+        parts = []
+        for seg in raw.split("/"):
+            if not seg or seg == ".":
+                continue
+            if seg == "..":
+                raise PermissionError("[NEGADO] traversal bloqueado no namespace 9P: %s" % vpath)
+            parts.append(seg)
+        return "/" + "/".join(parts)
+
+    def _nodes(self) -> dict:
+        return {
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "audit/", "smf/", "tcb"],
+            "/onix/audit": ["status"],
+            "/onix/smf": ["status"],
+            "/onix/version": self._read_version,
+            "/onix/domain": self._read_domain,
+            "/onix/role": self._read_role,
+            "/onix/agents": self._read_agents,
+            "/onix/mem": self._read_mem,
+            "/onix/disk": self._read_disk,
+            "/onix/audit/status": self._read_audit,
+            "/onix/smf/status": self._read_smf,
+            "/onix/tcb": self._read_tcb,
+        }
+
+    def _read_version(self) -> str:
+        return "Onix OS v%s (9P Virtual Namespace)" % __version__
+
+    def _read_domain(self) -> str:
+        return getattr(self.config, "security_domain", "work") if self.config else "work"
+
+    def _read_role(self) -> str:
+        return getattr(self.config, "role", "operator") if self.config else "operator"
+
+    def _read_agents(self) -> str:
+        if not self.agents_names:
+            return "(nenhum agente listado)"
+        return "\n".join(self.agents_names)
+
+    def _read_mem(self) -> str:
+        from onixos.agents.system_agent import get_memory_stats
+
+        st = get_memory_stats()
+        if not st.get("ok"):
+            return "mem_unavailable"
+        return "total_mb=%d used_mb=%d avail_mb=%d pct=%.1f%%" % (
+            st["total_bytes"] // (1024 * 1024),
+            st["used_bytes"] // (1024 * 1024),
+            st["avail_bytes"] // (1024 * 1024),
+            st["pct"],
+        )
+
+    def _read_disk(self) -> str:
+        from onixos.agents.system_agent import get_disk_stats
+
+        st = get_disk_stats(getattr(self.config, "workdir", ".") if self.config else ".")
+        if not st.get("ok"):
+            return "disk_unavailable"
+        return "total_gb=%.2f used_gb=%.2f free_gb=%.2f pct=%.1f%%" % (
+            st["total_bytes"] / (1024.0 ** 3),
+            st["used_bytes"] / (1024.0 ** 3),
+            st["free_bytes"] / (1024.0 ** 3),
+            st["pct"],
+        )
+
+    def _read_audit(self) -> str:
+        if self.audit_log is None:
+            return "audit_unattached"
+        ok, total, msg = self.audit_log.verify_chain()
+        return "chain_ok=%s total_events=%d detail=%s" % (ok, total, msg)
+
+    def _read_smf(self) -> str:
+        from onixos.core.smf_reincarnator import ServiceGraphManager
+
+        mgr = self.smf if self.smf is not None else ServiceGraphManager()
+        return mgr.format_svcs()
+
+    def _read_tcb(self) -> str:
+        from onixos.security.attestation import compute_tcb_metrics
+
+        m = compute_tcb_metrics(self.root_dir)
+        return "memory_safe_pct=%.2f%% memory_safe_loc=%d c11_tcb_loc=%d external_deps=%d" % (
+            m["memory_safe_pct"], m["memory_safe_loc"], m["c11_tcb_loc"], m["external_dependencies"]
+        )
+
+    def read(self, vpath: str = "/onix") -> str:
+        norm = self._normalize(vpath)
+        nodes = self._nodes()
+        if norm not in nodes:
+            return "[ERRO] no virtual 9P nao encontrado: %s (tente /onix)" % norm
+        entry = nodes[norm]
+        if isinstance(entry, list):
+            lines = ["=== Plan 9 Virtual Namespace (9P): %s ===" % norm]
+            for item in entry:
+                tag = "[DIR] " if item.endswith("/") else "[FILE]"
+                lines.append("  %s %s/%s" % (tag, norm.rstrip("/"), item.rstrip("/")))
+            return "\n".join(lines)
+        return "=== 9P %s ===\n%s" % (norm, entry())

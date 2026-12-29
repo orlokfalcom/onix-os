@@ -34,6 +34,7 @@ HELP_TEXT = (
     "  auditoria [verificar | log [n] | siem [n]]\n"
     "  hardening | postura\n"
     "  relatorio [json] | nativos | tcb | atestar | caps | ignition\n"
+    "  Unix/BSD/Plan9: pledge | veriexec | smf | 9p [/onix/...] | dtrace | unix\n"
     "  simular <agente> <verbo>\n"
     "  senha <candidata>\n"
     "  hexdump <arquivo> [bytes]\n"
@@ -453,6 +454,25 @@ class StubCore(AICore):
         elif cmd == "ignition":
             intent.reply = "Exportando manifesto declarativo first-boot Ignition (estilo Flatcar)..."
             intent.actions.append(Action("system", "ignition_template", {}, description="manifesto Ignition Flatcar"))
+        elif cmd in ("pledge", "unveil", "capsicum"):
+            intent.reply = "Verificando guarda pledge(2)/unveil(2) + Capsicum (OpenBSD / FreeBSD)..."
+            intent.actions.append(Action("defense", "pledge_status", {}, description="status pledge/unveil/capsicum"))
+        elif cmd == "veriexec":
+            intent.reply = "Auditando assinaturas SHA-256 Veriexec / SSV (NetBSD / Darwin)..."
+            intent.actions.append(Action("defense", "veriexec_audit", {}, description="auditoria NetBSD Veriexec"))
+        elif cmd in ("smf", "svcs", "reincarnator"):
+            intent.reply = "Consultando grafo de servicos SMF & Reincarnation Server (illumos / MINIX 3)..."
+            intent.actions.append(Action("system", "smf_status", {}, description="status SMF e Reincarnation Server"))
+        elif cmd in ("9p", "plan9"):
+            vp = rest or "/onix"
+            intent.reply = "Lendo namespace virtual Plan 9 (9P): %s..." % vp
+            intent.actions.append(Action("files", "plan9_read", {"vpath": vp}, description="ler 9P %s" % vp))
+        elif cmd == "dtrace":
+            intent.reply = "Coletando sondas dinamicas e histograma quantize() (estilo DTrace)..."
+            intent.actions.append(Action("system", "dtrace_summary", {}, description="relatorio sondas DTrace"))
+        elif cmd in ("unix", "bsd"):
+            intent.reply = "Auditando compatibilidade e arquitetura Unix/BSD/POSIX..."
+            intent.actions.append(Action("system", "unix_audit", {}, description="auditoria arquitetura Unix/BSD"))
         elif cmd in ("watch", "ebpf-watch"):
             intent.reply = "Executando Onix Runtime Watch / eBPF..."
             intent.actions.append(Action("defense", "runtime_watch", {}, description="runtime watch eBPF"))

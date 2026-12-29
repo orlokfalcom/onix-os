@@ -243,6 +243,12 @@
     { label: 'CapabilityBroker Delegável/Revogável (seL4)', cmd: 'caps' },
     { label: 'Manifesto Declarativo First-Boot Ignition (Flatcar)', cmd: 'ignition' },
     { label: 'Índice de Metadados Haiku BFS (buscar-meta ext=py)', cmd: 'buscar-meta ext=py' },
+    { label: 'OpenBSD pledge(2) / unveil(2) & FreeBSD Capsicum', cmd: 'pledge' },
+    { label: 'NetBSD Veriexec / Darwin SSV (Integridade SHA-256)', cmd: 'veriexec' },
+    { label: 'illumos SMF Service Graph & MINIX 3 Reincarnation Server', cmd: 'smf' },
+    { label: 'Plan 9 Namespace Virtual 9P (/onix)', cmd: '9p /onix' },
+    { label: 'DTrace Sondas Dinâmicas & Histograma quantize()', cmd: 'dtrace' },
+    { label: 'Auditoria de Arquitetura Unix / BSD / POSIX', cmd: 'unix' },
     { label: 'DNS Criptografado (DoH / DoT)', cmd: 'rede doh' },
     { label: 'Política VPN Kill-Switch', cmd: 'rede killswitch' },
     { label: 'Postura de Domínio Gaming / GPU (Vulkan/DX12)', cmd: 'gaming' },
@@ -411,7 +417,7 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v2.3.0 // CONCEPT SPATIAL SHELL + GITHUB OS PATTERNS (13 Agentes)\n' +
+    '  ONIX OS v2.4.0 // CONCEPT SPATIAL SHELL + UNIX/BSD PATTERNS (13 Agentes)\n' +
     '  Dica: Ctrl+K para Command Palette | KALI no Dock | OFFICE Web.\n' +
     '====================================================================\n'
   );

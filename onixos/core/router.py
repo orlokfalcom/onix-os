@@ -7,6 +7,7 @@ Um agente nunca derruba o sistema.
 
 import time
 
+from onixos.core.dtrace_probes import get_dtrace_engine
 from onixos.core.event_bus import EventBus
 from onixos.core.supervisor import AgentSupervisor
 from onixos.security.permissions import PermissionPolicy
@@ -54,6 +55,7 @@ class Router:
             allowed, reason = self.policy.check(agent, action)
             if not allowed:
                 msg = "[NEGADO] %s - %s" % (desc, reason)
+                get_dtrace_engine().fire("onix:policy:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
                 self._audit(action, "DENY", reason)
                 results.append(msg)
                 continue
@@ -88,6 +90,7 @@ class Router:
             try:
                 out = str(agent.handle(action))
                 elapsed_ms = (time.monotonic() - t0) * 1000.0
+                get_dtrace_engine().fire("onix:router:%s:%s" % (action.agent, action.verb), elapsed_ms, desc)
                 self.supervisor.record_success(agent.name, elapsed_ms)
                 self._audit(action, "ALLOW", desc)
                 results.append(out)

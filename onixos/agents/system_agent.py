@@ -216,6 +216,9 @@ class SystemAgent(BaseAgent):
         "generation_diff",
         "generation_rollback",
         "ignition_template",
+        "smf_status",
+        "dtrace_summary",
+        "unix_audit",
     }
 
     def __init__(self, config=None, agents_ref=None, policy=None, audit_log=None):
@@ -440,3 +443,48 @@ class SystemAgent(BaseAgent):
         from onixos.core.ignition import format_ignition_json
 
         return format_ignition_json(self.config)
+
+    def do_smf_status(self) -> str:
+        from onixos.core.smf_reincarnator import ServiceGraphManager
+
+        mgr = ServiceGraphManager(max_reincarnations=3)
+        return mgr.format_svcs()
+
+    def do_dtrace_summary(self) -> str:
+        from onixos.core.dtrace_probes import get_dtrace_engine
+
+        return get_dtrace_engine().format_report()
+
+    def do_unix_audit(self) -> str:
+        import shutil
+
+        sys_p = platform.system()
+        rel = platform.release()
+        is_posix = os.name == "posix"
+        bsd_like = any(k in sys_p.lower() for k in ("freebsd", "openbsd", "netbsd", "dragonfly", "darwin", "sunos"))
+        tools = {}
+        for bin_name in ("zfs", "zpool", "btrfs", "pfctl", "nft", "dtrace", "ktrace", "strace", "jls", "svcs", "bwrap"):
+            tools[bin_name] = bool(shutil.which(bin_name))
+        cow_fs = [k for k in ("zfs", "btrfs") if tools[k]]
+        sandboxes = []
+        if sys_p == "Linux":
+            sandboxes.append("Seccomp-BPF + Landlock + Namespaces")
+        elif "OpenBSD" in sys_p:
+            sandboxes.append("pledge(2) + unveil(2)")
+        elif "FreeBSD" in sys_p:
+            sandboxes.append("Capsicum + Jails + ZFS BE")
+        elif "NetBSD" in sys_p:
+            sandboxes.append("Veriexec + Rump Kernels")
+        elif "Darwin" in sys_p:
+            sandboxes.append("Seatbelt MACF + SSV")
+        else:
+            sandboxes.append("Onix Zero-Trust Pledge/Unveil + File Jail (portavel)")
+        lines = [
+            "=== Auditoria de Compatibilidade & Arquitetura Unix / BSD / POSIX ===",
+            "  Plataforma / Kernel : %s %s (POSIX=%s | BSD/Darwin/SunOS=%s)" % (sys_p, rel, "SIM" if is_posix else "NAO", "SIM" if bsd_like else "NAO"),
+            "  Sandboxes Nativos   : %s" % ", ".join(sandboxes),
+            "  Filesystems CoW     : %s" % (", ".join(cow_fs) if cow_fs else "emulado via Onix GenerationStore A/B"),
+            "  Ferramentas Unix    : %s" % (", ".join(k for k, v in sorted(tools.items()) if v) or "fallback 100% Python stdlib"),
+            "  Modulos Unix Onix   : pledge/unveil (OpenBSD), Veriexec (NetBSD), SMF+Reincarnator (illumos/MINIX), 9P VFS (Plan 9), DTrace quantize()",
+        ]
+        return "\n".join(lines)

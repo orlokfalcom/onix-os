@@ -2,6 +2,21 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] — Arquitetura de Sistemas de Base Unix / BSD / Plan 9 / illumos / MINIX 3
+### Adicionado
+- **Pesquisa & Matriz de Sistemas Unix no GitHub (`docs/PESQUISA_GITHUB_UNIX.md`):**
+  - Estudo técnico de 10 projetos Unix/BSD no GitHub (`openbsd/src`, `freebsd/freebsd-src`, `NetBSD/src`, `DragonFlyBSD/DragonFlyBSD`, `illumos/illumos-gate`, `TritonDataCenter/smartos-live`, `openzfs/zfs`, `apple-oss-distributions/xnu`, `Stichting-MINIX-Research-Foundation/minix`, `Plan 9 / 9front`).
+- **Guarda `pledge(2)` / `unveil(2)` + FreeBSD Capsicum (`onixos/security/unix_pledge.py`):**
+  - `PledgeUnveilGuard` com redução estritamente monotônica de promessas (`stdio`, `rpath`, `wpath`, `cpath`, `inet`, `proc`, `secops`, `vault`, `office`, `exec`), `unveil(path, perms)` com trava irreversível `unveil_lock()` e `enter_capsicum_mode()` (`defense.pledge_status` / comando `pledge`).
+- **Veriexec Criptográfico NetBSD / Darwin SSV (`onixos/security/veriexec.py`):**
+  - `VeriexecEngine` com níveis `IDS_ONLY` (1), `IPS` (2) e `LOCKDOWN` (3), selando SHA-256 dos módulos e detectando instantaneamente adulterações ou arquivos não registrados (`defense.veriexec_audit` / comando `veriexec`).
+- **Grafo SMF (illumos/Solaris) + Reincarnation Server (MINIX 3) (`onixos/core/smf_reincarnator.py`):**
+  - `ServiceGraphManager` com FMRIs `svc:/onix/*`, ordenação topológica de dependências, auto-cura por reincarnação automática, propagação de degradação e `clear_maintenance` (`system.smf_status` / comando `smf`).
+- **Namespace Virtual 9P "Everything is a File" (`onixos/core/plan9_vfs.py`):**
+  - `Plan9VirtualFS` expondo `/onix/version`, `/onix/domain`, `/onix/role`, `/onix/agents`, `/onix/mem`, `/onix/disk`, `/onix/audit/status`, `/onix/smf/status` e `/onix/tcb` sob proteção anti-traversal (`files.plan9_read` / comando `9p`).
+- **DTrace Dynamic Probes & `quantize()` + Auditoria Unix/BSD (`onixos/core/dtrace_probes.py`):**
+  - Sondas `provider:module:func:name` integradas ao `Router`, estatísticas `AVG/P95/MAX` + histograma log2 `quantize()` (`system.dtrace_summary` / comando `dtrace`) e auditoria Unix/BSD/CoW (`system.unix_audit` / comando `unix`).
+
 ## [2.3.0] — Padrões Arquiteturais de SOs Open-Source do GitHub (seL4, Flatcar, Haiku, Asterinas, GrapheneOS & bootc)
 ### Adicionado
 - **Pesquisa & Matriz de Arquitetura GitHub OS (`docs/PESQUISA_GITHUB_SOS.md`):**

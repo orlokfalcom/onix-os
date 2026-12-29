@@ -1388,7 +1388,116 @@ def run_selftest() -> int:
 
         check("v2.1 Onix Office IA Zero-Trust (Writer/Calc/Slides) e PWA Service Worker", t_v21_office_ai_assistant_and_pwa_sw)
         check("v2.2 Kali Linux Compat SecOps/DFIR (13o agente) hashid loopback e Undercover", t_v22_kali_compat_secops_dfir_and_undercover)
+        def t_v24_unix_bsd_pledge_veriexec_smf_plan9_dtrace():
+            from onixos.core.dtrace_probes import DTraceProbeEngine
+            from onixos.core.plan9_vfs import Plan9VirtualFS
+            from onixos.core.smf_reincarnator import ServiceGraphManager
+            from onixos.security.unix_pledge import PledgeUnveilGuard
+            from onixos.security.veriexec import VeriexecEngine
+
+            td_u = os.path.join(tmpdir_root, "v24_unix_bsd")
+            os.makedirs(td_u, exist_ok=True)
+            # 1) OpenBSD pledge(2) + unveil(2) + FreeBSD Capsicum
+            g = PledgeUnveilGuard(domain="work")
+            g.unveil(td_u, "r")
+            g.unveil_lock()
+            unveil_lock_blocked = False
+            try:
+                g.unveil(ROOT, "rw")
+            except PermissionError:
+                unveil_lock_blocked = True
+            ok_in, _ = g.check_path(os.path.join(td_u, "a.txt"), "r")
+            ok_wr_denied, _ = g.check_path(os.path.join(td_u, "a.txt"), "w")
+            ok_out_denied, _ = g.check_path(os.path.join(ROOT, "main.py"), "r")
+            g.pledge("stdio rpath")
+            pledge_widen_blocked = False
+            try:
+                g.pledge("stdio rpath inet")
+            except PermissionError:
+                pledge_widen_blocked = True
+            g.enter_capsicum_mode()
+
+            # 2) NetBSD Veriexec / Darwin SSV
+            vfile = os.path.join(td_u, "mod.py")
+            with open(vfile, "w", encoding="utf-8") as fh:
+                fh.write("v = 1\n")
+            ve = VeriexecEngine(strict_level=3)
+            ve.enroll_directory(td_u)
+            ok_v1, st_v1, _ = ve.verify_file(vfile)
+            with open(vfile, "w", encoding="utf-8") as fh:
+                fh.write("v = 999\n")
+            ok_v2, st_v2, _ = ve.verify_file(vfile)
+            rogue = os.path.join(td_u, "rogue.py")
+            with open(rogue, "w", encoding="utf-8") as fh:
+                fh.write("evil = 1\n")
+            ok_v3, st_v3, _ = ve.verify_file(rogue)
+
+            # 3) illumos SMF + MINIX 3 Reincarnation Server
+            smf = ServiceGraphManager(max_reincarnations=2)
+            r1 = smf.report_fault("svc:/onix/agent-files:default", "timeout")
+            smf.report_fault("svc:/onix/agent-files:default", "timeout")
+            r3 = smf.report_fault("svc:/onix/agent-files:default", "crash")
+            smf.clear_maintenance("svc:/onix/agent-files:default")
+
+            # 4) Plan 9 9P Virtual Namespace + traversal block
+            u_cfg = Config(
+                audit_log_path=os.path.join(td_u, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_u, "f.json"),
+                canary_db_path=os.path.join(td_u, "c.json"),
+            )
+            vfs = Plan9VirtualFS(config=u_cfg, agents_names=["files", "defense"], smf=smf, root_dir=ROOT)
+            p9_root = vfs.read("/onix")
+            p9_ver = vfs.read("/onix/version")
+            p9_trav_blocked = False
+            try:
+                vfs.read("/onix/../../etc/passwd")
+            except PermissionError:
+                p9_trav_blocked = True
+
+            # 5) DTrace Dynamic Probes + CLI wiring
+            dt = DTraceProbeEngine()
+            dt.fire("onix:router:files:read", 0.4)
+            dt.fire("onix:router:files:read", 2.5)
+            dt.fire("onix:router:files:read", 9.0)
+            dt_rep = dt.format_report()
+
+            u_pol = PermissionPolicy(domain="work", role="operator")
+            u_al = AuditLog(u_cfg.audit_log_path)
+            u_rt = Router(build_agents(u_cfg, audit_log=u_al, policy=u_pol), u_pol, audit_log=u_al)
+            st = StubCore()
+            o_pl = u_rt.execute(st.interpret("pledge"))
+            o_ve = u_rt.execute(st.interpret("veriexec"))
+            o_smf = u_rt.execute(st.interpret("smf"))
+            o_9p = u_rt.execute(st.interpret("9p /onix/version"))
+            o_dt = u_rt.execute(st.interpret("dtrace"))
+            o_ux = u_rt.execute(st.interpret("unix"))
+            return (
+                unveil_lock_blocked
+                and ok_in
+                and (not ok_wr_denied)
+                and (not ok_out_denied)
+                and pledge_widen_blocked
+                and g.capsicum_mode
+                and ok_v1 and st_v1 == "VERIFIED"
+                and (not ok_v2) and st_v2 == "MODIFIED"
+                and (not ok_v3) and st_v3 == "UNREGISTERED"
+                and r1["state"] == "online" and r1["reincarnations"] == 1
+                and r3["state"] == "maintenance"
+                and "/onix/version" in p9_root
+                and "9P Virtual Namespace" in p9_ver
+                and p9_trav_blocked
+                and "quantize(ms)" in dt_rep
+                and "OpenBSD pledge(2)" in o_pl
+                and "NetBSD Veriexec" in o_ve
+                and "SMF Service Graph" in o_smf
+                and "Onix OS v" in o_9p
+                and "DTrace Dynamic Probes" in o_dt
+                and "Arquitetura Unix / BSD" in o_ux
+                and os.path.isfile(os.path.join(ROOT, "docs", "PESQUISA_GITHUB_UNIX.md"))
+            )
+
         check("v2.3 GitHub OS Patterns (seL4 Caps, Flatcar Ignition, Haiku BFS, Asterinas TCB, GrapheneOS Ed25519, bootc)", t_v23_github_os_patterns_sel4_flatcar_haiku_asterinas_graphene)
+        check("v2.4 Unix/BSD Patterns (OpenBSD Pledge/Unveil, FreeBSD Capsicum, NetBSD Veriexec, illumos SMF/DTrace, MINIX, Plan 9 9P)", t_v24_unix_bsd_pledge_veriexec_smf_plan9_dtrace)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

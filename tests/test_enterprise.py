@@ -393,6 +393,69 @@ class TestEnterpriseZeroTrust(unittest.TestCase):
         self.assertIn("[NEGADO]", rt.execute(Intent("bfs", "", [Action("files", "meta_query", {"expr": "ext=py", "path": root_dir})])))
         self.assertTrue(os.path.isfile(os.path.join(root_dir, "linux", "Containerfile.bootc")))
 
+    def test_v24_unix_bsd_pledge_veriexec_smf_plan9_dtrace(self):
+        from onixos.core.dtrace_probes import DTraceProbeEngine
+        from onixos.core.plan9_vfs import Plan9VirtualFS
+        from onixos.core.smf_reincarnator import ServiceGraphManager
+        from onixos.core.stub_core import StubCore
+        from onixos.security.unix_pledge import PledgeUnveilGuard
+        from onixos.security.veriexec import VeriexecEngine
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        g = PledgeUnveilGuard(domain="work")
+        g.unveil(self.tmpdir, "r")
+        g.unveil_lock()
+        with self.assertRaises(PermissionError):
+            g.unveil(root_dir, "rw")
+        self.assertTrue(g.check_path(os.path.join(self.tmpdir, "x.txt"), "r")[0])
+        self.assertFalse(g.check_path(os.path.join(self.tmpdir, "x.txt"), "w")[0])
+        self.assertFalse(g.check_path(os.path.join(root_dir, "main.py"), "r")[0])
+        g.pledge("stdio rpath")
+        with self.assertRaises(PermissionError):
+            g.pledge("stdio rpath inet")
+        g.enter_capsicum_mode()
+        self.assertTrue(g.capsicum_mode)
+
+        vf = os.path.join(self.tmpdir, "check.py")
+        with open(vf, "w", encoding="utf-8") as fh:
+            fh.write("ok = True\n")
+        ve = VeriexecEngine(strict_level=3)
+        ve.enroll_directory(self.tmpdir)
+        self.assertEqual(ve.verify_file(vf)[1], "VERIFIED")
+        with open(vf, "w", encoding="utf-8") as fh:
+            fh.write("ok = False\n")
+        self.assertEqual(ve.verify_file(vf)[1], "MODIFIED")
+        rg = os.path.join(self.tmpdir, "unreg.py")
+        with open(rg, "w", encoding="utf-8") as fh:
+            fh.write("x = 0\n")
+        self.assertEqual(ve.verify_file(rg)[1], "UNREGISTERED")
+
+        smf = ServiceGraphManager(max_reincarnations=2)
+        self.assertEqual(smf.report_fault("svc:/onix/agent-files:default", "err")["reincarnations"], 1)
+        smf.report_fault("svc:/onix/agent-files:default", "err")
+        self.assertEqual(smf.report_fault("svc:/onix/agent-files:default", "err")["state"], "maintenance")
+        self.assertEqual(smf.clear_maintenance("svc:/onix/agent-files:default")["state"], "online")
+
+        vfs = Plan9VirtualFS(config=self.cfg, agents_names=["files"], smf=smf, root_dir=root_dir)
+        self.assertIn("/onix/version", vfs.read("/onix"))
+        with self.assertRaises(PermissionError):
+            vfs.read("/onix/../../etc/passwd")
+
+        dt = DTraceProbeEngine()
+        dt.fire("onix:router:files:read", 0.5)
+        dt.fire("onix:router:files:read", 4.0)
+        self.assertIn("quantize(ms)", dt.format_report())
+
+        pol = PermissionPolicy(domain="work", role="operator")
+        rt = Router(build_agents(self.cfg, audit_log=self.audit, policy=pol), pol, audit_log=self.audit)
+        st = StubCore()
+        self.assertIn("OpenBSD pledge(2)", rt.execute(st.interpret("pledge")))
+        self.assertIn("NetBSD Veriexec", rt.execute(st.interpret("veriexec")))
+        self.assertIn("SMF Service Graph", rt.execute(st.interpret("smf")))
+        self.assertIn("9P Virtual Namespace", rt.execute(st.interpret("9p /onix/version")))
+        self.assertIn("DTrace Dynamic Probes", rt.execute(st.interpret("dtrace")))
+        self.assertIn("Arquitetura Unix / BSD", rt.execute(st.interpret("unix")))
+
 
 if __name__ == "__main__":
     unittest.main()

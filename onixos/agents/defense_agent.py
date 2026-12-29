@@ -123,6 +123,8 @@ class DefenseAgent(BaseAgent):
         "tcb_audit",
         "attestation",
         "cap_status",
+        "pledge_status",
+        "veriexec_audit",
     }
 
     def __init__(self, config=None, audit_log=None, agents_ref=None, policy=None):
@@ -859,3 +861,35 @@ class DefenseAgent(BaseAgent):
             "  Delegacao atenuada : [%s] %s" % ("OK" if ok1 else "FAIL", m1),
             "  Revogacao cascata  : %d revogada(s) -> reuso [%s] (%s)" % (rev_n, "BLOQUEADO" if not ok2 else "ERRO", m2),
         ])
+
+    def do_pledge_status(self) -> str:
+        from onixos.security.unix_pledge import PledgeUnveilGuard
+
+        dom = getattr(self.policy, "domain", getattr(self.config, "security_domain", "work"))
+        guard = PledgeUnveilGuard(domain=dom)
+        root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        guard.unveil(root_dir, "r")
+        guard.unveil_lock()
+        guard.pledge("stdio rpath")
+        ok_rd, m_rd = guard.check_action("files", "read")
+        ok_wr, m_wr = guard.check_action("files", "write")
+        widen_blocked = False
+        try:
+            guard.pledge("stdio rpath wpath")
+        except PermissionError:
+            widen_blocked = True
+        return "\n".join([
+            "=== OpenBSD pledge(2) / unveil(2) + FreeBSD Capsicum ===",
+            "  %s" % guard.summary(),
+            "  Acao leitura (rpath) : [%s] %s" % ("OK" if ok_rd else "FAIL", m_rd),
+            "  Acao escrita (wpath) : [%s] %s" % ("BLOQUEADO" if not ok_wr else "ERRO", m_wr),
+            "  Ampliacao monotonica : [%s] re-aquisicao de promessa descartada bloqueada" % ("BLOQUEADO" if widen_blocked else "ERRO"),
+        ])
+
+    def do_veriexec_audit(self) -> str:
+        from onixos.security.veriexec import VeriexecEngine
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        eng = VeriexecEngine(strict_level=2)
+        eng.enroll_directory(root_dir, max_files=300)
+        return eng.format_report()
