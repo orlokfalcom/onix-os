@@ -8,6 +8,7 @@ Unifica:
 - Working Memory conversacional (ultimos 12 turnos da sessao)
 """
 
+import os
 import re
 import time
 
