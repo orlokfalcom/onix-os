@@ -2094,8 +2094,15 @@ def run_selftest() -> int:
             finally:
                 hub.shutdown()
 
+        def t_v52_ast_static_guard_zero_undefined_names():
+            from onixos.core.ast_guard import audit_undefined_names
+
+            res = audit_undefined_names(ROOT)
+            return res["ok"] is True and res["files_checked"] >= 40 and len(res["issues"]) == 0
+
         check("v5.1 Time-Travel Chain Verify/Diff/Proof, Watchdog 6 Invariants, Doctor 11 Pillars & MCP 16 Tools", t_v51_timetravel_chain_verify_diff_proof_watchdog6_and_mcp16)
         check("v5.2 Compliance (NIST/OWASP/ISO/CIS), Office Finance (VPL/VF/VP/PGTO/CAGR), Brain NER & MCP 17 Tools", t_v52_compliance_nist_owasp_iso_calc_finance_ner_and_mcp17)
+        check("v5.2 AST Static Guard (Zero Undefined Names across all .py modules)", t_v52_ast_static_guard_zero_undefined_names)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

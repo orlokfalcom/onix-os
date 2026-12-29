@@ -182,6 +182,23 @@ class TestSecurityHardeningAndFuzzing(unittest.TestCase):
         finally:
             hub.shutdown()
 
+    def test_ast_static_guard_zero_undefined_names(self):
+        """Auditoria estatica AST garante zero NameError no projeto e detecta regressao intencional."""
+        from onixos.core.ast_guard import audit_undefined_names
+
+        # 1) Projeto real deve ter 0 nomes indefinidos
+        res = audit_undefined_names()
+        self.assertTrue(res["ok"], "Nomes indefinidos encontrados: %s" % res["issues"])
+        self.assertGreaterEqual(res["files_checked"], 40)
+
+        # 2) Teste positivo: detector deve capturar NameError intencional em arquivo isolado
+        bad_py = os.path.join(self.tmpdir, "bad_sample.py")
+        with open(bad_py, "w", encoding="utf-8") as fh:
+            fh.write("def broken_callback():\n    return variavel_inexistente_xyz\n")
+        bad_res = audit_undefined_names(self.tmpdir)
+        self.assertFalse(bad_res["ok"])
+        self.assertTrue(any(name == "variavel_inexistente_xyz" for _, _, name in bad_res["issues"]))
+
 
 if __name__ == "__main__":
     unittest.main()

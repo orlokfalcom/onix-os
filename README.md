@@ -42,6 +42,7 @@ Enquanto soluções tradicionais conectam agentes de IA diretamente ao sistema o
 - [x] **Inteligência Local Expandida para Operação Reversível & Governança:** comandos em linguagem natural agora acionam diretamente auditoria de conformidade, inspeção de linha do tempo, comparação pré/pós (*diff*), emissão de recibos digitais e reversão assistida.
 - [x] **Onix Office Calc Financeiro Corporativo:** inclusão de cálculos financeiros de mercado (**VPL/NPV**, **VF/FV**, **VP/PV**, **PGTO/PMT** e **CAGR**) operando 100% offline.
 - [x] **Pacote Executivo de Auditoria em 1 Comando:** consolidação automatizada de conformidade, diagnóstico completo de prontidão, integridade contínua, linha do tempo e status MCP no Terminal, Desktop e Painel Web.
+- [x] **Verificação Estática Contínua de Qualidade:** trava automatizada integrada à suíte de testes e à esteira de CI multiplataforma para prevenir falhas de escopo em tempo de desenvolvimento.
 
 ### Recursos da Versão `v5.1.0`
 - [x] **Auditoria Criptográfica Contínua da Linha do Tempo & *Diff* Visual Pré/Pós:** verificação anti-adulteração da cadeia Time-Travel integrada ao diagnóstico de saúde e ao *watchdog* contínuo, acompanhada de comparação linha a linha (*Unified Diff*) e emissão instantânea de recibos assinados digitalmente antes de reverter mudanças.

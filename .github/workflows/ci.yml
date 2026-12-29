@@ -35,9 +35,10 @@ jobs:
             cargo test --manifest-path native/onix-guard-rs/Cargo.toml
           fi
 
-      - name: Static Syntax, LF & ASCII Policy Check
+      - name: Static Syntax, AST Anti-NameError, LF & ASCII Policy Check
         run: |
           python3 -m compileall -q onixos integrations main.py tests install_onix_standalone.py
+          python3 -m onixos.core.ast_guard
           node --check web-dashboard/server.mjs
           node --check web-dashboard/app.js
           node --check web-dashboard/sw.js
@@ -47,16 +48,16 @@ jobs:
           bash -n native/onix-wayland/onix-wayland-session.sh
           python3 -c "import pathlib; bad = [str(p) for ext in ('*.py','*.c','*.h','*.rs','*.sh') for p in pathlib.Path('.').rglob(ext) if '.git' not in p.parts and 'dist' not in p.parts if any(ord(c)>127 for c in p.read_text(encoding='utf-8', errors='replace'))]; assert not bad, bad; print('ASCII OK')"
 
-      - name: Run Full Selftest (47+ tests, ResourceWarning=error)
+      - name: Run Full Selftest (51+ tests, ResourceWarning=error)
         run: python3 -W error::ResourceWarning main.py --selftest
 
       - name: Run Modular Security, Concurrency, Fuzzing & Enterprise Unit Tests
         run: python3 -W error::ResourceWarning -m unittest discover -s tests -p "test_*.py" -v
 
-      - name: Run System Doctor (10 Pillars)
+      - name: Run System Doctor (11 Pillars)
         run: python3 main.py --doctor
 
-      - name: Run Web Spatial Shell Selftest (/api/report + /api/hub)
+      - name: Run Web Spatial Shell Selftest (/api/report + /api/hub + /api/compliance + POST /mcp)
         run: node web-dashboard/server.mjs --selftest
 
       - name: Test Standalone Installer & .pyz Portable Bundle
@@ -88,8 +89,9 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Run Selftest, Modular Unit Tests & System Doctor
+      - name: Run AST Guard, Selftest, Modular Unit Tests & System Doctor
         run: |
+          python -m onixos.core.ast_guard
           python -W error::ResourceWarning main.py --selftest
           python -W error::ResourceWarning -m unittest discover -s tests -p "test_*.py" -v
           python main.py --doctor
@@ -115,8 +117,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run Selftest, Unit Tests & Standalone Check on macOS
+      - name: Run AST Guard, Selftest, Unit Tests & Standalone Check on macOS
         run: |
+          python3 -m onixos.core.ast_guard
           python3 -W error::ResourceWarning main.py --selftest
           python3 -W error::ResourceWarning -m unittest discover -s tests -p "test_*.py" -v
           python3 install_onix_standalone.py --check
