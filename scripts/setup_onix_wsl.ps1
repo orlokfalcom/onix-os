@@ -31,6 +31,8 @@ param(
     [switch]$AsWslRoot,
     [switch]$Uninstall,
     [switch]$Purge,
+    [switch]$AutoInstallWsl,
+    [switch]$FallbackStandalone,
     [ValidateSet("", "console", "desktop", "office", "web")]
     [string]$Launch = ""
 )
@@ -157,18 +159,59 @@ if (-not $distroInfo.Ready) {
     Write-Host ""
     Write-Host "[PRE-REQUISITO] O WSL2 ainda nao esta ativado ou nao possui distro Linux." -ForegroundColor Yellow
     Write-Host ""
-    Write-Host "Passo 1 - Abra o PowerShell como Administrador e execute:" -ForegroundColor Green
-    Write-Host "  wsl --install -d Debian"
-    Write-Host "  wsl --set-default-version 2"
-    Write-Host "  wsl --update"
+    Write-Host "Voce tem duas opcoes rapidas:" -ForegroundColor Cyan
+    Write-Host "  [1] Instalar Onix OS v6.0.0 NATIVO no Windows agora (SEM WSL e sem reiniciar!) [Recomendado]" -ForegroundColor Green
+    Write-Host "  [2] Ativar WSL2 + instalar Debian automaticamente como Administrador (UAC)" -ForegroundColor Yellow
+    Write-Host "  [0] Sair sem alterar nada"
     Write-Host ""
-    Write-Host "Passo 2 - Reinicie o Windows e crie seu usuario Linux no primeiro boot do Debian."
-    Write-Host "Passo 3 - Execute novamente InstallOnixWSL.bat (ou .\scripts\setup_onix_wsl.ps1)."
-    Write-Host ""
-    Write-Host "Dica: Enquanto o WSL nao estiver instalado, voce pode usar o Onix OS nativo no Windows:" -ForegroundColor Cyan
-    Write-Host "  OnixDesktop.bat  (Concept OS GUI)  |  OnixOffice.bat  (Office Suite)"
-    if ($CheckOnly) { exit 0 }
-    exit 1
+    if ($CheckOnly -or $DryRun) { exit 0 }
+
+    $choice = ""
+    if ($FallbackStandalone) {
+        $choice = "1"
+    } elseif ($AutoInstallWsl) {
+        $choice = "2"
+    } elseif ([Environment]::UserInteractive) {
+        $choice = Read-Host "Escolha [1/2/0] (padrao=1)"
+        if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
+    }
+
+    if ($choice -eq "1") {
+        $pyExe = $null
+        $pyArgs = @()
+        if (Get-Command py -ErrorAction SilentlyContinue) { $pyExe = "py"; $pyArgs = @("-3") }
+        elseif (Get-Command python3 -ErrorAction SilentlyContinue) { $pyExe = "python3" }
+        elseif (Get-Command python -ErrorAction SilentlyContinue) { $pyExe = "python" }
+        if (-not $pyExe) {
+            Write-Host "[ERRO] Python 3.10+ nao encontrado no PATH do Windows." -ForegroundColor Red
+            exit 1
+        }
+        $prefix = Join-Path $env:USERPROFILE "onix-os-standalone"
+        $instScript = Join-Path $RepoRoot "install_onix_standalone.py"
+        Write-Host "[INFO] Instalando Onix OS v6.0.0 Nativo Standalone em $prefix..." -ForegroundColor Cyan
+        & $pyExe @pyArgs $instScript --prefix $prefix --domain $Domain --role $Role --shortcuts
+        exit $LASTEXITCODE
+    }
+
+    if ($choice -eq "2") {
+        Write-Host "[INFO] Solicitando elevacao UAC para executar 'wsl --install -d Debian'..." -ForegroundColor Yellow
+        $cmdLine = "wsl --install -d Debian; wsl --set-default-version 2; wsl --update; Write-Host ''; Write-Host 'Concluido! Reinicie o Windows, crie seu usuario Linux no Debian e rode InstallOnixWSL.bat novamente.' -ForegroundColor Green"
+        try {
+            Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList @("-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $cmdLine)
+            Write-Host "[OK] Instalacao do WSL2 + Debian iniciada na janela de Administrador." -ForegroundColor Green
+            Write-Host "     Apos reiniciar o Windows e criar seu usuario no Debian, execute InstallOnixWSL.bat novamente." -ForegroundColor Cyan
+            exit 0
+        } catch {
+            Write-Host "[ERRO] Elevacao cancelada ou indisponivel. Execute manualmente em PowerShell Admin:" -ForegroundColor Red
+            Write-Host "  wsl --install -d Debian"
+            Write-Host "  wsl --set-default-version 2"
+            Write-Host "  wsl --update"
+            exit 1
+        }
+    }
+
+    Write-Host "Dica: Voce pode rodar o instalador nativo Windows a qualquer momento com InstallOnixWindows.bat" -ForegroundColor Cyan
+    exit 0
 }
 
 Write-Host "  Distros WSL     : $($distroInfo.Names -join ', ')" -ForegroundColor Green

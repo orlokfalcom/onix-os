@@ -27,10 +27,11 @@ if not "%~1"=="" (
 :MENU
 cls
 echo ========================================================================
-echo   ONIX OS v2.3.0  //  INSTALADOR, ROLLBACK ^& WSLg START MENU
+echo   ONIX OS v6.0.0  //  INSTALADOR, ROLLBACK ^& WSLg START MENU
 echo ========================================================================
 echo   Clean-Upgrade automatico com snapshot de rollback, RBAC, C11 FFI,
 echo   inicio direto WSLg e apps nativos no Menu Iniciar do Windows.
+echo   (Sem WSL? Use a opcao [N] ou execute InstallOnixWindows.bat!)
 echo ========================================================================
 echo.
 echo   [1] Instalar / Atualizar Onix OS no WSL2  (Desktop WSLg + Atalhos)  [Recomendado]
@@ -42,10 +43,11 @@ echo   [6] Simulacao Dry-Run                     (Mostra plano sem alterar nada)
 echo   [7] Abrir Onix OS ja instalado no WSL2    (Desktop / Office / Console / Web)
 echo   [8] Rollback para Versao Anterior         (Restaura snapshot de release)
 echo   [9] Desinstalar Onix OS do WSL2           (Preservar ou limpar dados)
+echo   [N] Instalar NATIVO no Windows (SEM WSL!) (InstallOnixWindows.bat)
 echo   [0] Sair
 echo.
 set "OP="
-set /p "OP=Escolha uma opcao [1-9, 0 para sair] (padrao=1): "
+set /p "OP=Escolha uma opcao [1-9, N, 0 para sair] (padrao=1): "
 if "%OP%"=="" set "OP=1"
 
 if "%OP%"=="1" goto OPT_INSTALL_DESKTOP
@@ -57,6 +59,7 @@ if "%OP%"=="6" goto OPT_DRYRUN
 if "%OP%"=="7" goto OPT_LAUNCH
 if "%OP%"=="8" goto OPT_ROLLBACK
 if "%OP%"=="9" goto OPT_UNINSTALL
+if /i "%OP%"=="N" goto OPT_NATIVE_WIN
 if "%OP%"=="0" goto END
 
 echo.
@@ -90,6 +93,7 @@ echo   work       - Produtividade padrao Zero-Trust
 echo   vault      - Cofre isolado (bloqueia apps externos)
 echo   untrusted  - Sandbox somente leitura (bloqueia escritas e apps)
 echo   soc        - Operacoes defensivas e forense
+echo   gaming     - Alto desempenho GPU/Vulkan com protecao Zero-Trust
 echo.
 set "DOM="
 set /p "DOM=Digite o dominio desejado (padrao=vault): "
@@ -147,6 +151,10 @@ set /p "UCONF=Confirmar desinstalacao do Onix OS no WSL2? (s/N): "
 if /i not "%UCONF%"=="s" goto MENU
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS_SCRIPT%" -AsWslRoot -Uninstall %PURGE_OPT%
 goto POST_RUN
+
+:OPT_NATIVE_WIN
+call "%~dp0InstallOnixWindows.bat"
+goto MENU
 
 :POST_RUN
 set "EC=%ERRORLEVEL%"
