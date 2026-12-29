@@ -2102,7 +2102,60 @@ def run_selftest() -> int:
 
         check("v5.1 Time-Travel Chain Verify/Diff/Proof, Watchdog 6 Invariants, Doctor 11 Pillars & MCP 16 Tools", t_v51_timetravel_chain_verify_diff_proof_watchdog6_and_mcp16)
         check("v5.2 Compliance (NIST/OWASP/ISO/CIS), Office Finance (VPL/VF/VP/PGTO/CAGR), Brain NER & MCP 17 Tools", t_v52_compliance_nist_owasp_iso_calc_finance_ner_and_mcp17)
+        def t_v53_persistent_ed25519_prune_hybrid64d_rem_autosave_and_widgets():
+            from onixos.core.system_hub import OnixSystemHub
+            from onixos.core.time_travel import TimeTravelEngine
+            from onixos.security.ed25519 import verify_manifest
+            from onixos.shell.desktop_widgets import DESKTOP_ICONS
+
+            td_53 = os.path.join(tmpdir_root, "v53_prod")
+            os.makedirs(td_53, exist_ok=True)
+            c53 = Config(
+                audit_log_path=os.path.join(td_53, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_53, "f.json"),
+                canary_db_path=os.path.join(td_53, "c.json"),
+                file_jail_roots=[td_53],
+            )
+            hub = OnixSystemHub.boot(c53)
+            f_doc = os.path.join(td_53, "memo.txt")
+            with open(f_doc, "w", encoding="utf-8") as fh:
+                fh.write("v1")
+            hub.run("escrever %s : v2" % f_doc, confirm_fn=lambda _a: True)
+            wr = [s for s in hub.time_travel.list_steps(limit=10) if s["verb"] == "write"][-1]
+            signed, pub1, ok1, _ = hub.time_travel.export_proof(wr["step_id"])
+            tt_store = hub.time_travel.store_dir
+
+            # Cria blob orfao e limpa via prune_orphan_blobs
+            orphan = os.path.join(hub.time_travel.blobs_dir, "cafe" * 16)
+            with open(orphan, "wb") as fh:
+                fh.write(b"ORPHAN")
+            pr = hub.time_travel.prune_orphan_blobs()
+
+            # Busca hibrida vetorial 64D por sinonimos + auto-save REM no shutdown
+            hub.core.brain.remember("blindagem de ficheiros com rollback", tags="v53")
+            sem_hits = hub.core.brain.memory.search("protecao de documentos para desfazer", top_k=3, min_score=0.10)
+            hub.core.interpret("pensar o que e zero-trust")
+            plast_p = hub.core.brain.connectome.plasticity_path
+            hub.shutdown()
+
+            # Verifica chave Ed25519 persistente em nova instancia
+            tt_reloaded = TimeTravelEngine(tt_store)
+            ok_cross, _ = verify_manifest(signed, expected_public_key_hex=tt_reloaded.public_key_hex)
+
+            return (
+                ok1
+                and tt_reloaded.public_key_hex == pub1
+                and ok_cross
+                and pr["removed"] == 1
+                and not os.path.exists(orphan)
+                and any("blindagem de ficheiros" in h["content"] for h in sem_hits)
+                and os.path.isfile(plast_p)
+                and len(DESKTOP_ICONS) == 11
+                and ("BRAIN", "Onix IA", "brain") in DESKTOP_ICONS
+            )
+
         check("v5.2 AST Static Guard (Zero Undefined Names across all .py modules)", t_v52_ast_static_guard_zero_undefined_names)
+        check("v5.3 Persistent Ed25519 Time-Travel + Prune, Hybrid 64D Memory + REM Auto-Save & Desktop Widgets", t_v53_persistent_ed25519_prune_hybrid64d_rem_autosave_and_widgets)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))

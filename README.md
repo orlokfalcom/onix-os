@@ -1,10 +1,10 @@
-# ONIX OS v5.2.0
+# ONIX OS v5.3.0
 
 ### A Plataforma Operacional AI-Native, Reversível, Local-First e Zero-Trust para Computação Soberana e Corporativa
 
 > **"A IA Decide. A Política Governa. O Sistema Executa com Prova Criptográfica — e Reverte em 1 Comando."**
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-5.2.0-0ea5e9?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-5.3.0-0ea5e9?style=flat-square)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-Dual%20AGPLv3%20%2B%20Enterprise-6366f1?style=flat-square)
 ![Arquitetura](https://img.shields.io/badge/arquitetura-AI--Native%20Zero--Trust-8b5cf6?style=flat-square)
 ![Time-Travel](https://img.shields.io/badge/execu%C3%A7%C3%A3o-Time--Travel%20Undo%20%26%20Replay-f59e0b?style=flat-square)
@@ -37,7 +37,13 @@ Enquanto soluções tradicionais conectam agentes de IA diretamente ao sistema o
 
 ## Recursos Implantados
 
-### Novidades da Versão `v5.2.0`
+### Novidades da Versão `v5.3.0`
+- [x] **Gateway MCP de Ultrabaixa Latência & Proteção de Carga:** execução persistente do servidor MCP com respostas em milissegundos (`< 5 ms`), controle de concorrência e proteção contra sobrecarga (*rate-limiting*).
+- [x] **Recibos Criptográficos Persistentes & Gestão de Armazenamento:** persistência segura de chaves de assinatura entre sessões para verificação duradoura de provas digitais, acompanhada de limpeza automatizada de artefatos órfãos.
+- [x] **Memória Híbrida Vetorial & Persistência Automática na Onix IA:** recuperação semântica aprimorada para sinônimos/paráfrases e salvamento automático de aprendizado ao encerrar a sessão.
+- [x] **Estabilidade de Interface, Modularidade & Validação Integral:** proteção anti-travamento em confirmações modais, modularização da camada gráfica e suíte automatizada verificando todos os **11 aplicativos nativos do Desktop**.
+
+### Recursos da Versão `v5.2.0`
 - [x] **Motor de Conformidade Internacional em Tempo Real:** avaliação automatizada da postura operacional contra **NIST SP 800-207 (Zero-Trust)**, **OWASP Top 10 para IA Agêntica/LLM**, **ISO/IEC 27001:2022** e **CIS Controls v8**, com pontuação executiva exportável em relatório, API local e ferramenta MCP dedicada.
 - [x] **Inteligência Local Expandida para Operação Reversível & Governança:** comandos em linguagem natural agora acionam diretamente auditoria de conformidade, inspeção de linha do tempo, comparação pré/pós (*diff*), emissão de recibos digitais e reversão assistida.
 - [x] **Onix Office Calc Financeiro Corporativo:** inclusão de cálculos financeiros de mercado (**VPL/NPV**, **VF/FV**, **VP/PV**, **PGTO/PMT** e **CAGR**) operando 100% offline.
@@ -115,7 +121,7 @@ python3 install_onix_standalone.py --check
 
 ## Licenciamento, Proteção de Marca & Relações com Investidores
 
-O **Onix OS v5.2.0** adota o modelo profissional de **Licenciamento Duplo (*Dual Licensing*)**:
+O **Onix OS v5.3.0** adota o modelo profissional de **Licenciamento Duplo (*Dual Licensing*)**:
 - **Open Source (`GNU AGPL v3.0+`):** disponível para avaliação, pesquisa e projetos abertos em conformidade com o copyleft de rede ([LICENSE](LICENSE)).
 - **Licença Comercial Enterprise:** obrigatória para uso proprietário fechado, distribuição OEM/appliance, frotas corporativas com SLA e operação comercial SaaS/MCP ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
 - **Proteção de Marca:** o nome **Onix OS** e o emblema exclusivo **Onix Prism** são protegidos conforme o documento [NOTICE](NOTICE).
@@ -126,4 +132,4 @@ Materiais executivos completos — incluindo **demonstração guiada ao vivo, ar
 
 ---
 
-© **ONIX OS v5.2.0**. Todos os direitos reservados.
+© **ONIX OS v5.3.0**. Todos os direitos reservados.

@@ -6,6 +6,8 @@ import shutil
 import sys
 import time
 
+from onixos.core.logging_core import log_recoverable
+
 
 def runtime_watch_scan(canary_db_path: str = ".onix_canaries.json", audit_log=None) -> dict:
     """Executa varredura em tempo real de anomalias de execucao, canarios e postura eBPF."""
@@ -44,8 +46,8 @@ def runtime_watch_scan(canary_db_path: str = ".onix_canaries.json", audit_log=No
                 p = item.get("path", "")
                 if p and not os.path.isfile(p):
                     findings.append({"severity": "CRITICAL", "kind": "canary_missing", "detail": "Canario removido: %s" % p})
-        except Exception:
-            pass
+        except Exception as exc:
+            log_recoverable("ebpf_watch", "falha em verificacao de runtime", exc)
 
     # 3. Audit chain check
     if audit_log is not None:
@@ -53,8 +55,8 @@ def runtime_watch_scan(canary_db_path: str = ".onix_canaries.json", audit_log=No
             ok, _, msg = audit_log.verify_chain()
             if not ok:
                 findings.append({"severity": "CRITICAL", "kind": "audit_tamper", "detail": msg})
-        except Exception:
-            pass
+        except Exception as exc:
+            log_recoverable("ebpf_watch", "falha em verificacao de runtime", exc)
 
     return {
         "platform": platform.system(),

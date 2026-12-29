@@ -7,6 +7,8 @@ import shutil
 import sys
 import time
 
+from onixos.core.logging_core import log_recoverable
+
 
 def soc_telemetry_posture(audit_log=None) -> dict:
     """Coleta postura de telemetria de kernel (eBPF/auditd/ETW) e anomalias em tempo real."""
@@ -41,8 +43,8 @@ def soc_telemetry_posture(audit_log=None) -> dict:
             audit_ok, audit_events, _ = audit_log.verify_chain()
             if not audit_ok:
                 anomalies.append("Cadeia SHA-256 de auditoria comprometida")
-        except Exception:
-            pass
+        except Exception as exc:
+            log_recoverable("telemetry", "falha ao verificar cadeia AuditLog", exc)
 
     return {
         "platform": platform.system(),

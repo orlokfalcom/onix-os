@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/).
 
+## [5.3.0] — Endurecimento de Produção: Ed25519 Persistente, Worker MCP `< 5ms`, Memória Híbrida 64D, Modularização GUI & Smoke Test 11 Apps
+### Adicionado & Aprimorado
+- **Time-Travel Ed25519 Persistente & GC de Blobs (`onixos/core/time_travel.py`):**
+  - Par de chaves Ed25519 persistido atomicamente com permissão `0600` (`ed25519_key.json`) permitindo verificação cruzada de recibos entre sessões + `prune_orphan_blobs()` para limpeza segura de blobs órfãos.
+- **Worker MCP Persistente (`< 5 ms`), Semáforo de Concorrência & Rate-Limit (`web-dashboard/server.mjs`):**
+  - Processo `main.py --mcp` mantido quente sobre `stdio` com auto-reinício, fila FIFO, semáforo (`MAX_CONCURRENT_EXEC=4`) e rate-limit HTTP `429` (`Retry-After`).
+- **Onix IA — Memória Semântica Híbrida 64D & Auto-Save REM (`offline_cortex.py`, `integrations/onix_core.py`):**
+  - Gravação de vetores 64D na memória D10 + expansão semântica por sinônimos + consolidação automática da plasticidade Hebbiana no `shutdown()`.
+- **Blindagem Anti-Deadlock GUI, Modularização (`desktop_widgets.py`), Logging Estruturado & Smoke Test 11 Apps:**
+  - `modal_confirm` protegido contra deadlock na main thread e timeout seguro; extração de widgets/emblemas para `onixos/shell/desktop_widgets.py`; substituição de `except Exception: pass` silenciosos nos módulos centrais; `tests/test_v53_production_and_gui.py` testando a abertura real de todos os **11 apps do Desktop** + 52º selftest.
+
 ## [5.2.0] — Motor de Conformidade Internacional (NIST/OWASP/ISO/CIS), Calc Financeiro, Brain NER v5.2 & Plano `@auditoria-executiva`
 ### Adicionado & Aprimorado
 - **Motor de Conformidade Internacional (`onixos/security/compliance_engine.py`):**
