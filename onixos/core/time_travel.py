@@ -15,6 +15,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 
@@ -119,7 +120,10 @@ class TimeTravelEngine:
         return digest
 
     def _read_blob(self, digest: str) -> bytes:
-        bpath = os.path.join(self.blobs_dir, str(digest))
+        d = str(digest or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", d):
+            raise ValueError("identificador de blob SHA-256 invalido: %s" % digest)
+        bpath = os.path.join(self.blobs_dir, d)
         with open(bpath, "rb") as fh:
             return fh.read()
 
@@ -130,11 +134,14 @@ class TimeTravelEngine:
             return []
         snaps = []
         args = action.args or {}
+        src_resolved = os.path.abspath(os.path.expanduser(str(args["src"]))) if args.get("src") else ""
         for key in arg_keys:
             raw_p = args.get(key)
             if not raw_p:
                 continue
             target = os.path.abspath(os.path.expanduser(str(raw_p)))
+            if key == "dst" and src_resolved and os.path.isdir(target):
+                target = os.path.join(target, os.path.basename(src_resolved))
             rec = {"arg_key": key, "path": target, "existed": False, "is_dir": False, "blob": "", "size": 0}
             if os.path.isdir(target):
                 rec["existed"] = True
@@ -237,10 +244,22 @@ class TimeTravelEngine:
         needle = str(step_ref or "").strip().lower()
         if needle.isdigit():
             needle = "step-%04d" % int(needle)
-        for row in reversed(self.list_steps(limit=500)):
-            if str(row.get("step_id", "")).lower() == needle:
-                return row
-        return None
+        if not needle or not os.path.isfile(self.timeline_path):
+            return None
+        match = None
+        with InterProcessFileLock(self.timeline_path):
+            with open(self.timeline_path, "r", encoding="utf-8", errors="replace") as fh:
+                for raw in fh:
+                    s = raw.strip()
+                    if not s:
+                        continue
+                    try:
+                        row = json.loads(s)
+                    except json.JSONDecodeError:
+                        continue
+                    if str(row.get("step_id", "")).lower() == needle:
+                        match = row
+        return match
 
     def rollback(self, step_ref: str, config=None) -> dict:
         """Desfaz atomicamente um passo gravado restaurando arquivos ao estado pre-acao."""

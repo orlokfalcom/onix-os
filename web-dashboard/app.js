@@ -183,11 +183,22 @@
   const cmdHistory = [];
   let histPos = -1;
 
+  function isSensitiveCmd(line) {
+    return String(line || '').split(';').some((seg) => {
+      const toks = seg.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (!toks.length) return false;
+      if (toks[0] === 'senha' || toks[0] === 'password') return true;
+      if ((toks[0] === 'cofre' || toks[0] === 'vault') && toks[1] && ['selar', 'seal', 'abrir', 'unseal'].includes(toks[1])) return true;
+      if (toks[0] === 'sync' && toks[1] && ['exportar', 'export', 'importar', 'import'].includes(toks[1])) return true;
+      return false;
+    });
+  }
+
   formEl.addEventListener('submit', (e) => {
     e.preventDefault();
     const cmd = inputEl.value.trim();
     inputEl.value = '';
-    if (cmd && !/^(senha|password)\b/i.test(cmd)) {
+    if (cmd && !isSensitiveCmd(cmd)) {
       cmdHistory.push(cmd);
       if (cmdHistory.length > 100) cmdHistory.shift();
     }
@@ -292,7 +303,7 @@
     { label: 'Conformidade Internacional — NIST SP 800-207 / OWASP / ISO 27001 / CIS v8', cmd: 'compliance' },
     { label: 'Plano Executivo CISO — @auditoria-executiva', cmd: '@auditoria-executiva' },
     { label: 'Time-Travel Engine — Linha do Tempo (Diff / Proof / Rollback)', cmd: 'timeline' },
-    { label: 'MCP Zero-Trust Kernel — 17 Ferramentas & Snippet Cliente', cmd: 'mcp' },
+    { label: 'MCP Zero-Trust Kernel — 19 Ferramentas & Snippet Cliente', cmd: 'mcp' },
     { label: 'SystemWatchdog — 6 Invariantes (Audit + SMF + Veriexec + Time-Travel)', cmd: 'watchdog' },
     { label: 'Plan 9 9P: /onix/compliance (Score Frameworks)', cmd: '9p /onix/compliance' },
     { label: 'Plan 9 9P: /onix/timeline (Checkpoints Reversíveis)', cmd: '9p /onix/timeline' },

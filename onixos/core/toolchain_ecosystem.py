@@ -213,6 +213,10 @@ def trivy_local_audit(root_dir: str) -> dict:
 # 4. Criptografia estilo age & SOPS (Encrypt-then-MAC PBKDF2-HMAC-SHA256)
 # =============================================================================
 
+MIN_AGE_ITERATIONS = 10000
+MAX_AGE_ITERATIONS = 2000000
+
+
 def _derive_keys(passphrase: str, salt: bytes, iterations: int = 60000) -> tuple:
     raw = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iterations, dklen=64)
     return raw[:32], raw[32:]
@@ -229,13 +233,19 @@ def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
 
 def age_seal_bytes(plaintext: bytes, passphrase: str, iterations: int = 60000) -> str:
     """Cifra bytes com autenticacao Encrypt-then-MAC (formato portavel onix-age/1)."""
+    if not passphrase:
+        raise ValueError("passphrase obrigatoria para age_seal_bytes")
+    iters = int(iterations)
+    if iters < MIN_AGE_ITERATIONS or iters > MAX_AGE_ITERATIONS:
+        raise ValueError("iteracoes PBKDF2 fora da faixa segura (%d..%d)" % (MIN_AGE_ITERATIONS, MAX_AGE_ITERATIONS))
     salt = os.urandom(16)
     nonce = os.urandom(16)
-    ek, mk = _derive_keys(passphrase, salt, iterations=iterations)
+    ek, mk = _derive_keys(passphrase, salt, iterations=iters)
     ks = _keystream(ek, nonce, len(plaintext))
     ct = bytes(a ^ b for a, b in zip(plaintext, ks))
-    mac = hmac.new(mk, salt + nonce + ct, hashlib.sha256).digest()
-    blob = struct.pack(">I", iterations) + salt + nonce + mac + ct
+    hdr = b"ONIX-AGE-V1:" + struct.pack(">I", iters)
+    mac = hmac.new(mk, hdr + salt + nonce + ct, hashlib.sha256).digest()
+    blob = struct.pack(">I", iters) + salt + nonce + mac + ct
     return "ONIX-AGE-V1:" + base64.b64encode(blob).decode("ascii")
 
 
@@ -246,9 +256,12 @@ def age_open_bytes(token: str, passphrase: str) -> bytes:
     if len(blob) < 68:
         raise ValueError("blob cifrado truncado")
     iterations = struct.unpack(">I", blob[:4])[0]
+    if iterations < MIN_AGE_ITERATIONS or iterations > MAX_AGE_ITERATIONS:
+        raise ValueError("iteracoes PBKDF2 fora do limite seguro anti-downgrade/DoS (%d)" % iterations)
     salt, nonce, mac, ct = blob[4:20], blob[20:36], blob[36:68], blob[68:]
     ek, mk = _derive_keys(passphrase, salt, iterations=iterations)
-    exp_mac = hmac.new(mk, salt + nonce + ct, hashlib.sha256).digest()
+    hdr = b"ONIX-AGE-V1:" + struct.pack(">I", iterations)
+    exp_mac = hmac.new(mk, hdr + salt + nonce + ct, hashlib.sha256).digest()
     if not hmac.compare_digest(mac, exp_mac):
         raise ValueError("HMAC invalido (senha incorreta ou payload adulterado)")
     ks = _keystream(ek, nonce, len(ct))
@@ -282,15 +295,19 @@ SKIP_RG_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules", "dist", 
 
 
 def rg_search_builtin(pattern: str, root_dir: str, max_hits: int = 30) -> list:
-    """Busca textual regex recursiva pulando arquivos binarios (ripgrep fallback)."""
+    """Busca textual regex recursiva pulando arquivos binarios e symlinks fora da raiz."""
     rx = re.compile(pattern, re.IGNORECASE)
     base = os.path.abspath(root_dir)
+    real_base = os.path.realpath(base)
     hits = []
     for cur, dirs, files in os.walk(base):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_RG_DIRS)
         for fn in sorted(files):
             full = os.path.join(cur, fn)
             try:
+                real_full = os.path.realpath(full)
+                if os.path.commonpath([real_base, real_full]) != real_base:
+                    continue
                 if os.path.getsize(full) > 512 * 1024:
                     continue
                 with open(full, "rb") as fh:

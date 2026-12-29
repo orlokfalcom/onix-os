@@ -1,5 +1,5 @@
 // Onix OS Spatial Web Shell - Zero-Trust PWA Service Worker (static shell cache only)
-const CACHE = 'onix-spatial-v2.1';
+const CACHE = 'onix-spatial-v5.5';
 const ASSETS = ['/styles.css', '/app.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -15,9 +15,12 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') {
+    return;
+  }
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/') || url.pathname === '/') {
-    return; // Never cache authenticated HTML token or Zero-Trust API responses
+  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp' || url.pathname === '/') {
+    return; // Never cache authenticated HTML token, MCP JSON-RPC, or Zero-Trust API responses
   }
   event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request)));
 });

@@ -120,7 +120,7 @@ ONIX_OS_KB = (
         "keywords": ("mcp", "model context protocol", "compliance", "conformidade", "nist", "owasp", "iso", "27001", "cis"),
         "summary": (
             "O Onix OS expoe servidor nativo Model Context Protocol (JSON-RPC 2.0 sobre stdio e HTTP POST /mcp) com "
-            "17 ferramentas Zero-Trust protegidas por D8, modo somente-leitura padrao e auditoria automatica de "
+            "19 ferramentas Zero-Trust protegidas por D8, modo somente-leitura padrao e auditoria automatica de "
             "conformidade contra NIST SP 800-207, OWASP Top 10 LLM/Agentic, ISO/IEC 27001:2022 e CIS Controls v8."
         ),
     },

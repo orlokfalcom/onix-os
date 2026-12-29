@@ -334,9 +334,40 @@ def validate_safe_audit_url(url: str) -> str:
     return u
 
 
+def _check_resolved_ips_safe(host: str) -> None:
+    """Protecao anti-DNS-rebinding: bloqueia hostnames que resolvem para IPs internos/metadata."""
+    h = str(host or "").strip("[]").lower()
+    if not h or h in LOOPBACK_HOSTS:
+        return
+    if _parse_obfuscated_ip(h) is not None:
+        return
+    try:
+        infos = socket.getaddrinfo(h, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return
+    for info in infos:
+        addr = info[4][0]
+        ip_obj = _parse_obfuscated_ip(addr)
+        if ip_obj is None:
+            continue
+        if str(ip_obj) in CLOUD_METADATA_HOSTS or (
+            ip_obj.is_private
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+            or ip_obj.is_loopback
+        ):
+            raise PermissionError(
+                "DNS anti-SSRF bloqueou '%s' (resolve para IP interno/restrito %s)" % (host, ip_obj)
+            )
+
+
 def http_headers_audit(url: str, timeout: float = 5.0) -> dict:
     """Audita cabecalhos HTTP defensivos (HSTS, CSP, X-Frame-Options, etc.) sob guarda anti-SSRF."""
     u = validate_safe_audit_url(url)
+    parsed = urllib.parse.urlparse(u)
+    _check_resolved_ips_safe(parsed.hostname or "")
     req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "OnixOS-SecOps-Audit/5.4"})
     opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
@@ -373,13 +404,15 @@ def http_headers_audit(url: str, timeout: float = 5.0) -> dict:
 
 def tls_cert_audit(host: str, port: int = 443, timeout: float = 5.0) -> dict:
     """Audita versao TLS, cifra negociada e certificado X.509 de um endpoint sob guarda anti-SSRF."""
-    h = str(host or "").strip()
-    if "://" in h:
-        h = h.split("://", 1)[1]
-    h = h.split("/", 1)[0].split(":", 1)[0]
-    validate_safe_audit_url("https://%s:%d/" % (h, int(port or 443)))
+    raw_h = str(host or "").strip()
+    parsed = urllib.parse.urlparse(raw_h if "://" in raw_h else ("https://" + raw_h))
+    h = (parsed.hostname or "").strip()
+    eff_port = int(parsed.port or port or 443)
+    host_fmt = ("[%s]" % h) if ":" in h else h
+    validate_safe_audit_url("https://%s:%d/" % (host_fmt, eff_port))
+    _check_resolved_ips_safe(h)
     ctx = ssl.create_default_context()
-    with socket.create_connection((h, int(port)), timeout=timeout) as sock:
+    with socket.create_connection((h, eff_port), timeout=timeout) as sock:
         with ctx.wrap_socket(sock, server_hostname=h) as ssock:
             cert = ssock.getpeercert() or {}
             ver = ssock.version() or "?"
@@ -388,7 +421,7 @@ def tls_cert_audit(host: str, port: int = 443, timeout: float = 5.0) -> dict:
             iss = dict(x[0] for x in cert.get("issuer", ())) if cert.get("issuer") else {}
             return {
                 "host": h,
-                "port": int(port),
+                "port": eff_port,
                 "tls_version": ver,
                 "cipher": cipher[0],
                 "bits": cipher[2],

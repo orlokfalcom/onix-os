@@ -160,7 +160,7 @@ class Router:
                 results.append(msg)
                 continue
 
-            # Enforcement OpenBSD pledge(2) / FreeBSD Capsicum
+            # Enforcement OpenBSD pledge(2) / unveil(2) / FreeBSD Capsicum
             ok_pl, pl_reason = self.pledge_guard.check_action(action.agent, action.verb)
             if not ok_pl:
                 get_dtrace_engine().fire("onix:pledge:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
@@ -169,6 +169,33 @@ class Router:
                 self.active_defense.record_incident("pledge_violation", "HIGH", pl_reason, "router", self.event_bus)
                 results.append(pl_reason)
                 continue
+
+            if self.pledge_guard._unveil_rules or self.pledge_guard.unveil_locked:
+                unveil_blocked = ""
+                a_args_uv = action.args or {}
+                v_low = str(action.verb or "").strip().lower()
+                write_verbs = {
+                    "write", "mkdir", "copy", "move", "fim_baseline", "canary_deploy",
+                    "export_html_report", "export_incident_bundle", "export_docx",
+                    "export_xlsx", "export_pdf", "export_pptx", "export_deck_html",
+                    "new_doc", "new_deck", "sync_export",
+                }
+                for pkey in ("path", "src", "dst"):
+                    pval = a_args_uv.get(pkey)
+                    if not pval:
+                        continue
+                    mode_req = "w" if (v_low in write_verbs and pkey != "src") else "r"
+                    ok_uv, uv_reason = self.pledge_guard.check_path(str(pval), mode=mode_req)
+                    if not ok_uv:
+                        unveil_blocked = uv_reason
+                        break
+                if unveil_blocked:
+                    get_dtrace_engine().fire("onix:unveil:check:deny", 0.0, "%s.%s" % (action.agent, action.verb))
+                    self._audit(action, "DENY", unveil_blocked)
+                    self._record_tt(action, "DENY", 0.0, None, unveil_blocked)
+                    self.active_defense.record_incident("unveil_violation", "HIGH", unveil_blocked, "router", self.event_bus)
+                    results.append(unveil_blocked)
+                    continue
 
             # Enforcement opcional de capability delegavel estilo seL4 (_cap_token)
             raw_args = dict(action.args or {})

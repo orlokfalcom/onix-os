@@ -89,6 +89,13 @@ const rateBuckets = new Map();
 
 function checkRateLimit(clientKey = 'loopback') {
   const now = Date.now();
+  if (rateBuckets.size > 64) {
+    for (const [k, v] of rateBuckets.entries()) {
+      const fresh = v.filter((ts) => now - ts < RATE_WINDOW_MS);
+      if (fresh.length === 0) rateBuckets.delete(k);
+      else rateBuckets.set(k, fresh);
+    }
+  }
   const arr = (rateBuckets.get(clientKey) || []).filter((ts) => now - ts < RATE_WINDOW_MS);
   if (arr.length >= RATE_MAX_REQ) {
     rateBuckets.set(clientKey, arr);
@@ -452,52 +459,39 @@ function createServer() {
     }
     const pathname = url.pathname;
 
+    const sendStatic = (fileName, contentType, transform = null) => {
+      try {
+        let content = fs.readFileSync(path.join(__dirname, fileName), 'utf8');
+        if (transform) content = transform(content);
+        res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': contentType });
+        res.end(content);
+      } catch {
+        sendJson(res, 404, { ok: false, error: 'Recurso estatico indisponivel.' });
+      }
+    };
+
     if (req.method === 'GET' && pathname === '/') {
-      const html = fs
-        .readFileSync(path.join(__dirname, 'index.html'), 'utf8')
-        .replace('__ONIX_SESSION_TOKEN__', SESSION_TOKEN);
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        'Content-Type': 'text/html; charset=utf-8',
-      });
-      res.end(html);
+      sendStatic('index.html', 'text/html; charset=utf-8', (h) => h.replace('__ONIX_SESSION_TOKEN__', SESSION_TOKEN));
       return;
     }
 
     if (req.method === 'GET' && pathname === '/styles.css') {
-      const css = fs.readFileSync(path.join(__dirname, 'styles.css'), 'utf8');
-      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/css; charset=utf-8' });
-      res.end(css);
+      sendStatic('styles.css', 'text/css; charset=utf-8');
       return;
     }
 
     if (req.method === 'GET' && pathname === '/app.js') {
-      const js = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        'Content-Type': 'application/javascript; charset=utf-8',
-      });
-      res.end(js);
+      sendStatic('app.js', 'application/javascript; charset=utf-8');
       return;
     }
 
     if (req.method === 'GET' && pathname === '/manifest.webmanifest') {
-      const mf = fs.readFileSync(path.join(__dirname, 'manifest.webmanifest'), 'utf8');
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        'Content-Type': 'application/manifest+json; charset=utf-8',
-      });
-      res.end(mf);
+      sendStatic('manifest.webmanifest', 'application/manifest+json; charset=utf-8');
       return;
     }
 
     if (req.method === 'GET' && pathname === '/sw.js') {
-      const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        'Content-Type': 'application/javascript; charset=utf-8',
-      });
-      res.end(sw);
+      sendStatic('sw.js', 'application/javascript; charset=utf-8');
       return;
     }
 
@@ -531,6 +525,19 @@ function createServer() {
       }
       try {
         const rpcBody = await readJsonBody(req, 32768);
+        if (!rpcBody || typeof rpcBody !== 'object' || Array.isArray(rpcBody) || rpcBody.jsonrpc !== '2.0') {
+          sendJson(res, 400, {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: 'Invalid Request: esperado objeto JSON-RPC 2.0.' },
+          });
+          return;
+        }
+        const rpcMethod = String(rpcBody.method || '').trim();
+        if (rpcMethod.startsWith('notifications/')) {
+          sendJson(res, 202, { jsonrpc: '2.0', result: { acknowledged: true, method: rpcMethod } });
+          return;
+        }
         const domHdr = String(req.headers['x-onix-domain'] || '').trim();
         const roleHdr = String(req.headers['x-onix-role'] || '').trim();
         const resp =
@@ -539,10 +546,11 @@ function createServer() {
             : await mcpWorker.request(rpcBody);
         sendJson(res, 200, resp);
       } catch (err) {
+        const isParseErr = err && err.message === 'JSON invalido';
         sendJson(res, 400, {
           jsonrpc: '2.0',
           id: null,
-          error: { code: -32603, message: err.message },
+          error: { code: isParseErr ? -32700 : -32603, message: err.message },
         });
       }
       return;
@@ -748,6 +756,24 @@ async function runSelftest() {
     const mcpTpl = await mcpTplRes.json();
     if (mcpTplRes.status !== 200 || !Array.isArray(mcpTpl.result?.resourceTemplates) || mcpTpl.result.resourceTemplates.length < 1) {
       throw new Error('MCP resources/templates/list falhou em /mcp');
+    }
+
+    // 3d. Notificacao MCP (notifications/initialized) deve responder 202 sem travar o worker persistente
+    const mcpNotifRes = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    });
+    if (mcpNotifRes.status !== 202) {
+      throw new Error('MCP notifications/initialized deveria retornar 202 sem timeout');
+    }
+    const mcpPingAfter = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'ping' }),
+    });
+    if (mcpPingAfter.status !== 200) {
+      throw new Error('Worker MCP persistente falhou apos notificacao');
     }
 
     // 4. Dry-run exec via POST

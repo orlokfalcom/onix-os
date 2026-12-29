@@ -544,7 +544,7 @@ class ActiveDefenseEngine:
             % ("ATIVO" if st["lockdown"] else "INATIVO", (" (%s)" % st["lockdown_reason"]) if st["lockdown_reason"] else ""),
             "  Score na Janela : %d / %d (incidentes janela=%d | total bloqueado=%d)"
             % (st["window_score"], st["lockdown_threshold"], st["window_incidents"], st["total_blocked"]),
-            "  Anti-Evasao     : 10 familias de ataque (Bidi/ZW + NFKC + URL-decode + Base64)",
+            "  Anti-Evasao     : %d familias de ataque (Bidi/ZW + Confusables + NFKC + URL/Hex/HTML + Base64)" % len(DEEP_THREAT_RULES),
         ]
         if st["recent_incidents"]:
             lines.append("  Incidentes Recentes:")

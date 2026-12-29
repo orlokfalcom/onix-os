@@ -30,8 +30,12 @@ from xml.sax.saxutils import escape as xml_escape
 
 from onixos.security.vault import decrypt_secret, encrypt_secret
 
-CELL_REF_RE = re.compile(r"\b([A-Za-z]{1,2})(\d{1,3})\b")
-RANGE_RE = re.compile(r"\b([A-Za-z]{1,2})(\d{1,3})\s*:\s*([A-Za-z]{1,2})(\d{1,3})\b")
+CELL_REF_RE = re.compile(r"\b([A-Za-z]{1,2})([1-9]\d{0,2})\b(?!\s*\()")
+RANGE_RE = re.compile(r"\b([A-Za-z]{1,2})([1-9]\d{0,2})\s*:\s*([A-Za-z]{1,2})([1-9]\d{0,2})\b")
+
+
+def _is_formula_error(val) -> bool:
+    return isinstance(val, str) and val.startswith("#") and (val.endswith("!") or val == "#N/D")
 
 
 def atomic_write_bytes(path: str, data: bytes) -> int:
@@ -959,6 +963,8 @@ class FormulaEngine:
         if fn in ("POWER", "POTENCIA"):
             a = _to_number(args[0]) or 0.0
             b = _to_number(args[1]) or 0.0 if len(args) > 1 else 1.0
+            if abs(b) > 1000:
+                return "#NUM!"
             return a ** b
         if fn in ("NPV", "VPL"):
             if len(args) < 2:
@@ -973,6 +979,8 @@ class FormulaEngine:
                 return "#VALUE!"
             rate = _to_number(args[0]) or 0.0
             nper = _to_number(args[1]) or 0.0
+            if abs(nper) > 10000:
+                return "#NUM!"
             pmt = _to_number(args[2]) or 0.0
             pv = _to_number(args[3]) or 0.0 if len(args) > 3 else 0.0
             if abs(rate) < 1e-12:
@@ -984,6 +992,8 @@ class FormulaEngine:
                 return "#VALUE!"
             rate = _to_number(args[0]) or 0.0
             nper = _to_number(args[1]) or 0.0
+            if abs(nper) > 10000:
+                return "#NUM!"
             pmt = _to_number(args[2]) or 0.0
             fv = _to_number(args[3]) or 0.0 if len(args) > 3 else 0.0
             if abs(rate) < 1e-12:
@@ -999,6 +1009,8 @@ class FormulaEngine:
             fv = _to_number(args[3]) or 0.0 if len(args) > 3 else 0.0
             if nper == 0:
                 return "#DIV/0!"
+            if abs(nper) > 10000:
+                return "#NUM!"
             if abs(rate) < 1e-12:
                 return -(pv + fv) / nper
             f = (1.0 + rate) ** nper
@@ -1048,7 +1060,7 @@ class FormulaEngine:
             raise ValueError("identificador nao suportado: %s" % node.id)
         if isinstance(node, ast.UnaryOp):
             raw_v = self._eval_node(node.operand, visiting)
-            if isinstance(raw_v, str) and raw_v.startswith("#") and (raw_v.endswith("!") or raw_v == "#N/D"):
+            if _is_formula_error(raw_v):
                 return raw_v
             val = _to_number(raw_v) or 0.0
             if isinstance(node.op, ast.UAdd):
@@ -1058,10 +1070,10 @@ class FormulaEngine:
             raise ValueError("operador unario nao permitido")
         if isinstance(node, ast.BinOp):
             left = self._eval_node(node.left, visiting)
-            if isinstance(left, str) and left.startswith("#") and (left.endswith("!") or left == "#N/D"):
+            if _is_formula_error(left):
                 return left
             right = self._eval_node(node.right, visiting)
-            if isinstance(right, str) and right.startswith("#") and (right.endswith("!") or right == "#N/D"):
+            if _is_formula_error(right):
                 return right
             if isinstance(node.op, ast.Add) and (isinstance(left, str) or isinstance(right, str)):
                 return str(left) + str(right)
@@ -1078,12 +1090,18 @@ class FormulaEngine:
             if isinstance(node.op, ast.Div):
                 return ln / rn
             if isinstance(node.op, ast.Pow):
+                if abs(rn) > 1000:
+                    return "#NUM!"
                 return ln ** rn
             raise ValueError("operador binario nao permitido")
         if isinstance(node, ast.Compare):
             left = self._eval_node(node.left, visiting)
+            if _is_formula_error(left):
+                return left
             for op, comp in zip(node.ops, node.comparators):
                 right = self._eval_node(comp, visiting)
+                if _is_formula_error(right):
+                    return right
                 ln, rn = _to_number(left), _to_number(right)
                 a, b = (ln, rn) if (ln is not None and rn is not None) else (str(left), str(right))
                 if isinstance(op, ast.Eq) and not (a == b):
@@ -1105,8 +1123,8 @@ class FormulaEngine:
             if fname == "__CELL":
                 ref = self._eval_node(node.args[0], visiting)
                 val = self.evaluate_cell(str(ref), visiting)
-                if val == "#CIRC!":
-                    return "#CIRC!"
+                if _is_formula_error(val):
+                    return val
                 return 0 if val == "" else val
             if fname == "__RANGE":
                 c1 = self._eval_node(node.args[0], visiting)
@@ -1114,17 +1132,34 @@ class FormulaEngine:
                 c2 = self._eval_node(node.args[2], visiting)
                 r2 = self._eval_node(node.args[3], visiting)
                 return self.expand_range(str(c1), int(r1), str(c2), int(r2), visiting)
-            if fname.upper() in ("IFERROR", "SEERRO"):
+            fup = fname.upper()
+            if fup in ("IFERROR", "SEERRO"):
                 if not node.args:
                     return ""
-                fallback = self._eval_node(node.args[1], visiting) if len(node.args) > 1 else ""
                 try:
                     val = self._eval_node(node.args[0], visiting)
                     if isinstance(val, str) and val.startswith("#"):
-                        return fallback
+                        return self._eval_node(node.args[1], visiting) if len(node.args) > 1 else ""
                     return val
                 except Exception:
-                    return fallback
+                    return self._eval_node(node.args[1], visiting) if len(node.args) > 1 else ""
+            if fup in ("IF", "SE"):
+                if not node.args:
+                    return ""
+                cond_val = self._eval_node(node.args[0], visiting)
+                if _is_formula_error(cond_val):
+                    return cond_val
+                if bool(cond_val):
+                    return self._eval_node(node.args[1], visiting) if len(node.args) > 1 else True
+                return self._eval_node(node.args[2], visiting) if len(node.args) > 2 else ""
+            if fup in ("IFS", "SECONJUNTO"):
+                for i in range(0, len(node.args) - 1, 2):
+                    cond_val = self._eval_node(node.args[i], visiting)
+                    if _is_formula_error(cond_val):
+                        return cond_val
+                    if bool(cond_val):
+                        return self._eval_node(node.args[i + 1], visiting)
+                return "#N/D"
             eval_args = [self._eval_node(a, visiting) for a in node.args]
             return self._call_func(fname, eval_args)
         raise ValueError("expressao nao suportada")

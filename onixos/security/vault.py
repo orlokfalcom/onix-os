@@ -25,6 +25,7 @@ from onixos.core.file_lock import InterProcessFileLock
 VAULT_FORMAT = "onix-vault/1.0"
 DEFAULT_ITERATIONS = 310000
 MIN_ITERATIONS = 10000
+MAX_ITERATIONS = 5000000
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_BASE_SECONDS = 30.0
 
@@ -82,6 +83,8 @@ def decrypt_secret(blob: dict, passphrase: str) -> str:
     iterations = int(blob.get("iter", DEFAULT_ITERATIONS))
     if iterations < MIN_ITERATIONS:
         raise ValueError("iteracoes PBKDF2 abaixo do minimo seguro (%d < %d)" % (iterations, MIN_ITERATIONS))
+    if iterations > MAX_ITERATIONS:
+        raise ValueError("iteracoes PBKDF2 acima do limite seguro anti-DoS (%d > %d)" % (iterations, MAX_ITERATIONS))
     salt = base64.b64decode(blob["salt"])
     nonce = base64.b64decode(blob["nonce"])
     ct = base64.b64decode(blob["ct"])
@@ -115,42 +118,48 @@ class SecretVault:
             raise ValueError("arquivo do cofre corrompido")
         return data
 
-    def _save(self, payload: dict) -> None:
+    def _save_unlocked(self, payload: dict) -> None:
         parent = os.path.dirname(self.path) or "."
         os.makedirs(parent, exist_ok=True)
-        with InterProcessFileLock(self.path):
-            fd, tmp_path = tempfile.mkstemp(prefix=".onix_vault_", dir=parent)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(payload, fh, indent=2, sort_keys=True)
-                    fh.write("\n")
-                    fh.flush()
-                    try:
-                        os.fsync(fh.fileno())
-                    except OSError:
-                        pass
-                os.replace(tmp_path, self.path)
-                if os.name == "posix":
-                    try:
-                        os.chmod(self.path, 0o600)
-                    except OSError:
-                        pass
-            except Exception:
+        fd, tmp_path = tempfile.mkstemp(prefix=".onix_vault_", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+                fh.flush()
                 try:
-                    os.unlink(tmp_path)
+                    os.fsync(fh.fileno())
                 except OSError:
                     pass
-                raise
+            os.replace(tmp_path, self.path)
+            if os.name == "posix":
+                try:
+                    os.chmod(self.path, 0o600)
+                except OSError:
+                    pass
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+
+    def _save(self, payload: dict) -> None:
+        with InterProcessFileLock(self.path):
+            self._save_unlocked(payload)
 
     def seal(self, name: str, secret_value: str, passphrase: str) -> dict:
         key = str(name or "").strip()
         if not key:
             raise ValueError("nome do segredo obrigatorio")
-        data = self._load()
-        data["format"] = VAULT_FORMAT
-        data["entries"][key] = encrypt_secret(secret_value, passphrase, self.iterations)
-        self._save(data)
-        return {"key": key, "path": self.path, "count": len(data["entries"])}
+        sealed_entry = encrypt_secret(secret_value, passphrase, self.iterations)
+        with InterProcessFileLock(self.path):
+            data = self._load()
+            data["format"] = VAULT_FORMAT
+            data["entries"][key] = sealed_entry
+            self._save_unlocked(data)
+            count = len(data["entries"])
+        return {"key": key, "path": self.path, "count": count}
 
     def unseal(self, name: str, passphrase: str) -> str:
         key = str(name or "").strip()
@@ -188,14 +197,15 @@ class SecretVault:
         """Rotaciona chave mestra recifrando atomicamente todos os segredos com novos salts/nonces."""
         if not new_passphrase:
             raise ValueError("nova passphrase obrigatoria")
-        data = self._load()
-        re_sealed = {}
-        for k, blob in data["entries"].items():
-            plain = decrypt_secret(blob, old_passphrase)
-            re_sealed[k] = encrypt_secret(plain, new_passphrase, self.iterations)
-        data["entries"] = re_sealed
-        self._save(data)
-        return len(re_sealed)
+        with InterProcessFileLock(self.path):
+            data = self._load()
+            re_sealed = {}
+            for k, blob in data["entries"].items():
+                plain = decrypt_secret(blob, old_passphrase)
+                re_sealed[k] = encrypt_secret(plain, new_passphrase, self.iterations)
+            data["entries"] = re_sealed
+            self._save_unlocked(data)
+            return len(re_sealed)
 
     def verify_structure(self) -> tuple:
         if not os.path.isfile(self.path):

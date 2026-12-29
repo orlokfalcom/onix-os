@@ -11,6 +11,7 @@ import time
 
 _THREAD_LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS = {}
+_THREAD_HELD = threading.local()
 
 
 def _get_thread_lock(lock_path: str) -> threading.RLock:
@@ -21,6 +22,14 @@ def _get_thread_lock(lock_path: str) -> threading.RLock:
             lk = threading.RLock()
             _THREAD_LOCKS[key] = lk
         return lk
+
+
+def _held_map() -> dict:
+    m = getattr(_THREAD_HELD, "counts", None)
+    if m is None:
+        m = {}
+        _THREAD_HELD.counts = m
+    return m
 
 
 class InterProcessFileLock:
@@ -77,13 +86,20 @@ class InterProcessFileLock:
 
     def __enter__(self):
         self._tlock.acquire()
+        held = _held_map()
+        depth = held.get(self.lock_path, 0)
+        if depth > 0:
+            held[self.lock_path] = depth + 1
+            self._fh = None
+            return self
         try:
             parent = os.path.dirname(self.lock_path)
             if parent:
                 os.makedirs(parent, exist_ok=True)
             fh = open(self.lock_path, "a+b")
             try:
-                if os.path.getsize(self.lock_path) == 0:
+                fh.seek(0, os.SEEK_END)
+                if fh.tell() == 0:
                     fh.write(b"0")
                     fh.flush()
                 self._acquire_os_lock(fh)
@@ -91,12 +107,20 @@ class InterProcessFileLock:
                 fh.close()
                 raise
             self._fh = fh
+            held[self.lock_path] = 1
             return self
         except Exception:
             self._tlock.release()
             raise
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        held = _held_map()
+        depth = held.get(self.lock_path, 0)
+        if depth > 1:
+            held[self.lock_path] = depth - 1
+            self._tlock.release()
+            return False
+        held.pop(self.lock_path, None)
         fh = self._fh
         self._fh = None
         try:

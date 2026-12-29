@@ -139,6 +139,8 @@ def verify_incident_bundle(zip_path: str, expected_public_key_hex: str = "") -> 
                     return {"ok": False, "error": "ZipBomb detectado no pacote forense", "checked": 0, "mismatches": []}
 
             names_in_zip = set(zf.namelist())
+            if len(names_in_zip) != len(infos):
+                return {"ok": False, "error": "entradas duplicadas detectadas no pacote forense", "checked": 0, "mismatches": ["duplicado"]}
             if "manifest_signed.json" not in names_in_zip:
                 return {"ok": False, "error": "manifest_signed.json ausente no pacote", "checked": 0, "mismatches": []}
 
@@ -183,7 +185,7 @@ def verify_incident_bundle(zip_path: str, expected_public_key_hex: str = "") -> 
         "ok": len(mismatches) == 0 and checked > 0,
         "path": target,
         "signature_ok": True,
-        "public_key_hex": signed.get("public_key_hex", ""),
+        "public_key_hex": signed.get("public_key") or signed.get("public_key_hex", ""),
         "schema": payload.get("schema", ""),
         "created_utc": payload.get("created_utc", ""),
         "defcon": payload.get("defcon", 5),

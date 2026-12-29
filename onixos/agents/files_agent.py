@@ -134,8 +134,11 @@ class FilesAgent(BaseAgent):
                 visited += 1
                 if visited > max_files:
                     break
+                full_f = os.path.join(root, fname)
+                if self._check_jail(full_f):
+                    continue
                 if needle in fname.lower():
-                    rel = os.path.relpath(os.path.join(root, fname), target)
+                    rel = os.path.relpath(full_f, target)
                     matches.append(rel)
             if visited > max_files or len(matches) >= 50:
                 break
@@ -252,7 +255,24 @@ class FilesAgent(BaseAgent):
         if not os.path.isdir(parent):
             return "[ERRO] diretorio destino nao encontrado: %s" % parent
         if os.path.isdir(src_t):
-            shutil.copytree(src_t, dst_t, dirs_exist_ok=True)
+            real_src = os.path.realpath(src_t)
+            real_dst = os.path.realpath(dst_t)
+            try:
+                if os.path.commonpath([real_src, real_dst]) == real_src:
+                    return "[ERRO] nao e possivel copiar uma pasta para dentro dela mesma: %s -> %s" % (src_t, dst_t)
+            except ValueError:
+                pass
+            for cur, dirs, files in os.walk(src_t):
+                for entry_name in list(dirs) + list(files):
+                    entry_full = os.path.join(cur, entry_name)
+                    if os.path.islink(entry_full):
+                        link_jail = self._check_jail(entry_full)
+                        if link_jail:
+                            return link_jail
+                    rel_e = os.path.relpath(entry_full, src_t)
+                    if self._is_protected_path(os.path.join(dst_t, rel_e)):
+                        return "[NEGADO] copia bloqueada para destino protegido: %s" % os.path.join(dst_t, rel_e)
+            shutil.copytree(src_t, dst_t, symlinks=True, dirs_exist_ok=True)
             return "Pasta copiada: %s -> %s" % (src_t, dst_t)
         fd, tmp_path = tempfile.mkstemp(prefix=".onix_cp_", dir=parent)
         os.close(fd)
@@ -286,6 +306,14 @@ class FilesAgent(BaseAgent):
             return "[NEGADO] movimentacao bloqueada para destino protegido: %s" % dst_t
         if os.path.abspath(src_t) == os.path.abspath(dst_t):
             return "[INFO] origem e destino sao iguais: %s" % src_t
+        if os.path.isdir(src_t):
+            real_src = os.path.realpath(src_t)
+            real_dst = os.path.realpath(dst_t)
+            try:
+                if os.path.commonpath([real_src, real_dst]) == real_src:
+                    return "[ERRO] nao e possivel mover uma pasta para dentro dela mesma: %s -> %s" % (src_t, dst_t)
+            except ValueError:
+                pass
         parent = os.path.dirname(dst_t) or "."
         if not os.path.isdir(parent):
             return "[ERRO] diretorio destino nao encontrado: %s" % parent

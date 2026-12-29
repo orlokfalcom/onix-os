@@ -207,10 +207,10 @@ ONIX_API int onix_apply_seccomp_guard(void) {
     struct sock_filter prog[64];
     size_t idx = 0;
 
-    /* Validate architecture */
+    /* Validate architecture (deny compat/32-bit arch bypasses like int 0x80 on x86_64) */
     prog[idx++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch));
     prog[idx++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ONIX_SECCOMP_ARCH, 1, 0);
-    prog[idx++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    prog[idx++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA));
 
     /* Load syscall number */
     prog[idx++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr));
