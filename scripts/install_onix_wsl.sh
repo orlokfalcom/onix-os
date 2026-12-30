@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Onix OS - Instalador WSL2 / WSLg v5.5.0 (Clean-Upgrade + Rollback + WSLg Start Menu)
+# Onix OS - Instalador WSL2 / WSLg v6.0.0 (All-Tools + C11/Rust FFI + Rollback + WSLg Start Menu)
 #
 # Recursos:
+#   - Instala automaticamente TODAS as ferramentas necessarias: Python 3, GCC (C11 FFI),
+#     Rust/Cargo (onix-guard-rs FFI), Node.js (Web HUD), Tkinter/WSLg, Bubblewrap (OS Jail)
+#     e ferramentas do Ecossistema/SecOps (ripgrep, jq, age, yara, openssl, sqlite3, nmap, etc.)
 #   - Clean-Upgrade com snapshot comprimido da versao anterior e rollback em 1 comando (onix-rollback)
 #   - Integracao nativa no Menu Iniciar do Windows via WSLg (.desktop + icone SVG onixos.svg)
 #   - RBAC (--role) + Dominio (--domain) + Cofre Criptografico (/var/onix/state/vault.json)
 #   - Detecta gerenciador de pacotes (apt, dnf, pacman, zypper, apk)
-#   - Compila modulo nativo C11 (Seccomp-BPF + Landlock + PR_SET_NO_NEW_PRIVS) e Rust FFI opcional
-#   - Comandos globais: onix, onix-desktop, onix-office, onix-web, onix-autostart, onix-update, onix-rollback, onix-uninstall
+#   - Compila modulo nativo C11 (Seccomp-BPF + Landlock ABI v6) e Rust FFI (libonix_guard.so)
+#   - Comandos globais: onix, onix-desktop, onix-office, onix-web, onix-mcp, onix-amnesic,
+#     onix-autostart, onix-update, onix-rollback, onix-uninstall
 #   - Quality gate automatico (selftest + Web HUD + System Doctor + manifesto SHA-256)
 #
 # Uso dentro do WSL:
@@ -15,7 +19,7 @@
 
 set -euo pipefail
 
-VERSION="5.5.0"
+VERSION="6.0.0"
 TARGET_DIR="/opt/onixos"
 DATA_DIR="/var/onix"
 CONF_DIR="/etc/onix"
@@ -25,7 +29,8 @@ ROLE="operator"
 AUTOSTART="desktop"
 WITH_GUI=1
 WITH_WEB=1
-WITH_RUST=0
+WITH_RUST=1
+WITH_TOOLS=1
 ENABLE_SYSTEMD=0
 DRY_RUN=0
 DO_UNINSTALL=0
@@ -47,13 +52,15 @@ Uso:
 Opcoes:
   --src <dir>            Diretorio fonte do repositorio Onix OS
   --user <usuario>       Usuario Linux dono de /var/onix (padrao: SUDO_USER ou onix)
-  --domain <dom>         Dominio Zero-Trust padrao: work | vault | untrusted | soc (padrao: work)
+  --domain <dom>         Dominio Zero-Trust padrao: work | vault | untrusted | soc | gaming (padrao: work)
   --role <papel>         Papel RBAC padrao: viewer | auditor | operator | admin (padrao: operator)
   --autostart <modo>     Inicio direto ao abrir WSL: desktop | console | off (padrao: desktop)
   --jail <pastas>        Raizes de confinamento File Jail separadas por ':'
   --no-gui               Nao instala pacotes WSLg/tkinter (modo servidor headless)
   --no-web               Nao instala Node.js / launcher onix-web
-  --with-rust            Compila tambem o motor nativo Rust FFI (se cargo disponivel)
+  --with-rust            Compila tambem o motor nativo Rust FFI (ativo por padrao)
+  --no-rust              Pula instalacao de rustc/cargo e compilacao Rust FFI
+  --no-tools             Pula ferramentas extras do ecossistema (rg, jq, bwrap, yara, age, etc.)
   --enable-systemd       Ativa [boot] systemd=true em /etc/wsl.conf (com backup)
   --clean-state          Faz backup e reinicia tambem /var/onix/state (padrao: preserva auditoria)
   --rollback             Restaura a versao anterior arquivada em /var/onix/backups
@@ -101,6 +108,14 @@ while [ $# -gt 0 ]; do
             ;;
         --with-rust)
             WITH_RUST=1
+            shift
+            ;;
+        --no-rust)
+            WITH_RUST=0
+            shift
+            ;;
+        --no-tools)
+            WITH_TOOLS=0
             shift
             ;;
         --enable-systemd)
@@ -153,9 +168,9 @@ while [ $# -gt 0 ]; do
 done
 
 case "${DOMAIN}" in
-    work|vault|untrusted|soc) ;;
+    work|vault|untrusted|soc|gaming) ;;
     *)
-        echo "[ERRO] Dominio invalido '${DOMAIN}'. Use: work, vault, untrusted ou soc." >&2
+        echo "[ERRO] Dominio invalido '${DOMAIN}'. Use: work, vault, untrusted, soc ou gaming." >&2
         exit 2
         ;;
 esac
@@ -272,7 +287,7 @@ run_diagnostics() {
     echo "  Origem          : ${SRC_DIR}"
     echo "  Dominio / Papel : domain=${DOMAIN} | role=${ROLE}"
     echo "  Inicio direto   : ${AUTOSTART} (desktop=WSLg com fallback console)"
-    echo "  GUI / Web / Rust: GUI=${WITH_GUI} WEB=${WITH_WEB} RUST=${WITH_RUST} SYSTEMD=${ENABLE_SYSTEMD} CLEAN_STATE=${CLEAN_STATE}"
+    echo "  GUI/Web/Rust/All: GUI=${WITH_GUI} WEB=${WITH_WEB} RUST=${WITH_RUST} TOOLS=${WITH_TOOLS} SYSTEMD=${ENABLE_SYSTEMD} CLEAN_STATE=${CLEAN_STATE}"
     echo "============================================================"
 }
 
@@ -285,11 +300,11 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     run_diagnostics
     echo "[DRY-RUN] Plano de atualizacao limpa validado:"
     echo "  0. Parar servicos/processos antigos, fazer backup de /etc/onix e remover ${TARGET_DIR} + launchers antigos"
-    echo "  1. Instalar/atualizar pacotes base via $(detect_pkg_mgr) (python3, gcc, make, rsync, GUI=${WITH_GUI}, WEB=${WITH_WEB})"
+    echo "  1. Instalar TODAS as dependencias necessarias via $(detect_pkg_mgr) (python3, gcc, make, rsync, rust/cargo=${WITH_RUST}, GUI=${WITH_GUI}, WEB=${WITH_WEB}, SecOps/Sandbox/Tools=${WITH_TOOLS})"
     echo "  2. Instalar copia limpa de ${SRC_DIR} -> ${TARGET_DIR} (normalizando CRLF -> LF)"
-    echo "  3. Compilar C11 Sandbox (libonix_sandbox.so) e Rust FFI se habilitado (${WITH_RUST})"
-    echo "  4. Criar ${CONF_DIR}/onix.json (domain=${DOMAIN}) e estrutura ${DATA_DIR}/state (clean_state=${CLEAN_STATE})"
-    echo "  5. Instalar launchers globais: onix, onix-desktop, onix-office, onix-web, onix-autostart, onix-uninstall"
+    echo "  3. Compilar C11 Sandbox (libonix_sandbox.so) e Rust Guard FFI (libonix_guard.so) se habilitado (${WITH_RUST})"
+    echo "  4. Criar ${CONF_DIR}/onix.json + mcp-clients.json (domain=${DOMAIN}) e estrutura ${DATA_DIR}/state (clean_state=${CLEAN_STATE})"
+    echo "  5. Instalar launchers globais: onix, onix-desktop, onix-office, onix-web, onix-mcp, onix-amnesic, onix-autostart, onix-uninstall"
     echo "  6. Configurar inicio direto (${AUTOSTART}), hardening sysctl, systemd (${ENABLE_SYSTEMD}) e selftest"
     exit 0
 fi
@@ -308,7 +323,8 @@ if [ "${DO_UNINSTALL}" -eq 1 ]; then
     fi
     rm -rf "${TARGET_DIR}"
     rm -f /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
-          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
+          /usr/local/bin/onix-web /usr/local/bin/onix-mcp /usr/local/bin/onix-amnesic \
+          /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
           /usr/local/bin/onix-rollback /usr/local/bin/onix-uninstall \
           /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh \
           /usr/share/applications/onix-desktop.desktop /usr/share/applications/onix-office.desktop \
@@ -352,66 +368,118 @@ if [ ! -f "${SRC_DIR}/main.py" ] || [ ! -d "${SRC_DIR}/onixos" ]; then
     exit 1
 fi
 
+install_optional_apt_pkgs() {
+    local opt_pkgs=("$@")
+    local avail=()
+    local p
+    for p in "${opt_pkgs[@]}"; do
+        if apt-cache show "${p}" >/dev/null 2>&1; then
+            avail+=("${p}")
+        fi
+    done
+    if [ "${#avail[@]}" -gt 0 ]; then
+        echo "      Instalando ferramentas do ecossistema/seguranca (${#avail[@]} pacotes): ${avail[*]}"
+        apt-get install -y --no-install-recommends "${avail[@]}" >/dev/null || {
+            for p in "${avail[@]}"; do
+                apt-get install -y --no-install-recommends "${p}" >/dev/null 2>&1 || true
+            done
+        }
+    fi
+}
+
 install_packages() {
     local pm="$1"
-    echo "[1/8] Instalando dependencias (${pm}) [GUI=${WITH_GUI}, WEB=${WITH_WEB}]..."
+    echo "[1/8] Instalando TODAS as dependencias necessarias (${pm}) [GUI=${WITH_GUI}, WEB=${WITH_WEB}, RUST=${WITH_RUST}, TOOLS=${WITH_TOOLS}]..."
     case "${pm}" in
         apt)
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
-            local pkgs=(python3 gcc libc6-dev make rsync ca-certificates)
+            local pkgs=(python3 gcc libc6-dev make rsync ca-certificates curl git openssl sqlite3 procps iproute2 file unzip zip)
             if [ "${WITH_GUI}" -eq 1 ]; then
                 pkgs+=(python3-tk fonts-dejavu-core)
             fi
             if [ "${WITH_WEB}" -eq 1 ]; then
                 pkgs+=(nodejs)
             fi
+            if [ "${WITH_RUST}" -eq 1 ]; then
+                pkgs+=(rustc cargo)
+            fi
             apt-get install -y --no-install-recommends "${pkgs[@]}" >/dev/null
+            if [ "${WITH_TOOLS}" -eq 1 ]; then
+                install_optional_apt_pkgs \
+                    bubblewrap ripgrep jq fd-find bat fzf age yara nmap \
+                    dnsutils libcap2-bin keyutils espeak-ng gnupg x11-xserver-utils
+            fi
             ;;
         dnf)
-            local pkgs=(python3 gcc glibc-devel make rsync ca-certificates)
+            local pkgs=(python3 gcc glibc-devel make rsync ca-certificates curl git openssl sqlite procps-ng iproute file unzip zip)
             if [ "${WITH_GUI}" -eq 1 ]; then
                 pkgs+=(python3-tkinter dejavu-sans-fonts)
             fi
             if [ "${WITH_WEB}" -eq 1 ]; then
                 pkgs+=(nodejs)
             fi
+            if [ "${WITH_RUST}" -eq 1 ]; then
+                pkgs+=(rust cargo)
+            fi
             dnf install -y -q "${pkgs[@]}" >/dev/null
+            if [ "${WITH_TOOLS}" -eq 1 ]; then
+                dnf install -y -q --skip-broken bubblewrap ripgrep jq fd-find bat fzf age yara nmap bind-utils keyutils espeak-ng gnupg2 >/dev/null 2>&1 || true
+            fi
             ;;
         pacman)
-            local pkgs=(python gcc make rsync ca-certificates)
+            local pkgs=(python gcc make rsync ca-certificates curl git openssl sqlite procps-ng iproute2 file unzip zip)
             if [ "${WITH_GUI}" -eq 1 ]; then
                 pkgs+=(tk ttf-dejavu)
             fi
             if [ "${WITH_WEB}" -eq 1 ]; then
                 pkgs+=(nodejs)
             fi
+            if [ "${WITH_RUST}" -eq 1 ]; then
+                pkgs+=(rust)
+            fi
             pacman -Sy --noconfirm --needed "${pkgs[@]}" >/dev/null
+            if [ "${WITH_TOOLS}" -eq 1 ]; then
+                pacman -S --noconfirm --needed bubblewrap ripgrep jq fd bat fzf age yara nmap keyutils espeak-ng gnupg >/dev/null 2>&1 || true
+            fi
             ;;
         zypper)
-            local pkgs=(python3 gcc glibc-devel make rsync ca-certificates)
+            local pkgs=(python3 gcc glibc-devel make rsync ca-certificates curl git openssl sqlite3 procps iproute2 file unzip zip)
             if [ "${WITH_GUI}" -eq 1 ]; then
                 pkgs+=(python3-tk dejavu-fonts)
             fi
             if [ "${WITH_WEB}" -eq 1 ]; then
                 pkgs+=(nodejs)
             fi
+            if [ "${WITH_RUST}" -eq 1 ]; then
+                pkgs+=(rust cargo)
+            fi
             zypper --non-interactive install -y "${pkgs[@]}" >/dev/null
+            if [ "${WITH_TOOLS}" -eq 1 ]; then
+                zypper --non-interactive install -y bubblewrap ripgrep jq fd bat fzf age yara nmap keyutils espeak-ng gpg2 >/dev/null 2>&1 || true
+            fi
             ;;
         apk)
-            local pkgs=(python3 gcc musl-dev make rsync ca-certificates bash)
+            local pkgs=(python3 gcc musl-dev make rsync ca-certificates bash curl git openssl sqlite procps iproute2 file unzip zip)
             if [ "${WITH_GUI}" -eq 1 ]; then
                 pkgs+=(py3-tkinter font-dejavu)
             fi
             if [ "${WITH_WEB}" -eq 1 ]; then
                 pkgs+=(nodejs)
             fi
+            if [ "${WITH_RUST}" -eq 1 ]; then
+                pkgs+=(rust cargo)
+            fi
             apk add --no-cache "${pkgs[@]}" >/dev/null
+            if [ "${WITH_TOOLS}" -eq 1 ]; then
+                apk add --no-cache bubblewrap ripgrep jq fd bat fzf age yara nmap keyutils espeak-ng gnupg >/dev/null 2>&1 || true
+            fi
             ;;
         *)
-            echo "[AVISO] Gerenciador de pacotes nao reconhecido; verificando python3/gcc existentes..."
+            echo "[AVISO] Gerenciador de pacotes nao reconhecido; verificando python3/gcc/node/cargo existentes..."
             ;;
     esac
+    echo "      [OK] Ferramentas instaladas: python3=$(python3 --version 2>/dev/null || echo n/a) | gcc=$(command -v gcc >/dev/null && echo OK || echo n/a) | node=$(node --version 2>/dev/null || echo n/a) | cargo=$(cargo --version 2>/dev/null | awk '{print $2}' || echo n/a) | bwrap=$(command -v bwrap >/dev/null && echo OK || echo n/a)"
 }
 
 cleanup_previous_version() {
@@ -463,7 +531,8 @@ cleanup_previous_version() {
     # 3. Remove completamente binarios antigos, .so, caches __pycache__, launchers e hooks antigos
     rm -rf "${TARGET_DIR}"
     rm -f /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
-          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
+          /usr/local/bin/onix-web /usr/local/bin/onix-mcp /usr/local/bin/onix-amnesic \
+          /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
           /usr/local/bin/onix-rollback /usr/local/bin/onix-uninstall \
           /etc/sysctl.d/99-onix-hardening.conf /etc/profile.d/onix-motd.sh /etc/profile.d/onix-autostart.sh
     echo "      [OK] Versao antiga (${PREV_VERSION}) removida com seguranca."
@@ -491,7 +560,12 @@ if command -v rsync >/dev/null 2>&1; then
         --exclude '*.dll' \
         --exclude '*.zip' \
         --exclude '*.pyz' \
+        --exclude '.onix_timetravel' \
         --exclude '.onix_audit.jsonl' \
+        --exclude '.onix_audit.jsonl.lock' \
+        --exclude '.onix_semantic_memory.db' \
+        --exclude '.onix_brain_plasticity.json' \
+        --exclude '.onix_vault.json' \
         --exclude '.onix_fim_baseline.json' \
         --exclude '.onix_canaries.json' \
         "${SRC_DIR}/" "${TARGET_DIR}/"
@@ -513,12 +587,19 @@ else
     echo "[AVISO] gcc/make ausentes; Onix OS usara fallback Python stdlib."
 fi
 
-if [ "${WITH_RUST}" -eq 1 ] && command -v cargo >/dev/null 2>&1; then
-    echo "      Compilando motor Rust FFI (libonix_crypto.so)..."
-    (cd "${TARGET_DIR}/native/onix-crypto-rust" && cargo build --release --quiet) || \
-        echo "[AVISO] Compilacao Rust FFI ignorada (sem rede/crates ou cargo indisponivel)."
+if [ "${WITH_RUST}" -eq 1 ] && command -v cargo >/dev/null 2>&1 && [ -f "${TARGET_DIR}/native/onix-guard-rs/Cargo.toml" ]; then
+    echo "      Compilando motor Rust Guard FFI (libonix_guard.so, zero crates externas)..."
+    if (cd "${TARGET_DIR}/native/onix-guard-rs" && cargo build --release --offline --quiet 2>/dev/null || cargo build --release --quiet); then
+        if [ -f "${TARGET_DIR}/native/onix-guard-rs/target/release/libonix_guard.so" ]; then
+            cp -f "${TARGET_DIR}/native/onix-guard-rs/target/release/libonix_guard.so" \
+                  "${TARGET_DIR}/native/onix-guard-rs/libonix_guard.so"
+            ls -lh "${TARGET_DIR}/native/onix-guard-rs/libonix_guard.so"
+        fi
+    else
+        echo "[AVISO] Compilacao Rust FFI retornou aviso (usando C11 + Python stdlib)."
+    fi
 elif [ "${WITH_RUST}" -eq 1 ]; then
-    echo "[AVISO] --with-rust solicitado, mas 'cargo' nao encontrado no WSL (usando C11 + Python)."
+    echo "[AVISO] Rust FFI solicitado, mas 'cargo' nao encontrado no WSL (usando C11 + Python)."
 fi
 
 echo "[4/8] Criando estrutura FHS Zero-Trust, configuracao JSON e permissoes..."
@@ -541,6 +622,10 @@ cfg = {
     "fim_baseline_path": data_dir + "/state/fim_baseline.json",
     "canary_db_path": data_dir + "/state/canaries.json",
     "vault_path": data_dir + "/state/vault.json",
+    "tcc_policy_path": data_dir + "/state/app_perms.json",
+    "firewall_l7_path": data_dir + "/state/firewall_l7.json",
+    "declarative_policy_path": "/etc/onix/policies.json",
+    "generations_dir": data_dir + "/state/generations",
     "default_mode": "defesa",
     "default_theme": "aether",
     "security_domain": domain,
@@ -607,8 +692,33 @@ if ! command -v node >/dev/null 2>&1; then
     exit 1
 fi
 export ONIX_DOMAIN="\${ONIX_DOMAIN:-${DOMAIN}}"
+export ONIX_CONFIG="\${ONIX_CONFIG:-${CONF_DIR}/onix.json}"
 exec node "${TARGET_DIR}/web-dashboard/server.mjs" "\$@"
 EOF
+
+cat > /usr/local/bin/onix-mcp <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec /usr/local/bin/onix --mcp "\$@"
+EOF
+
+cat > /usr/local/bin/onix-amnesic <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec /usr/local/bin/onix --amnesic "\$@"
+EOF
+
+cat > "${CONF_DIR}/mcp-clients.json" <<EOF
+{
+  "mcpServers": {
+    "onix-os-wsl": {
+      "command": "/usr/local/bin/onix-mcp",
+      "args": []
+    }
+  }
+}
+EOF
+chmod 644 "${CONF_DIR}/mcp-clients.json"
 
 cat > /usr/local/bin/onix-autostart <<'EOF'
 #!/usr/bin/env bash
@@ -662,7 +772,8 @@ exec sudo bash "${TARGET_DIR}/scripts/install_onix_wsl.sh" --uninstall "\$@"
 EOF
 
 chmod 755 /usr/local/bin/onix /usr/local/bin/onix-desktop /usr/local/bin/onix-office \
-          /usr/local/bin/onix-web /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
+          /usr/local/bin/onix-web /usr/local/bin/onix-mcp /usr/local/bin/onix-amnesic \
+          /usr/local/bin/onix-autostart /usr/local/bin/onix-update \
           /usr/local/bin/onix-rollback /usr/local/bin/onix-uninstall
 
 # Integracao nativa no Menu Iniciar do Windows via WSLg (.desktop + icone SVG)
@@ -822,6 +933,7 @@ man = {
     "autostart": auto,
     "sha256_main_py": hfile(os.path.join(tdir, "main.py")),
     "sha256_c11_sandbox": hfile(os.path.join(tdir, "native", "onix-sandbox-c", "libonix_sandbox.so")),
+    "sha256_rust_guard": hfile(os.path.join(tdir, "native", "onix-guard-rs", "libonix_guard.so")),
 }
 with open(out_p, "w", encoding="utf-8") as fh:
     json.dump(man, fh, indent=2, sort_keys=True)
@@ -837,6 +949,6 @@ echo " [OK] Onix OS WSL v${VERSION} instalado com sucesso!"
 echo "   Upgrade        : ${PREV_VERSION} -> ${VERSION} (rollback disponivel via onix-rollback)"
 echo "   Politica       : domain=${DOMAIN} | role=${ROLE} | autostart=${AUTOSTART}"
 echo "   Menu Iniciar   : Onix OS Concept Desktop & Onix Office (WSLg)"
-echo "   Comandos WSL   : onix | onix-desktop | onix-office | onix-web"
+echo "   Comandos WSL   : onix | onix-desktop | onix-office | onix-web | onix-mcp | onix-amnesic"
 echo "   Manutencao     : onix-update | onix-rollback | onix-autostart | onix-uninstall"
 echo "============================================================"

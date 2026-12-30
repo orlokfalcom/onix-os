@@ -21,6 +21,8 @@ param(
     [switch]$NoGui,
     [switch]$NoWeb,
     [switch]$WithRust,
+    [switch]$NoRust,
+    [switch]$NoTools,
     [switch]$EnableSystemd,
     [switch]$CreateShortcuts,
     [switch]$NoLaunchAfterInstall,
@@ -268,6 +270,8 @@ if ($Jail)          { $installerFlags += @("--jail", $Jail) }
 if ($NoGui)         { $installerFlags += "--no-gui" }
 if ($NoWeb)         { $installerFlags += "--no-web" }
 if ($WithRust)      { $installerFlags += "--with-rust" }
+if ($NoRust)        { $installerFlags += "--no-rust" }
+if ($NoTools)       { $installerFlags += "--no-tools" }
 if ($EnableSystemd) { $installerFlags += "--enable-systemd" }
 if ($CleanState)    { $installerFlags += "--clean-state" }
 if ($Rollback)      { $installerFlags += "--rollback" }
