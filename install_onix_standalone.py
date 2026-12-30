@@ -40,6 +40,8 @@ from onixos.security.permissions import RBAC_ROLES, SECURITY_DOMAINS  # noqa: E4
 COPY_ITEMS = (
     "main.py",
     "pyproject.toml",
+    "LICENSE",
+    "NOTICE",
     "README.md",
     "CHANGELOG.md",
     "onixos",

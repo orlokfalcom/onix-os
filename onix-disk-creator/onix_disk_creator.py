@@ -304,7 +304,7 @@ def build_install_disk(
     log("[1/5] Copiando Onix OS e onix-installer (normalizando scripts para LF)...")
 
     copied = 0
-    for item in ("main.py", "pyproject.toml", "install_onix_standalone.py", "README.md", "CHANGELOG.md", "ARQUITETURA.md", "PROMPT_MESTRE.md"):
+    for item in ("main.py", "pyproject.toml", "install_onix_standalone.py", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "ARQUITETURA.md", "PROMPT_MESTRE.md"):
         p = os.path.join(src, item)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(out, item))
