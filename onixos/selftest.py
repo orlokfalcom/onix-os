@@ -30,6 +30,7 @@ from onixos.shell.window_manager import WindowLayoutEngine
 
 def run_selftest() -> int:
     tmpdir_root = tempfile.mkdtemp(prefix="onix_selftest_root_")
+    prev_llm_provider = os.environ.pop("ONIX_LLM_PROVIDER", None)
     try:
         config = Config(
             audit_log_path=os.path.join(tmpdir_root, "audit.jsonl"),
@@ -2353,6 +2354,8 @@ def run_selftest() -> int:
         print("SELFTEST OK")
         return 0
     finally:
+        if prev_llm_provider is not None:
+            os.environ["ONIX_LLM_PROVIDER"] = prev_llm_provider
         shutil.rmtree(tmpdir_root, ignore_errors=True)
 
 

@@ -20,6 +20,7 @@ import re
 import sqlite3
 import statistics
 import unicodedata
+import urllib.parse
 from collections import Counter
 
 BRAIN_MEMORY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory")
@@ -376,6 +377,34 @@ def scan_d8_cyber_immunity(text: str, immune_vigilance: float = 0.85) -> dict:
     }
 
 
+def _sqlite_ro_uri(db_path: str, immutable: bool = False) -> str:
+    """Constroi URI file: segura para SQLite readonly (trata espacos, #, ? e diretorios RO)."""
+    abs_p = os.path.abspath(db_path).replace("\\", "/")
+    if not abs_p.startswith("/"):
+        abs_p = "/" + abs_p
+    quoted = urllib.parse.quote(abs_p, safe="/:")
+    return "file:%s?mode=ro%s" % (quoted, "&immutable=1" if immutable else "")
+
+
+def _connect_sqlite_ro(db_path: str, prefer_immutable: bool = False):
+    """Abre banco SQLite somente-leitura com fallback seguro para diretorios RO e modo WAL."""
+    modes = (True, False) if prefer_immutable else (False, True)
+    last_exc = None
+    for imm in modes:
+        try:
+            con = sqlite3.connect(_sqlite_ro_uri(db_path, immutable=imm), uri=True)
+            # Valida leitura efetiva (WAL em diretorio RO pode falhar apenas na primeira query)
+            con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            return con
+        except sqlite3.Error as exc:
+            last_exc = exc
+            try:
+                con.close()
+            except Exception:
+                pass
+    raise last_exc
+
+
 class SemanticMemoryStore:
     """Leitura e escrita na Memoria Semantica SQLite (com stop-words e cosseno)."""
 
@@ -384,7 +413,7 @@ class SemanticMemoryStore:
 
     def _connect(self, readonly: bool = False):
         if readonly and os.path.isfile(self.db_path):
-            return sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
+            return _connect_sqlite_ro(self.db_path, prefer_immutable=False)
         parent = os.path.dirname(self.db_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
@@ -519,7 +548,10 @@ class LocalEncyclopediaStore:
             return []
         if self._cache_sig == sig and self._cached_rows:
             return self._cached_rows
-        con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
+        try:
+            con = _connect_sqlite_ro(self.db_path, prefer_immutable=True)
+        except sqlite3.Error:
+            return []
         try:
             rows = con.execute("SELECT title, domain, summary FROM wiki_articles").fetchall()
         except sqlite3.Error:
@@ -540,7 +572,10 @@ class LocalEncyclopediaStore:
     def count(self) -> int:
         if not os.path.isfile(self.db_path):
             return 0
-        con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
+        try:
+            con = _connect_sqlite_ro(self.db_path, prefer_immutable=True)
+        except sqlite3.Error:
+            return 0
         try:
             row = con.execute("SELECT COUNT(*) FROM wiki_articles").fetchone()
             return int(row[0]) if row else 0
@@ -571,7 +606,10 @@ class LocalEncyclopediaStore:
             return [item for _, item in ranked[: int(limit)]]
 
         # 2) Fallback FTS5 ordenado por BM25 (sem stop-words!)
-        con = sqlite3.connect("file:%s?mode=ro" % self.db_path, uri=True)
+        try:
+            con = _connect_sqlite_ro(self.db_path, prefer_immutable=True)
+        except sqlite3.Error:
+            return []
         try:
             fts_q = " OR ".join('"%s"' % t.replace('"', "") for t in toks[:5])
             try:

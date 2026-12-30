@@ -393,6 +393,9 @@ install_packages() {
     case "${pm}" in
         apt)
             export DEBIAN_FRONTEND=noninteractive
+            # Auto-cura caso uma instalacao anterior do apt/dpkg tenha sido interrompida
+            dpkg --configure -a >/dev/null 2>&1 || true
+            apt-get install -f -y --no-install-recommends >/dev/null 2>&1 || true
             apt-get update -qq
             local pkgs=(python3 gcc libc6-dev make rsync ca-certificates curl git openssl sqlite3 procps iproute2 file unzip zip)
             if [ "${WITH_GUI}" -eq 1 ]; then
@@ -401,10 +404,12 @@ install_packages() {
             if [ "${WITH_WEB}" -eq 1 ]; then
                 pkgs+=(nodejs)
             fi
-            if [ "${WITH_RUST}" -eq 1 ]; then
-                pkgs+=(rustc cargo)
-            fi
             apt-get install -y --no-install-recommends "${pkgs[@]}" >/dev/null
+            if [ "${WITH_RUST}" -eq 1 ]; then
+                echo "      Instalando toolchain Rust (rustc + cargo) para FFI nativo..."
+                apt-get install -y --no-install-recommends rustc cargo >/dev/null || \
+                    echo "      [AVISO] Falha ao instalar rustc/cargo via apt; continuando com C11 + Python stdlib."
+            fi
             if [ "${WITH_TOOLS}" -eq 1 ]; then
                 install_optional_apt_pkgs \
                     bubblewrap ripgrep jq fd-find bat fzf age yara nmap \
@@ -556,6 +561,8 @@ if command -v rsync >/dev/null 2>&1; then
         --exclude 'dist' \
         --exclude '__pycache__' \
         --exclude '*.pyc' \
+        --exclude '*.db-wal' \
+        --exclude '*.db-shm' \
         --exclude '*.exe' \
         --exclude '*.dll' \
         --exclude '*.zip' \
@@ -577,6 +584,7 @@ fi
 
 # Normaliza CRLF -> LF apenas na copia Linux (nunca modifica o repo Windows)
 find "${TARGET_DIR}" -type f \( -name '*.sh' -o -name '*.conf' -o -name '*.py' -o -name '*.c' -o -name '*.h' \) -exec sed -i 's/\r$//' {} +
+chmod -R a+rX "${TARGET_DIR}"
 
 echo "[3/8] Compilando motores nativos FFI (C11 Seccomp-BPF + Landlock)..."
 if command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then
@@ -903,7 +911,11 @@ EOF
 fi
 
 echo "[7/8] Executando selftest completo do Onix OS no WSL..."
-python3 "${TARGET_DIR}/main.py" --selftest
+if [ ! -f "${TARGET_DIR}/integrations/onix_core.py" ]; then
+    echo "[ERRO] integrations/onix_core.py ausente em ${TARGET_DIR}; verifique a origem (${SRC_DIR})." >&2
+    exit 1
+fi
+ONIX_LLM_PROVIDER="" python3 "${TARGET_DIR}/main.py" --selftest
 
 if [ "${WITH_WEB}" -eq 1 ] && command -v node >/dev/null 2>&1; then
     node "${TARGET_DIR}/web-dashboard/server.mjs" --selftest || \

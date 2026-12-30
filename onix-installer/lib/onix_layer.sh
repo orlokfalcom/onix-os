@@ -23,6 +23,8 @@ onix_layer_install() {
         --exclude '.git' \
         --exclude '__pycache__' \
         --exclude '*.pyc' \
+        --exclude '*.db-wal' \
+        --exclude '*.db-shm' \
         --exclude 'onix-installer' \
         --exclude 'onix-os.zip' \
         --exclude '.onix_timetravel' \
@@ -35,6 +37,7 @@ onix_layer_install() {
         "${onix_src}/" "${MOUNT_ROOT}${ONIX_TARGET_DIR}/"
 
     chown -R 0:0 "${MOUNT_ROOT}${ONIX_TARGET_DIR}"
+    chmod -R a+rX "${MOUNT_ROOT}${ONIX_TARGET_DIR}"
 
     log_info "Validando sintaxe Python do Onix OS dentro do chroot..."
     chroot "${MOUNT_ROOT}" /bin/bash -c "

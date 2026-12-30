@@ -340,6 +340,46 @@ class TestV6AuditHardening(unittest.TestCase):
         js_ids = set(re.findall(r"getElementById\(['\"]([^'\"]+)['\"]\)", js))
         self.assertEqual(sorted(js_ids - html_ids), [])
 
+    def test_brain_readonly_db_and_onix_core_writable_seed(self):
+        import importlib.util
+        import stat
+        from integrations.onix_core import _resolve_writable_semantic_db
+        from onixos.brain.offline_cortex import DEFAULT_SEMANTIC_DB, DEFAULT_WIKI_DB, LocalEncyclopediaStore, SemanticMemoryStore
+
+        # 1) LocalEncyclopediaStore deve ler banco somente-leitura sem erro WAL/RO
+        ro_dir = os.path.join(self.tmp, "ro_wiki_dir")
+        os.makedirs(ro_dir, exist_ok=True)
+        ro_wiki = os.path.join(ro_dir, "wiki #1.db")
+        shutil.copyfile(DEFAULT_WIKI_DB, ro_wiki)
+        os.chmod(ro_wiki, stat.S_IREAD)
+        try:
+            wiki = LocalEncyclopediaStore(db_path=ro_wiki)
+            self.assertGreaterEqual(wiki.count(), 50)
+            self.assertGreaterEqual(len(wiki.search("linux")), 1)
+        finally:
+            os.chmod(ro_wiki, stat.S_IREAD | stat.S_IWRITE)
+
+        # 2) _resolve_writable_semantic_db nunca herda bit read-only da semente
+        state_dir = os.path.join(self.tmp, "user_state")
+        os.makedirs(state_dir, exist_ok=True)
+        cfg = Config(audit_log_path=os.path.join(state_dir, "audit.jsonl"))
+        target_db = _resolve_writable_semantic_db(cfg)
+        self.assertTrue(os.path.isfile(target_db))
+        self.assertTrue(os.access(target_db, os.W_OK))
+        mem = SemanticMemoryStore(db_path=target_db)
+        row_id = mem.add("memoria teste somente-leitura v6", tags="ro-test")
+        self.assertGreater(row_id, 0)
+
+        # 3) onix_disk_creator inclui integrations/onix_core.py por padrao
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        dc_path = os.path.join(root, "onix-disk-creator", "onix_disk_creator.py")
+        spec = importlib.util.spec_from_file_location("onix_dc_check", dc_path)
+        dc_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dc_mod)
+        out_disk = os.path.join(self.tmp, "disk_out")
+        dc_mod.build_install_disk(root, out_disk)
+        self.assertTrue(os.path.isfile(os.path.join(out_disk, "integrations", "onix_core.py")))
+
 
 if __name__ == "__main__":
     unittest.main()

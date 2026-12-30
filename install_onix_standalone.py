@@ -73,7 +73,14 @@ IGNORE_FILES = {
 
 
 def _ignore_fn(_dir, names):
-    return [n for n in names if n in IGNORE_NAMES or n in IGNORE_FILES or n.endswith(".pyc")]
+    return [
+        n for n in names
+        if n in IGNORE_NAMES
+        or n in IGNORE_FILES
+        or n.endswith(".pyc")
+        or n.endswith(".db-wal")
+        or n.endswith(".db-shm")
+    ]
 
 
 def _sha256_file(path: str) -> str:
@@ -107,7 +114,7 @@ def _collect_app_hashes(app_dir: str) -> dict:
     for dp, dn, fn in os.walk(app_dir):
         dn[:] = sorted(d for d in dn if d not in IGNORE_NAMES)
         for name in sorted(fn):
-            if name.endswith(".pyc") or name in IGNORE_FILES:
+            if name.endswith(".pyc") or name.endswith(".db-wal") or name.endswith(".db-shm") or name in IGNORE_FILES:
                 continue
             full = os.path.join(dp, name)
             rel = os.path.relpath(full, app_dir).replace("\\", "/")

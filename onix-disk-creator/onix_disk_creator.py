@@ -133,7 +133,7 @@ def _is_safe_usb_target(target_dir: str) -> bool:
     return True
 
 
-def _copy_tree_clean(src: str, dst: str, include_onix_core: bool = False, lf_shell: bool = True) -> int:
+def _copy_tree_clean(src: str, dst: str, include_onix_core: bool = True, lf_shell: bool = True) -> int:
     count = 0
     for cur, dirs, files in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
@@ -141,7 +141,7 @@ def _copy_tree_clean(src: str, dst: str, include_onix_core: bool = False, lf_she
         out_dir = dst if rel_dir == "." else os.path.join(dst, rel_dir)
         os.makedirs(out_dir, exist_ok=True)
         for fname in sorted(files):
-            if fname in SKIP_FILES or fname.endswith(".pyc"):
+            if fname in SKIP_FILES or fname.endswith(".pyc") or fname.endswith(".db-wal") or fname.endswith(".db-shm"):
                 continue
             if fname == "onix_core.py" and not include_onix_core:
                 continue
@@ -281,7 +281,7 @@ def build_install_disk(
     secure_boot: bool = False,
     zram: bool = False,
     firmware: bool = False,
-    include_onix_core: bool = False,
+    include_onix_core: bool = True,
     answer_file: str = "",
     zip_out: str = "",
     iso_out: str = "",
@@ -596,7 +596,7 @@ def launch_gui(default_source: str) -> int:
     zram_var = tk.BooleanVar(value=True)
     firmware_var = tk.BooleanVar(value=False)
     zip_var = tk.BooleanVar(value=True)
-    core_var = tk.BooleanVar(value=False)
+    core_var = tk.BooleanVar(value=True)
 
     opt_frame = ttk.Frame(main_frame)
     opt_frame.pack(fill=tk.X, pady=4)
@@ -693,7 +693,8 @@ def main(argv=None) -> int:
     parser.add_argument("--zram", action="store_true", help="Pre-habilita swap ZRAM no assistente")
     parser.add_argument("--firmware", action="store_true", help="Pre-habilita firmware-linux no assistente")
     parser.add_argument("--answer-file", default="", metavar="ARQ", help="Embute answer-file (onix-answer.conf) na midia")
-    parser.add_argument("--include-onix-core", action="store_true", help="Inclui integrations/onix_core.py")
+    parser.add_argument("--include-onix-core", action="store_true", default=True, help="Inclui integrations/onix_core.py (padrao)")
+    parser.add_argument("--exclude-onix-core", action="store_true", help="Omite integrations/onix_core.py (usa StubCore)")
     parser.add_argument("--verify", default="", metavar="PASTA", help="Verifica integridade SHA-256 de uma midia gerada")
     parser.add_argument("--gui", action="store_true", help="Abre interface grafica")
     parser.add_argument("--selftest", action="store_true", help="Executa autoteste do gerador")
@@ -719,7 +720,7 @@ def main(argv=None) -> int:
             secure_boot=args.secure_boot,
             zram=args.zram,
             firmware=args.firmware,
-            include_onix_core=args.include_onix_core,
+            include_onix_core=(not args.exclude_onix_core),
             answer_file=args.answer_file,
             zip_out=args.zip_out,
             iso_out=args.iso_out,
