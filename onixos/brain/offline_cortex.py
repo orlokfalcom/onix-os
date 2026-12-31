@@ -342,6 +342,50 @@ def summarize_extractive(text: str, max_sentences: int = 3, query: str = "") -> 
     return " ".join(s for _, s, _ in picked)
 
 
+def compress_sparse_context(text: str, query: str = "", max_chars: int = 900) -> str:
+    """SparseContextCompressor (Attention Sinks + Saliencia Semantica, previne lost-in-the-middle)."""
+    raw = str(text or "").strip()
+    lim = max(120, int(max_chars or 900))
+    if len(raw) <= lim:
+        return raw
+    sents = [s.strip() for s in SENTENCE_SPLIT_RE.split(raw) if len(s.strip()) >= 12]
+    if len(sents) <= 2:
+        return raw[:lim]
+    q_terms = set(_tokens(query, drop_stopwords=True)) if query else set()
+    # Attention Sinks: preserva primeira e ultima sentenca + melhores sentencas intermediarias por saliencia
+    selected = {0, len(sents) - 1}
+    mid_scored = []
+    for idx in range(1, len(sents) - 1):
+        toks = set(_tokens(sents[idx], drop_stopwords=True))
+        ov = len(toks.intersection(q_terms)) if q_terms else 0
+        density = len(toks) / float(max(1, len(sents[idx].split())))
+        mid_scored.append((ov * 2.5 + density, idx))
+    mid_scored.sort(key=lambda x: x[0], reverse=True)
+    total_len = len(sents[0]) + len(sents[-1]) + 6
+    for _, idx in mid_scored:
+        if total_len + len(sents[idx]) + 2 <= lim:
+            selected.add(idx)
+            total_len += len(sents[idx]) + 2
+    out = " ".join(sents[i] for i in sorted(selected))
+    return out[:lim]
+
+
+def vec64_to_bitmask(vec: list) -> int:
+    """Quantizacao binaria 1-bit (ONIX v7.0) de vetor 64D em inteiro de 64 bits."""
+    bits = 0
+    for idx, val in enumerate(vec[:64]):
+        if float(val) > 0.0:
+            bits |= 1 << idx
+    return bits
+
+
+def hamming_1bit_similarity(mask_a: int, mask_b: int, dim: int = 64) -> float:
+    """Similaridade normalizada (0..1) via distancia de Hamming 1-bit."""
+    xor_v = (int(mask_a) ^ int(mask_b)) & ((1 << dim) - 1)
+    dist = bin(xor_v).count("1")
+    return round(1.0 - (dist / float(max(1, dim))), 4)
+
+
 def search_onix_kb(query: str, limit: int = 2) -> list:
     """Consulta a mini-base nativa de conhecimento sobre Onix OS, Unix/BSD e Seguranca."""
     q_toks = set(_tokens(query, drop_stopwords=True))
@@ -501,6 +545,8 @@ class SemanticMemoryStore:
 
         scored = []
         q_norm = math.sqrt(sum(v * v for v in q_toks.values()))
+        q_mask = vec64_to_bitmask(q_vec)
+        candidates = []
         for mid, ts, tags, content, emb_raw in rows:
             doc_str = str(content or "") + " " + str(tags or "")
             d_toks = Counter(_tokens(doc_str, drop_stopwords=True))
@@ -524,10 +570,29 @@ class SemanticMemoryStore:
             if d_vec is None:
                 d_vec = vidx.embed(self._expand_semantic(doc_str))
             vec_sim = max(0.0, sum(a * b for a, b in zip(q_vec, d_vec)))
+            ham_sim = hamming_1bit_similarity(q_mask, vec64_to_bitmask(d_vec))
+            base_sim = (lex_sim * 0.55) + (vec_sim * 0.35) + (ham_sim * 0.10) if lex_sim > 0 else (vec_sim * 0.78 + ham_sim * 0.12)
+            candidates.append((mid, ts, tags, content, lex_sim, vec_sim, ham_sim, base_sim))
 
-            sim = (lex_sim * 0.6) + (vec_sim * 0.4) if lex_sim > 0 else (vec_sim * 0.85)
-            if sim >= min_score:
-                scored.append((sim, {"id": mid, "created_at": ts, "tags": tags, "content": content, "score": round(sim, 3)}))
+        # Reciprocal Rank Fusion (RRF, k=60) combinando ranking lexical, denso 64D e 1-bit Hamming
+        by_lex = {c[0]: r for r, c in enumerate(sorted(candidates, key=lambda x: x[4], reverse=True), 1)}
+        by_vec = {c[0]: r for r, c in enumerate(sorted(candidates, key=lambda x: x[5], reverse=True), 1)}
+        by_ham = {c[0]: r for r, c in enumerate(sorted(candidates, key=lambda x: x[6], reverse=True), 1)}
+        for mid, ts, tags, content, lex_sim, vec_sim, ham_sim, base_sim in candidates:
+            rrf = (1.0 / (60.0 + by_lex[mid])) + (1.0 / (60.0 + by_vec[mid])) + (0.5 / (60.0 + by_ham[mid]))
+            if base_sim >= min_score:
+                scored.append((
+                    base_sim + (rrf * 1.5),
+                    {
+                        "id": mid,
+                        "created_at": ts,
+                        "tags": tags,
+                        "content": content,
+                        "score": round(base_sim, 3),
+                        "hamming_1bit_score": ham_sim,
+                        "rrf_score": round(rrf, 5),
+                    },
+                ))
         scored.sort(key=lambda x: x[0], reverse=True)
         return [item for _, item in scored[:top_k]]
 

@@ -297,6 +297,34 @@ MCP_TOOLS_SPEC = (
             "required": ["prompt"],
         },
     },
+    {
+        "name": "onix_sre_preflight",
+        "description": "Executa SRE Production Preflight Gate (Python, disco, PRAGMA integrity_check, AST, cadeias e v7 ledger).",
+        "agent": "system",
+        "verb": "sre_preflight",
+        "inputSchema": {"type": "object", "properties": {"fmt": {"type": "string", "enum": ["text", "json"]}}},
+    },
+    {
+        "name": "onix_sre_metrics",
+        "description": "Exporta metricas OpenMetrics / Prometheus em tempo real do Onix OS v7.0.",
+        "agent": "system",
+        "verb": "sre_metrics",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "onix_sovereign_doc_guard",
+        "description": "Auditoria documental ONIX Sovereign Guard (LGPD/GDPR DLP + bloqueio de prompt injection indireta).",
+        "agent": "office",
+        "verb": "sovereign_guard",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "text": {"type": "string"},
+                "fmt": {"type": "string", "enum": ["text", "json"]},
+            },
+        },
+    },
 )
 
 MCP_RESOURCES_SPEC = (
@@ -310,6 +338,8 @@ MCP_RESOURCES_SPEC = (
     ("onix:///onix/ecosystem", "20-Tool Ecosystem", "Inventario NATIVE_BIN + STDLIB_BUILTIN"),
     ("onix:///onix/v7/status", "ONIX v7.0 Cognitive Engine", "Telemetria 16D SU(2), System 1/2 e Neuroplasticity Hub"),
     ("onix:///onix/v7/ledger", "ONIX v7.0 Merkle Proof Ledger", "Verificacao da cadeia criptografica de prova de raciocinio"),
+    ("onix:///onix/sre/preflight", "SRE Production Preflight", "Checklist de pre-voo de producao (SQLite, AST, cadeias)"),
+    ("onix:///onix/sre/metrics", "Prometheus OpenMetrics", "Metricas SRE em tempo real prontas para scrape"),
 )
 
 

@@ -57,8 +57,9 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "a2a", "pqc", "sigma", "v7/", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "a2a", "pqc", "sigma", "v7/", "sre/", "audit/", "smf/", "tcb"],
             "/onix/v7": ["status", "ledger"],
+            "/onix/sre": ["preflight", "metrics"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -88,6 +89,8 @@ class Plan9VirtualFS:
             "/onix/sigma": self._read_sigma,
             "/onix/v7/status": self._read_v7_status,
             "/onix/v7/ledger": self._read_v7_ledger,
+            "/onix/sre/preflight": self._read_sre_preflight,
+            "/onix/sre/metrics": self._read_sre_metrics,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -289,6 +292,18 @@ class Plan9VirtualFS:
         return "chain_valid=%s receipts_verified=%d broken_at_seq=%s head=%s" % (
             ver["chain_valid"], ver["receipts_verified"], ver["broken_at_seq"], ver["head_receipt_sha256"]
         )
+
+    def _read_sre_preflight(self) -> str:
+        from onixos.core.sre_readiness import format_preflight_report, run_production_preflight
+
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        return format_preflight_report(run_production_preflight(hub=hub, config=self.config))
+
+    def _read_sre_metrics(self) -> str:
+        from onixos.core.sre_readiness import render_prometheus_metrics
+
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        return render_prometheus_metrics(hub=hub)
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

@@ -71,6 +71,13 @@ def evaluate_compliance(hub=None, config=None, router=None, audit_log=None) -> d
     tcb = compute_tcb_metrics(root_dir)
     lic_ok = os.path.isfile(os.path.join(root_dir, "LICENSE")) and os.path.isfile(os.path.join(root_dir, "NOTICE"))
     jail_roots = getattr(config, "file_jail_roots", []) if config is not None else []
+    v7_ledger_ok = True
+    v7_receipts = 0
+    brain_ref = getattr(getattr(hub, "core", None), "brain", None) if hub is not None else None
+    if brain_ref is not None and hasattr(brain_ref, "verify_reasoning_ledger"):
+        lver = brain_ref.verify_reasoning_ledger()
+        v7_ledger_ok = bool(lver.get("chain_valid", True))
+        v7_receipts = int(lver.get("receipts_verified", 0))
 
     controls = [
         # NIST SP 800-207 (Zero-Trust Architecture)
@@ -86,7 +93,7 @@ def evaluate_compliance(hub=None, config=None, router=None, audit_log=None) -> d
         ("OWASP-ASI06", "OWASP Agentic ASI", "Memory & Context Poisoning Guard (D10 D8-Filter)", True, "SemanticMemoryStore valida D8 antes de persistir"),
         ("OWASP-ASI07", "OWASP Agentic ASI", "Secure Inter-Agent Comms (Swarm + SPIFFE SVIDs)", True, "A2A Agent Card Ed25519 + Swarm SVIDs"),
         ("OWASP-ASI08", "OWASP Agentic ASI", "Cascading Failures (Circuit Breaker + SMF + TimeTravel)", smf_ok and tt_ok, "SMF=%s | Timeline=%d passo(s)" % ("ONLINE" if smf_ok else "DEGRADED", tt_steps)),
-        ("OWASP-ASI09", "OWASP Agentic ASI", "Human-Agent Trust (HITL Queue + Diff + Explain 16D)", tt_ok, "Aprovacao s/N + Unified Diff + Explicabilidade 16D"),
+        ("OWASP-ASI09", "OWASP Agentic ASI", "Human-Agent Trust (HITL Queue + Diff + Merkle Proof v7)", tt_ok and v7_ledger_ok, "Aprovacao s/N + Diff + Merkle Proof v7 (%d recibo(s))" % v7_receipts),
         ("OWASP-ASI10", "OWASP Agentic ASI", "Rogue Agents (IDS/IPS + Quarentena Cirurgica + KillSwitch)", True, "ActiveDefenseEngine DEFCON 5..1 + SigmaHQ"),
         # ISO/IEC 27001:2022 Annex A
         ("ISO-A8.9", "ISO/IEC 27001:2022", "Verificacao de integridade de modulos (Veriexec)", bool(ve_res["ok"] and ve_res["total"] > 0), "%d/%d modulos selados SHA-256" % (ve_res["verified"], ve_res["total"])),

@@ -73,6 +73,7 @@ class OfficeAgent(BaseAgent):
         "ai_formula",
         "calc_chart_svg",
         "deck_from_report",
+        "sovereign_guard",
     }
 
     def do_status(self) -> str:
@@ -295,3 +296,29 @@ class OfficeAgent(BaseAgent):
         else:
             n = atomic_write_bytes(target, deck.to_html_slideshow().encode("utf-8"))
         return "[OK] Apresentacao Executiva gerada da telemetria viva: %s (%d bytes, %d slides)" % (target, n, len(deck.slides))
+
+    def do_sovereign_guard(self, path: str = "", text: str = "", fmt: str = "text") -> str:
+        import json as _json
+        from onixos.office.ai_assistant import audit_document_sovereign, format_sovereign_guard_report
+
+        content = str(text or "")
+        title = "texto-inline"
+        if path:
+            target = _resolve_existing(path)
+            jerr = check_file_jail(self.config, target)
+            if jerr:
+                return jerr
+            if not os.path.isfile(target):
+                return "[ERRO] documento nao encontrado: %s" % target
+            title = os.path.basename(target)
+            if target.lower().endswith((".onixdoc", ".docx")):
+                content = OnixWriterDoc.load(target).body
+            else:
+                with open(target, "r", encoding="utf-8", errors="replace") as fh:
+                    content = fh.read(262144)
+        if not content.strip():
+            return "[ERRO] informe um arquivo ou texto para auditoria Sovereign Guard."
+        rep = audit_document_sovereign(content, title=title)
+        if str(fmt or "").strip().lower() == "json":
+            return _json.dumps(rep, indent=2, ensure_ascii=True)
+        return format_sovereign_guard_report(rep)

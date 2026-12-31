@@ -22,6 +22,25 @@ from onixos.security.active_defense import deep_threat_scan
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
+# Catalogo elastico ONIX v7.0 (12 provedores de mercado + loopback local-first)
+ELASTIC_PROVIDER_CATALOG = (
+    {"id": "onix_local", "name": "ONIX v7.0 Local-First (16D/SU(2)/Merkle)", "mode": "offline", "env_key": ""},
+    {"id": "ollama", "name": "Ollama Local (127.0.0.1:11434)", "mode": "loopback", "env_key": "ONIX_OLLAMA_URL"},
+    {"id": "llama_cpp", "name": "llama.cpp / LM Studio / vLLM", "mode": "loopback", "env_key": "ONIX_LLAMA_URL"},
+    {"id": "openai", "name": "OpenAI (GPT / o-series)", "mode": "opt-in-cloud", "env_key": "OPENAI_API_KEY"},
+    {"id": "gemini", "name": "Google Gemini", "mode": "opt-in-cloud", "env_key": "GEMINI_API_KEY"},
+    {"id": "anthropic", "name": "Anthropic Claude", "mode": "opt-in-cloud", "env_key": "ANTHROPIC_API_KEY"},
+    {"id": "xai", "name": "xAI Grok", "mode": "opt-in-cloud", "env_key": "XAI_API_KEY"},
+    {"id": "deepseek", "name": "DeepSeek (V3/V4/R1)", "mode": "opt-in-cloud", "env_key": "DEEPSEEK_API_KEY"},
+    {"id": "perplexity", "name": "Perplexity Sonar", "mode": "opt-in-cloud", "env_key": "PERPLEXITY_API_KEY"},
+    {"id": "cohere", "name": "Cohere Command/Rerank", "mode": "opt-in-cloud", "env_key": "COHERE_API_KEY"},
+    {"id": "qwen", "name": "Alibaba Qwen DashScope", "mode": "opt-in-cloud", "env_key": "DASHSCOPE_API_KEY"},
+    {"id": "groq", "name": "Groq LPU Inference", "mode": "opt-in-cloud", "env_key": "GROQ_API_KEY"},
+    {"id": "mistral", "name": "Mistral AI", "mode": "opt-in-cloud", "env_key": "MISTRAL_API_KEY"},
+    {"id": "together", "name": "Together AI", "mode": "opt-in-cloud", "env_key": "TOGETHER_API_KEY"},
+    {"id": "openrouter", "name": "OpenRouter Multi-Model", "mode": "opt-in-cloud", "env_key": "OPENROUTER_API_KEY"},
+)
+
 
 def _validate_loopback_url(url: str, allow_remote: bool = False) -> str:
     raw = str(url or "").strip().rstrip("/")
@@ -95,14 +114,19 @@ class LocalAIBridge:
         llm_bins = {b: shutil.which(b) for b in ("ollama", "llama-server", "llama-cli") if shutil.which(b)}
 
         return {
-            "schema": "onix-local-ai-bridge/1.0",
+            "schema": "onix-local-ai-bridge/2.0",
             "loopback_only": True,
             "dlp_enforced": True,
             "d8_enforced": True,
             "ollama": {"url": self.ollama_url, "online": ollama_online, "models": ollama_models[:20]},
             "openai_local": {"url": self.openai_local_url, "online": llama_online, "models": llama_models[:20]},
             "cli_bins": {"llm": llm_bins, "stt": stt_bins, "tts": tts_bins},
-            "fallback_brain": "OnixBrain 16D / 512L + Voice D7 PCM (100% offline)",
+            "elastic_catalog_count": len(ELASTIC_PROVIDER_CATALOG),
+            "configured_cloud_opt_in": [
+                p["id"] for p in ELASTIC_PROVIDER_CATALOG
+                if p["mode"] == "opt-in-cloud" and bool(os.environ.get(p["env_key"], "").strip())
+            ],
+            "fallback_brain": "OnixBrain v7.0 (16D/512L + SU(2) + System 1/2 + Merkle Proof)",
         }
 
     def prepare_safe_prompt(self, prompt: str) -> dict:
@@ -178,14 +202,17 @@ class LocalAIBridge:
             except Exception as exc:
                 return {"ok": False, "backend": "openai-local", "error": str(exc)}
 
-        # 3) Fallback deterministico soberano para OnixBrain 16D offline
+        # 3) Fallback deterministico soberano para OnixBrain v7.0 (System 1<->2 + Merkle Proof)
         from onixos.brain import OnixBrain
 
-        res_b = OnixBrain().think(safe_prompt)
+        res_b = OnixBrain().think_v7(safe_prompt)
+        rec = res_b.get("proof_receipt") or {}
         return {
             "ok": True,
-            "backend": "onix-brain-16d-offline",
+            "backend": "onix-brain-v7-offline",
             "reply": res_b.get("reply", ""),
+            "compute_tier": rec.get("compute_tier", "TIER_1_REFLEX"),
+            "merkle_root": rec.get("merkle_root", ""),
             "dlp_redactions": prep["redactions_count"],
             "output_d8_risk": "BAIXO",
         }
@@ -212,5 +239,8 @@ class LocalAIBridge:
                 ",".join(sorted(bins["tts"])) or "Onix Voice D7 PCM",
             ),
             "  Guardrails Ativos    : Loopback-Only=ON | DLP-PreRedacao=ON | D8-AntiInjection=ON",
+            "  Catalogo Elastico v7 : %d provedores mapeados (opt-in configurados=%d)" % (
+                st["elastic_catalog_count"], len(st["configured_cloud_opt_in"])
+            ),
             "  Fallback Soberano    : %s" % st["fallback_brain"],
         ])

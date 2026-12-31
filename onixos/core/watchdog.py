@@ -104,6 +104,17 @@ class SystemWatchdog:
         else:
             checks.append(("time_travel_chain", "WARN", "TimeTravelEngine nao anexado"))
 
+        # 7) Integridade Merkle Proof-of-Reasoning Ledger (ONIX v7.0)
+        if brain_obj is not None and hasattr(brain_obj, "verify_reasoning_ledger"):
+            lver = brain_obj.verify_reasoning_ledger()
+            checks.append((
+                "v7_proof_ledger",
+                "PASS" if lver["chain_valid"] else "FAIL",
+                "cadeia=%s | recibos=%d" % ("INTEGRA" if lver["chain_valid"] else "ADULTERADA", lver["receipts_verified"]),
+            ))
+        else:
+            checks.append(("v7_proof_ledger", "PASS", "modo deterministico"))
+
         failed = sum(1 for _, st, _ in checks if st == "FAIL")
         warns = sum(1 for _, st, _ in checks if st == "WARN")
         report = {
@@ -126,7 +137,7 @@ class SystemWatchdog:
         if not r:
             return "[INFO] Watchdog ainda nao executou nenhum ciclo."
         lines = [
-            "=== Onix SystemWatchdog v%s (Integridade & Auto-Cura - 6 Invariantes) ===" % __version__,
+            "=== Onix SystemWatchdog v%s (Integridade & Auto-Cura - 7 Invariantes) ===" % __version__,
             "  Ciclo #%d | Status: %s | Auto-curados: %d | Tempo: %.2f ms"
             % (r["cycle"], "SAUDAVEL" if r["ok"] else "ALERTA", r["healed_total"], r["elapsed_ms"]),
         ]

@@ -153,6 +153,7 @@ def summarize_writer_doc(doc: OnixWriterDoc) -> str:
             lines.append("  * %s" % b[:88])
     # Integracao com o Cerebro Onix IA 16D (resumo extrativo TF-IDF + dimensao dominante)
     try:
+        from onixos.brain.cognitive_v7 import compute_adaptive_budget
         from onixos.brain.connectome_16d import Connectome16D
         from onixos.brain.offline_cortex import summarize_extractive
 
@@ -160,9 +161,52 @@ def summarize_writer_doc(doc: OnixWriterDoc) -> str:
         if len(plain) >= 30:
             prop = Connectome16D().propagate(plain[:400])
             ext_sum = summarize_extractive(plain, max_sentences=2)
-            lines.append("- Sintese Onix IA 16D (%s): %s" % (prop["dominant_id"], ext_sum[:180]))
+            bud = compute_adaptive_budget(plain[:400])
+            lines.append("- Sintese Onix IA 16D (%s | %s): %s" % (prop["dominant_id"], bud["compute_tier"], ext_sum[:180]))
     except Exception as exc:
         log_recoverable("office.ai_assistant", "fallback local na ponte IA 16D", exc)
+    return "\n".join(lines)
+
+
+def audit_document_sovereign(text: str, title: str = "documento") -> dict:
+    """ONIX Sovereign Guard v7.0: auditoria documental LGPD/GDPR + bloqueio de prompt injection indireta."""
+    from onixos.brain.cognitive_v7 import ConstitutionalSelfCritique
+    from onixos.brain.knowledge_graph import redact_pii_and_secrets
+    from onixos.security.active_defense import deep_threat_scan
+
+    raw = str(text or "")
+    scan = deep_threat_scan(raw)
+    dlp = redact_pii_and_secrets(raw)
+    const = ConstitutionalSelfCritique().audit_and_refine(raw)
+
+    indirect_injection = scan["threats_count"] > 0
+    pii_found = int(dlp["redactions_count"])
+    verdict = "BLOCKED_INJECTION" if indirect_injection else ("SANITIZED_LGPD" if pii_found > 0 else "CLEAN")
+    return {
+        "schema": "onix-sovereign-guard/1.0",
+        "title": str(title or "documento"),
+        "verdict": verdict,
+        "safe_for_ai": not indirect_injection,
+        "indirect_injection_detected": indirect_injection,
+        "risk_level": scan["risk_level"],
+        "threats": scan["threats"],
+        "pii_redactions_count": pii_found,
+        "pii_categories": dlp["categories"],
+        "constitutional_score": const["constitutional_score"],
+        "sanitized_text": dlp["redacted"],
+    }
+
+
+def format_sovereign_guard_report(rep: dict) -> str:
+    lines = [
+        "=== ONIX v7.0 Sovereign Document Guard (LGPD/GDPR + Anti-Injection Indireta) ===",
+        "  Documento         : %s" % rep["title"],
+        "  Veredito          : %s | Seguro p/ IA=%s | Risco=%s"
+        % (rep["verdict"], "SIM" if rep["safe_for_ai"] else "NAO", rep["risk_level"]),
+        "  Score Constituc.  : %.1f/100" % rep["constitutional_score"],
+        "  Redacoes LGPD/DLP : %d (%s)" % (rep["pii_redactions_count"], ", ".join(rep["pii_categories"]) or "nenhuma"),
+        "  Ameacas Indiretas : %s" % (", ".join(rep["threats"]) or "nenhuma"),
+    ]
     return "\n".join(lines)
 
 
