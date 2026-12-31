@@ -254,6 +254,10 @@ class SystemAgent(BaseAgent):
         "v7_think",
         "v7_ledger_verify",
         "v7_budget",
+        "sre_preflight",
+        "sre_backup",
+        "sre_verify_backup",
+        "sre_metrics",
         "mcp_status",
     }
 
@@ -1085,3 +1089,51 @@ class SystemAgent(BaseAgent):
         return "[ONIX v7.0 System 1<->2] tier=%s | complexity=%.4f | steps=%d | debate=%s | formal=%s" % (
             b["compute_tier"], b["complexity_score"], b["max_reasoning_steps"], b["enable_multi_agent_debate"], b["has_formal_operators"]
         )
+
+    def do_sre_preflight(self, fmt: str = "text", strict: bool = False) -> str:
+        import json as _json
+        from onixos.core.sre_readiness import format_preflight_report, run_production_preflight
+
+        hub = getattr(self, "_hub_ref", None)
+        rep = run_production_preflight(hub=hub, config=self.config, strict_env=bool(strict))
+        if str(fmt or "").strip().lower() == "json":
+            return _json.dumps(rep, indent=2, ensure_ascii=True)
+        return format_preflight_report(rep)
+
+    def do_sre_backup(self, backup_dir: str = "") -> str:
+        from onixos.core.sre_readiness import create_atomic_backup
+        from onixos.security.permissions import check_file_jail
+
+        audit_p = getattr(self.config, "audit_log_path", ".onix_audit.jsonl") if self.config else ".onix_audit.jsonl"
+        state_dir = os.path.dirname(os.path.abspath(audit_p))
+        dst_dir = os.path.abspath(os.path.expanduser(backup_dir)) if str(backup_dir or "").strip() else os.path.join(state_dir, "sre_backups")
+        jerr = check_file_jail(self.config, dst_dir)
+        if jerr:
+            return jerr
+        res = create_atomic_backup(state_dir=state_dir, backup_dir=dst_dir)
+        return "[OK] Backup Online Atomico criado: %s (%d arquivo(s) | %d bytes | SHA-256=%s... | %.1fms)" % (
+            res["archive_path"], res["files_backed_up"], res["size_bytes"], res["archive_sha256"][:16], res["elapsed_ms"]
+        )
+
+    def do_sre_verify_backup(self, path: str = "") -> str:
+        from onixos.core.sre_readiness import verify_backup_archive
+        from onixos.security.permissions import check_file_jail
+
+        if not str(path or "").strip():
+            return "[ERRO] informe o caminho do arquivo .zip de backup (ex.: sre verify backup.zip)"
+        target = os.path.abspath(os.path.expanduser(str(path).strip()))
+        jerr = check_file_jail(self.config, target)
+        if jerr:
+            return jerr
+        ver = verify_backup_archive(target)
+        if ver["ok"]:
+            return "[OK] Backup integro (%d arquivo(s) verificados via SHA-256 | versao=%s): %s" % (
+                ver["files_verified"], ver["version"], target
+            )
+        return "[FALHA] Backup invalido: %s (%s)" % (ver.get("error") or "divergencia SHA-256", ", ".join(ver.get("mismatches") or []))
+
+    def do_sre_metrics(self) -> str:
+        from onixos.core.sre_readiness import render_prometheus_metrics
+
+        hub = getattr(self, "_hub_ref", None)
+        return render_prometheus_metrics(hub=hub)

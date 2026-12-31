@@ -63,6 +63,10 @@ LOCKDOWN_SAFE_VERBS = frozenset({
     "v7_think",
     "v7_ledger_verify",
     "v7_budget",
+    "sre_preflight",
+    "sre_verify_backup",
+    "sre_metrics",
+    "sovereign_guard",
     "quarantine_status",
     "quarantine_release",
 })

@@ -907,8 +907,8 @@
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v7.0.0 // ONIX v7.0 SSE, SYSTEM 1/2, MERKLE & MCP (35)\n' +
-    '  Dica: Ctrl+K Command Palette | Studio SSE v7.0 | Formal Verify.\n' +
+    '  ONIX OS v7.0.0 // SSE v7, SYSTEM 1/2, MERKLE, SRE & MCP (38)\n' +
+    '  Dica: Ctrl+K Command Palette | Studio SSE v7.0 | SRE Preflight.\n' +
     '====================================================================\n'
   );
   refreshReport();

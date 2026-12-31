@@ -2410,6 +2410,8 @@ class OnixDesktop:
 
             for bl, bfn, bfg in (
                 ("Status 16D", lambda: run_brain_cmd("cerebro", "Status 16D"), p["violet"]),
+                ("Provas v7", lambda: run_brain_cmd("v7 provas", "Merkle Ledger v7"), p["cyan"]),
+                ("SRE Gate", lambda: run_brain_cmd("sre preflight", "SRE Preflight Gate"), p["emerald"]),
                 ("Consolidar REM", lambda: run_brain_cmd("consolidar", "Consolidar REM"), p["emerald"]),
                 ("Working Memory", lambda: run_brain_cmd("contexto", "Working Memory"), p["cyan"]),
                 ("Watchdog", lambda: run_brain_cmd("watchdog", "SystemWatchdog"), p["amber"]),

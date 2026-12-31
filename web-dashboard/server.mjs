@@ -722,6 +722,45 @@ function createServer() {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/api/live') {
+      sendJson(res, 200, {
+        status: 'live',
+        version: '7.0.0',
+        uptime_s: Math.round(process.uptime() * 100) / 100,
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/ready') {
+      sendJson(res, 200, {
+        status: 'ready',
+        version: '7.0.0',
+        mcp_worker_restarts: mcpWorker.restarts,
+        api_worker_restarts: apiWorker.restarts,
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/metrics') {
+      const token = req.headers['x-onix-token'] || url.searchParams.get('token');
+      if (!timingSafeCompare(token, SESSION_TOKEN)) {
+        sendJson(res, 403, { ok: false, error: 'Token de sessao ausente ou invalido (Zero-Trust).' });
+        return;
+      }
+      try {
+        const data = await runOnix('sre metrics', { mode: 'defesa' });
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(String(data.output || ''));
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: err.message });
+      }
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
@@ -736,6 +775,8 @@ function createServer() {
         sse_stream_endpoint: '/api/stream',
         v7_stream_endpoint: '/api/v1/stream/ask',
         v7_ledger_endpoint: '/api/v1/v7/ledger/verify',
+        metrics_endpoint: '/metrics',
+        guard_endpoint: '/api/v1/guard/audit',
         max_concurrent_exec: MAX_CONCURRENT_EXEC,
         node_version: process.version,
       });
@@ -901,6 +942,33 @@ function createServer() {
           let obj = null;
           try { obj = JSON.parse(data.output); } catch { obj = { raw: data.output }; }
           sendJson(res, 200, { ok: true, ledger: obj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/v1/guard/audit') {
+        try {
+          const body = await readJsonBody(req, 32768);
+          const rawText = String(body?.text || '').trim();
+          if (!rawText) {
+            sendJson(res, 400, { ok: false, error: 'Informe o campo text para auditoria Sovereign Guard.' });
+            return;
+          }
+          const rpcResp = await mcpWorker.request({
+            jsonrpc: '2.0',
+            id: 901,
+            method: 'tools/call',
+            params: {
+              name: 'onix_sovereign_doc_guard',
+              arguments: { text: rawText.slice(0, 16000), fmt: 'json' },
+            },
+          });
+          const txtOut = rpcResp?.result?.content?.[0]?.text || '';
+          let guardObj = null;
+          try { guardObj = JSON.parse(txtOut); } catch { guardObj = { raw: txtOut }; }
+          sendJson(res, 200, { ok: true, guard: guardObj });
         } catch (err) {
           sendJson(res, 500, { ok: false, error: err.message });
         }
@@ -1384,6 +1452,24 @@ async function runSelftest() {
     const v7LedgerJson = await v7LedgerRes.json();
     if (v7LedgerRes.status !== 200 || !v7LedgerJson.ok || !v7LedgerJson.ledger?.chain_valid) {
       throw new Error('ONIX v7.0 /api/v1/v7/ledger/verify falhou');
+    }
+
+    // 3h. SRE Probes (/api/live, /api/ready, /metrics) + Sovereign Guard (/api/v1/guard/audit)
+    const liveRes = await fetch(`${base}/api/live`);
+    const readyRes = await fetch(`${base}/api/ready`);
+    const metRes = await fetch(`${base}/metrics`, { headers: { 'X-Onix-Token': SESSION_TOKEN } });
+    const metTxt = await metRes.text();
+    if (liveRes.status !== 200 || readyRes.status !== 200 || metRes.status !== 200 || !metTxt.includes('onix_v7_ledger_valid')) {
+      throw new Error('SRE probes /api/live, /api/ready ou /metrics falharam');
+    }
+    const guardRes = await fetch(`${base}/api/v1/guard/audit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ text: 'Contrato cliente CPF 123.456.789-00 validado.' }),
+    });
+    const guardJson = await guardRes.json();
+    if (guardRes.status !== 200 || !guardJson.ok || guardJson.guard?.verdict !== 'SANITIZED_LGPD') {
+      throw new Error('Sovereign Guard /api/v1/guard/audit falhou');
     }
 
     // 4. Dry-run exec via POST (warm worker)

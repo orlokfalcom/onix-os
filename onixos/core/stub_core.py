@@ -328,8 +328,14 @@ class StubCore(AICore):
             elif sub in ("ia", "ai") and arg:
                 intent.reply = "Consultando Assistente de IA Zero-Trust do Onix Office..."
                 intent.actions.append(Action("office", "ai_formula", {"prompt": arg}, description="IA office: %s" % arg[:40]))
+            elif sub in ("guard", "auditar", "lgpd") and arg:
+                intent.reply = "Executando ONIX Sovereign Guard (LGPD + Anti-Injection Indireta)..."
+                if os.path.isfile(os.path.expanduser(arg.strip())):
+                    intent.actions.append(Action("office", "sovereign_guard", {"path": arg.strip()}, description="Sovereign Guard arquivo"))
+                else:
+                    intent.actions.append(Action("office", "sovereign_guard", {"text": arg}, description="Sovereign Guard texto"))
             else:
-                intent.reply = "Uso: office [status | calc <expr|arq> | pivot <arq> [colG colV] | stats <arq> | doc <arq> [tpl] | docx <arq> | xlsx <arq> | slides <arq> | pptx <arq> | pdf <arq> | html <deck>]"
+                intent.reply = "Uso: office [status | calc <expr|arq> | pivot <arq> [colG colV] | guard <arq|texto> | stats <arq> | doc <arq> [tpl] | docx/typst/xlsx/slides/pptx/pdf/html ...]"
         elif cmd in ("pacotes", "pkg", "loja", "tcc"):
             pparts = rest.split()
             sub = pparts[0].lower() if pparts else ("tcc" if cmd == "tcc" else "backends")
@@ -637,6 +643,29 @@ class StubCore(AICore):
             else:
                 intent.reply = "Consultando motor cognitivo ONIX v7.0..."
                 intent.actions.append(Action("system", "v7_status", {"fmt": "text"}, description="status ONIX v7.0"))
+        elif cmd in ("sre", "preflight", "metrics"):
+            sp = rest.split(None, 1)
+            if cmd == "preflight":
+                ssub, sarg = "preflight", rest.strip()
+            elif cmd == "metrics":
+                ssub, sarg = "metrics", ""
+            else:
+                ssub = sp[0].lower() if sp else "preflight"
+                sarg = sp[1].strip() if len(sp) > 1 else ""
+            if ssub in ("metrics", "prometheus"):
+                intent.reply = "Exportando metricas OpenMetrics / Prometheus do Onix OS v7.0..."
+                intent.actions.append(Action("system", "sre_metrics", {}, description="metricas Prometheus"))
+            elif ssub == "backup":
+                intent.reply = "Criando Backup Online Atomico com SHA-256 (requer s/N)..."
+                intent.actions.append(Action("system", "sre_backup", {"backup_dir": sarg}, requires_confirm=True, description="backup online atomico SRE"))
+            elif ssub in ("verify", "verificar") and sarg:
+                intent.reply = "Verificando integridade SHA-256 do backup %s..." % sarg
+                intent.actions.append(Action("system", "sre_verify_backup", {"path": sarg}, description="verificar backup %s" % sarg))
+            else:
+                sfmt = "json" if "json" in sarg.lower() else "text"
+                sstrict = "strict" in sarg.lower()
+                intent.reply = "Executando SRE Production Preflight Gate..."
+                intent.actions.append(Action("system", "sre_preflight", {"fmt": sfmt, "strict": sstrict}, description="SRE preflight gate"))
         elif cmd in ("sigma", "sigmahq"):
             lim_s = int(rest.split()[0]) if rest and rest.split()[0].isdigit() else 50
             intent.reply = "Executando SigmaHQ Detection Engine nos ultimos %d eventos..." % lim_s

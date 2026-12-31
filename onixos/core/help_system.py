@@ -70,6 +70,15 @@ HELP_ENTRIES = [
         "tags": ["v7", "merkle", "system2", "tautologia", "sat", "bhaskara", "su2", "provas", "ledger"],
     },
     {
+        "cmd": "sre",
+        "category": "sistema",
+        "safety": "leitura (preflight/metrics/verify) | confirmacao s/N (backup)",
+        "summary": "SRE Production Readiness v7.0: Preflight Gate (SQLite/AST/cadeias), Backup Online Atomico SHA-256 e Prometheus /metrics.",
+        "syntax": "sre [preflight [json] | metrics | backup [pasta] | verify <zip>] | preflight | metrics | office guard <arq|texto>",
+        "examples": ["sre preflight", "sre metrics", "sre backup", "office guard README.md"],
+        "tags": ["sre", "preflight", "backup", "prometheus", "metrics", "lgpd", "guard"],
+    },
+    {
         "cmd": "watchdog",
         "category": "sistema",
         "safety": "somente leitura (auto-cura controlada)",

@@ -2392,6 +2392,10 @@ def run_selftest() -> int:
                 ver_tamper = lg.verify_chain()
 
                 sse_b = format_sse_event("proof_sealed", {"ok": True})
+                _, o_sre = hub.run("sre preflight")
+                _, o_met = hub.run("sre metrics")
+                _, o_grd = hub.run("office guard Cliente CPF 123.456.789-00 validado.")
+                wd7 = hub.run_watchdog(auto_heal=True)
                 mcp = OnixMCPServer(hub, allow_mutations=False)
                 tools = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
                 r_mcp_v7 = mcp.handle_request({
@@ -2405,19 +2409,23 @@ def run_selftest() -> int:
                     and "x1=3" in o_bh and "x2=2" in o_bh
                     and "ONIX v7.0" in o_9p_st
                     and "chain_valid=True" in o_9p_lg
+                    and "APROVADO (GO)" in o_sre
+                    and "onix_v7_ledger_valid 1" in o_met
+                    and "SANITIZED_LGPD" in o_grd
+                    and len(wd7["checks"]) == 7
                     and ver_ok["chain_valid"] is True and ver_ok["receipts_verified"] >= 2
                     and ver_tamper["chain_valid"] is False and ver_tamper["broken_at_seq"] == 1
                     and st7["total_passes"] >= 2200
                     and st7["encyclopedia_articles"] >= 75
                     and st7["quantum_16d"]["su2_unitarity_drift_max"] < 1e-9
                     and sse_b.startswith(b"event: proof_sealed\ndata: ")
-                    and len(tools) >= 35
+                    and len(tools) >= 38
                     and '"chain_valid": true' in r_mcp_v7["result"]["content"][0]["text"]
                 )
             finally:
                 hub.shutdown()
 
-        check("v7.0 ONIX v7.0 Cognitive Stream SSE, System 1/2, SU(2) 16D, SAT/Bhaskara, Merkle Proof Ledger & MCP 35", t_v70_onix_v7_cognitive_stream_system2_su2_merkle_and_mcp35)
+        check("v7.0 ONIX v7.0 Cognitive Stream SSE, System 1/2, SU(2) 16D, Sovereign Guard, SRE Preflight/Metrics, Merkle Ledger & MCP 38", t_v70_onix_v7_cognitive_stream_system2_su2_merkle_and_mcp35)
 
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
