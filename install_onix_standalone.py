@@ -65,6 +65,8 @@ IGNORE_FILES = {
     ".onix_audit.jsonl.lock",
     ".onix_semantic_memory.db",
     ".onix_brain_plasticity.json",
+    ".onix_v7_decision_ledger.db",
+    ".onix_v7_decision_ledger.db.lock",
     ".onix_vault.json",
     ".onix_fim_baseline.json",
     ".onix_canaries.json",

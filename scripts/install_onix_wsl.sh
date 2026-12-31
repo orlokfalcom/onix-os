@@ -572,6 +572,8 @@ if command -v rsync >/dev/null 2>&1; then
         --exclude '.onix_audit.jsonl.lock' \
         --exclude '.onix_semantic_memory.db' \
         --exclude '.onix_brain_plasticity.json' \
+        --exclude '.onix_v7_decision_ledger.db' \
+        --exclude '.onix_v7_decision_ledger.db.lock' \
         --exclude '.onix_vault.json' \
         --exclude '.onix_fim_baseline.json' \
         --exclude '.onix_canaries.json' \

@@ -14,12 +14,15 @@ venv/
 
 # Estado de execucao local e logs de auditoria
 .onix_audit.jsonl
+.onix_audit.jsonl.lock
 .onix_fim_baseline.json
 .onix_canaries.json
 .onix_history
-
-# Nucleo de IA local com credenciais/configuracao propria
-integrations/onix_core.py
+.onix_semantic_memory.db
+.onix_brain_plasticity.json
+.onix_v7_decision_ledger.db
+.onix_v7_decision_ledger.db.lock
+.onix_timetravel/
 
 # Artefatos de compilacao nativos temporarios
 native/onix-guard-rs/target/

@@ -477,9 +477,21 @@ class OnixMCPServer:
             self.stats["errors"] += 1
             return self._err(req_id, -32602, "Parametro(s) obrigatorio(s) ausente(s) em %s: %s" % (tname, ", ".join(missing)))
         clean_args = {k: v for k, v in args.items() if k in allowed_props}
+        if tname == "onix_sovereign_doc_guard" and not (
+            str(clean_args.get("path") or "").strip() or str(clean_args.get("text") or "").strip()
+        ):
+            self.stats["errors"] += 1
+            return self._err(req_id, -32602, "Parametro obrigatorio ausente em %s: informe 'path' ou 'text'" % tname)
 
-        # Varredura D8 de ciber-imunidade nos argumentos (exceto ferramentas de analise/redacao de amostras)
-        if tname not in ("onix_secops_yara", "onix_secops_hash_id", "onix_dlp_redact", "onix_sigma_scan"):
+        # Varredura D8 de ciber-imunidade nos argumentos (exceto ferramentas de analise/guarda/stream com D8 proprio)
+        if tname not in (
+            "onix_secops_yara",
+            "onix_secops_hash_id",
+            "onix_dlp_redact",
+            "onix_sigma_scan",
+            "onix_sovereign_doc_guard",
+            "onix_v7_cognitive_ask",
+        ):
             joined = " ".join(str(v) for v in clean_args.values())
             d8 = scan_d8_cyber_immunity(joined)
             if d8["threats_count"] > 0:

@@ -32,6 +32,8 @@ onix_layer_install() {
         --exclude '.onix_audit.jsonl.lock' \
         --exclude '.onix_semantic_memory.db' \
         --exclude '.onix_brain_plasticity.json' \
+        --exclude '.onix_v7_decision_ledger.db' \
+        --exclude '.onix_v7_decision_ledger.db.lock' \
         --exclude '.onix_vault.json' \
         --exclude '.onix_fim_baseline.json' \
         "${onix_src}/" "${MOUNT_ROOT}${ONIX_TARGET_DIR}/"

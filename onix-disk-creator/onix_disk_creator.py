@@ -39,6 +39,8 @@ SKIP_FILES = {
     ".onix_history",
     ".onix_semantic_memory.db",
     ".onix_brain_plasticity.json",
+    ".onix_v7_decision_ledger.db",
+    ".onix_v7_decision_ledger.db.lock",
     ".onix_vault.json",
     ".onix_app_perms.json",
     ".onix_firewall_l7.json",
