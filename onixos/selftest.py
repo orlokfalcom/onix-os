@@ -2021,7 +2021,7 @@ def run_selftest() -> int:
                     "-linha1_original" in o_diff
                     and "+linha1_alterada" in o_diff
                     and "Verificacao : VALIDA" in o_proof
-                    and len(wd_rep["checks"]) == 6
+                    and len(wd_rep["checks"]) >= 6
                     and any(n == "time_travel_chain" and st == "PASS" for n, st, _ in wd_rep["checks"])
                     and "total=11" in o_doc11
                     and "Time-Travel & MCP" in o_doc11

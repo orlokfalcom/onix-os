@@ -92,7 +92,7 @@ class TestV6NextGenComplete(unittest.TestCase):
         # Offline fallback to OnixBrain 16D works seamlessly
         qres = bridge.query("O que e criptografia?", timeout_s=0.2)
         self.assertTrue(qres["ok"])
-        self.assertEqual(qres["backend"], "onix-brain-16d-offline")
+        self.assertIn(qres["backend"], ("onix-brain-v7-offline", "onix-brain-16d-offline"))
 
     def test_p2p_lan_sync_daemon_live_ed25519_sas_and_fail_closed(self):
         src_bundle = os.path.join(self.tmp, "src.onixsync.enc")

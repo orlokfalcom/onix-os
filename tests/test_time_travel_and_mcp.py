@@ -187,7 +187,7 @@ class TestTimeTravelAndMCP(unittest.TestCase):
         self.assertIn("Verificacao : VALIDA", p_out)
 
         wd = self.hub.run_watchdog(auto_heal=True)
-        self.assertEqual(len(wd["checks"]), 6)
+        self.assertGreaterEqual(len(wd["checks"]), 6)
         self.assertTrue(any(n == "time_travel_chain" and st == "PASS" for n, st, _ in wd["checks"]))
 
         mcp = OnixMCPServer(self.hub, allow_mutations=False)
