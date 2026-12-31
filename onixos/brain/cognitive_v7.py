@@ -45,7 +45,7 @@ from onixos.brain.offline_cortex import (
     search_onix_kb,
     solve_logic_sequence,
 )
-from onixos.security.file_lock import InterProcessFileLock
+from onixos.core.file_lock import InterProcessFileLock
 
 ONIX_V7_VERSION = "7.0.0"
 DEFAULT_QUANTUM_STATE = os.path.join(BRAIN_MEMORY_DIR, "quantum_entanglement_16d_state.json")
@@ -601,7 +601,7 @@ class CryptographicProofLedger:
         parent = os.path.dirname(os.path.abspath(self.db_path))
         if parent:
             os.makedirs(parent, exist_ok=True)
-        self._lock_path = self.db_path + ".lock"
+        self._lock_path = self.db_path
         self._init_db()
 
     def _connect(self, isolation_level="DEFERRED"):
