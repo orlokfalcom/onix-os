@@ -12,6 +12,15 @@ import os
 import re
 import time
 
+from onixos.brain.cognitive_v7 import (
+    ONIX_V7_VERSION,
+    CryptographicProofLedger,
+    QuantumEntanglement16D,
+    compute_adaptive_budget,
+    load_neuroplasticity_hub_summary,
+    run_cognitive_v7,
+    stream_cognitive_v7,
+)
 from onixos.brain.connectome_16d import Connectome16D
 from onixos.brain.offline_cortex import (
     ONIX_OS_KB,
@@ -30,14 +39,48 @@ SUMMARIZE_CMD_RE = re.compile(r"^\s*(?:resuma|resumir|resumo)\s*[:\-]\s*(.+)$", 
 
 
 class OnixBrain:
-    """Facade cerebral principal do Onix IA operando nativamente dentro do Onix OS."""
+    """Facade cerebral principal do Onix IA v7.0 operando nativamente dentro do Onix OS."""
 
-    def __init__(self, state_path: str = "", semantic_db: str = "", wiki_db: str = "", plasticity_path: str = ""):
+    def __init__(
+        self,
+        state_path: str = "",
+        semantic_db: str = "",
+        wiki_db: str = "",
+        plasticity_path: str = "",
+        ledger_db: str = "",
+    ):
         self.connectome = Connectome16D(state_path=state_path, plasticity_path=plasticity_path)
         self.router = SemanticIntentRouter()
         self.memory = SemanticMemoryStore(db_path=semantic_db)
         self.wiki = LocalEncyclopediaStore(db_path=wiki_db)
+        self.quantum_16d = QuantumEntanglement16D()
+        self.ledger_db = ledger_db
+        self._proof_ledger = None
         self.working_memory = []
+
+    @property
+    def proof_ledger(self) -> CryptographicProofLedger:
+        if self._proof_ledger is None:
+            self._proof_ledger = CryptographicProofLedger(db_path=self.ledger_db)
+        return self._proof_ledger
+
+    def compute_budget(self, prompt: str) -> dict:
+        return compute_adaptive_budget(prompt)
+
+    def think_v7(self, query: str) -> dict:
+        """Executa pipeline cognitivo completo ONIX v7.0 com prova criptografica Merkle."""
+        res = run_cognitive_v7(query, self, ledger=self.proof_ledger)
+        self._record_turn(query, "D9", "v7_cognitive")
+        return res
+
+    def stream_v7(self, query: str):
+        """Gerador de eventos SSE ONIX v7.0 em tempo real."""
+        self._record_turn(query, "D9", "v7_stream")
+        return stream_cognitive_v7(query, self, ledger=self.proof_ledger)
+
+    def verify_reasoning_ledger(self) -> dict:
+        """Verifica integridade matematica da cadeia Merkle Proof-of-Reasoning."""
+        return self.proof_ledger.verify_chain()
 
     def consolidate_synapses(self) -> str:
         """Consolida plasticidade Hebbiana da sessao em disco (ciclo REM)."""
@@ -68,8 +111,11 @@ class OnixBrain:
 
     def status(self) -> dict:
         prop = self.connectome.propagate("status cerebro onix ia 16d", update_plasticity=False)
+        q_st = self.quantum_16d.entangle([float(prop["dominant_energy"])] * 16)
+        nh_st = load_neuroplasticity_hub_summary()
         return {
-            "engine": "Onix IA v6.0+ Brain (16D / 512 camadas + Hebbiano)",
+            "engine": "Onix IA v%s Brain (16D / 512 camadas + SU(2) + System 1/2 + Merkle Proof)" % ONIX_V7_VERSION,
+            "v7_version": ONIX_V7_VERSION,
             "total_layers": prop["total_layers"],
             "dimensions_count": prop["dimensions_count"],
             "state_loaded": prop["state_loaded"],
@@ -80,6 +126,8 @@ class OnixBrain:
             "coherence": prop["coherence"],
             "pfit_integration": prop["pfit_integration"],
             "neuromodulators": prop["neuromodulators"],
+            "quantum_16d": q_st,
+            "neuroplasticity_hub": nh_st,
             "semantic_memories": self.memory.count(),
             "encyclopedia_articles": self.wiki.count(),
             "onix_kb_topics": len(ONIX_OS_KB),
@@ -90,19 +138,28 @@ class OnixBrain:
     def format_status(self) -> str:
         st = self.status()
         nm = st["neuromodulators"]
+        q = st["quantum_16d"]
+        nh = st["neuroplasticity_hub"]
         return "\n".join([
-            "=== Cerebro Onix IA v6.0+ (Integrado ao Onix OS Zero-Trust) ===",
-            "  Arquitetura        : Connectoma %dD / %d camadas (Hiper-Tesseracto 4D + Hebbiano)" % (st["dimensions_count"], st["total_layers"]),
+            "=== Cerebro Onix IA v%s (Integrado ao Onix OS Zero-Trust) ===" % ONIX_V7_VERSION,
+            "  Arquitetura        : Connectoma %dD / %d camadas (Hiper-Tesseracto 4D + Hebbiano + SU(2))" % (st["dimensions_count"], st["total_layers"]),
             "  Estado Neural Real : %s (passes=%d | sessao=%d | consolidacoes=%d)" % (
                 "CARREGADO" if st["state_loaded"] else "PADRAO", st["total_passes"], st["session_passes"], st["consolidation_cycles"]
             ),
             "  Coerencia / P-FIT  : %.3f | P-FIT=%.3f | Vigilancia D8=%.3f" % (
                 st["coherence"], st["pfit_integration"], st["immune_vigilance"]
             ),
+            "  Quantico 16D SU(2) : fase=%.3f | Bell=%.3f | ganho=%.3fx | drift=%.2e" % (
+                q["phase_coherence"], q["mean_bell_coherence"], q["quantum_reasoning_gain"], q["su2_unitarity_drift_max"]
+            ),
+            "  NeuroplasticityHub : %d/%d estruturas saudaveis (integracao=%.1f%%)" % (
+                nh["structures_healthy"], nh["structures_linked"], nh["integration_pct"]
+            ),
             "  Neuromoduladores   : DA=%.3f | ACh=%.3f | NE=%.3f" % (nm["DA"], nm["ACh"], nm["NE"]),
             "  Conhecimento Local : %d memoria(s) D10 | %d artigo(s) FTS5 | %d topicos KB Onix OS" % (
                 st["semantic_memories"], st["encyclopedia_articles"], st["onix_kb_topics"]
             ),
+            "  Motor ONIX v7.0    : System 1<->2 Adaptativo | SAT/Bhaskara | Debate 4 Papeis | Merkle Proof Ledger",
             "  Working Memory     : %d turno(s) em contexto ativo" % st["working_memory_turns"],
             "  Regra Zero-Trust   : Cerebro DECIDE (Intent/Action); Agentes EXECUTAM sob PermissionPolicy + Pledge + s/N",
         ])

@@ -250,6 +250,10 @@ class SystemAgent(BaseAgent):
         "llm_bridge",
         "p2p_sync_status",
         "amnesic_status",
+        "v7_status",
+        "v7_think",
+        "v7_ledger_verify",
+        "v7_budget",
         "mcp_status",
     }
 
@@ -997,3 +1001,87 @@ class SystemAgent(BaseAgent):
         from onixos.security.amnesic_mode import format_amnesic_status
 
         return format_amnesic_status()
+
+    def _get_live_brain(self):
+        hub = getattr(self, "_hub_ref", None)
+        if hub is not None and getattr(hub.core, "brain", None) is not None:
+            return hub.core.brain
+        from onixos.brain import OnixBrain
+
+        base = getattr(self.config, "audit_log_path", "") if self.config else ""
+        bdir = os.path.dirname(os.path.abspath(base)) if base else ""
+        ledger_p = os.path.join(bdir, ".onix_v7_decision_ledger.db") if bdir else ""
+        return OnixBrain(ledger_db=ledger_p)
+
+    def do_v7_status(self, fmt: str = "text") -> str:
+        import json as _json
+
+        brain = self._get_live_brain()
+        st = brain.status()
+        ver = brain.verify_reasoning_ledger()
+        payload = {
+            "schema": "onix-v7-cognitive/1.0",
+            "version": st.get("v7_version", "7.0.0"),
+            "engine": st["engine"],
+            "total_passes": st["total_passes"],
+            "semantic_memories": st["semantic_memories"],
+            "encyclopedia_articles": st["encyclopedia_articles"],
+            "quantum_16d": st["quantum_16d"],
+            "neuroplasticity_hub": st["neuroplasticity_hub"],
+            "proof_ledger": ver,
+        }
+        if str(fmt or "").strip().lower() == "json":
+            return _json.dumps(payload, indent=2, ensure_ascii=True)
+        return (
+            brain.format_status()
+            + "\n  Proof Ledger v7.0  : %s (%d recibo(s) | head=%s...)"
+            % ("INTEGRA" if ver["chain_valid"] else "ADULTERADA", ver["receipts_verified"], ver["head_receipt_sha256"][:16])
+        )
+
+    def do_v7_think(self, prompt: str = "", fmt: str = "text") -> str:
+        import json as _json
+
+        q = str(prompt or "").strip()
+        if not q:
+            return "[ERRO] informe uma pergunta ou formula para ONIX v7.0 (ex.: v7 pensar verifique tautologia ((A -> B) & A) -> B)"
+        brain = self._get_live_brain()
+        res = brain.think_v7(q)
+        if str(fmt or "").strip().lower() == "json":
+            return _json.dumps(res, indent=2, ensure_ascii=True)
+        rec = res.get("proof_receipt") or {}
+        return "\n".join([
+            res["reply"],
+            "--- ONIX v7.0 Proof-of-Reasoning ---",
+            "  Tier / Latencia : %s | %.2f ms" % (rec.get("compute_tier", "?"), float(res.get("latency_ms", 0.0))),
+            "  Merkle Root     : %s" % rec.get("merkle_root", ""),
+            "  Receipt SHA-256 : %s" % rec.get("receipt_sha256", ""),
+        ])
+
+    def do_v7_ledger_verify(self, fmt: str = "text") -> str:
+        import json as _json
+
+        brain = self._get_live_brain()
+        ver = brain.verify_reasoning_ledger()
+        ver["recent"] = brain.proof_ledger.list_recent(limit=5)
+        if str(fmt or "").strip().lower() == "json":
+            return _json.dumps(ver, indent=2, ensure_ascii=True)
+        return "\n".join([
+            "=== ONIX v7.0 Merkle Proof-of-Reasoning Ledger ===",
+            "  Integridade     : %s" % ("INTEGRA" if ver["chain_valid"] else "ADULTERADA"),
+            "  Recibos Selados : %d (broken_seq=%s)" % (ver["receipts_verified"], ver["broken_at_seq"]),
+            "  Head SHA-256    : %s" % ver["head_receipt_sha256"],
+        ])
+
+    def do_v7_budget(self, prompt: str = "", fmt: str = "text") -> str:
+        import json as _json
+
+        q = str(prompt or "").strip()
+        if not q:
+            return "[ERRO] informe um prompt para calcular o orcamento System 1<->2"
+        brain = self._get_live_brain()
+        b = brain.compute_budget(q)
+        if str(fmt or "").strip().lower() == "json":
+            return _json.dumps(b, indent=2, ensure_ascii=True)
+        return "[ONIX v7.0 System 1<->2] tier=%s | complexity=%.4f | steps=%d | debate=%s | formal=%s" % (
+            b["compute_tier"], b["complexity_score"], b["max_reasoning_steps"], b["enable_multi_agent_debate"], b["has_formal_operators"]
+        )

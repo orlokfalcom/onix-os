@@ -617,6 +617,26 @@ class StubCore(AICore):
         elif cmd in ("amnesic", "tails", "tails-mode"):
             intent.reply = "Consultando modo Amnesico (RAM-only / wipe 3-passos)..."
             intent.actions.append(Action("system", "amnesic_status", {}, description="status modo amnesico"))
+        elif cmd in ("v7", "onix-v7", "onix7"):
+            vp = rest.split(None, 1)
+            vsub = vp[0].lower() if vp else "status"
+            varg = vp[1].strip() if len(vp) > 1 else ""
+            if vsub in ("provas", "ledger", "verify", "verificar"):
+                vfmt = "json" if varg.lower() == "json" else "text"
+                intent.reply = "Verificando Merkle Proof-of-Reasoning Ledger ONIX v7.0..."
+                intent.actions.append(Action("system", "v7_ledger_verify", {"fmt": vfmt}, description="verificar ledger v7.0"))
+            elif vsub in ("orcamento", "budget") and varg:
+                intent.reply = "Calculando orcamento adaptativo System 1<->2..."
+                intent.actions.append(Action("system", "v7_budget", {"prompt": varg}, description="orcamento System 1/2"))
+            elif vsub in ("pensar", "ask", "think", "stream") and varg:
+                intent.reply = "Executando pipeline cognitivo ONIX v7.0 com prova Merkle..."
+                intent.actions.append(Action("system", "v7_think", {"prompt": varg}, description="raciocinio ONIX v7.0"))
+            elif vsub == "json":
+                intent.reply = "Consultando telemetria ONIX v7.0 (JSON)..."
+                intent.actions.append(Action("system", "v7_status", {"fmt": "json"}, description="status ONIX v7.0 JSON"))
+            else:
+                intent.reply = "Consultando motor cognitivo ONIX v7.0..."
+                intent.actions.append(Action("system", "v7_status", {"fmt": "text"}, description="status ONIX v7.0"))
         elif cmd in ("sigma", "sigmahq"):
             lim_s = int(rest.split()[0]) if rest and rest.split()[0].isdigit() else 50
             intent.reply = "Executando SigmaHQ Detection Engine nos ultimos %d eventos..." % lim_s

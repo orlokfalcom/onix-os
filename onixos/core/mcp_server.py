@@ -262,6 +262,41 @@ MCP_TOOLS_SPEC = (
         "verb": "llm_bridge",
         "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string"}, "model": {"type": "string"}}},
     },
+    {
+        "name": "onix_v7_cognitive_ask",
+        "description": "Executa raciocinio cognitivo ONIX v7.0 (System 1/2, SU(2) 16D, SAT/Bhaskara, Debate 4 Papeis e Prova Merkle).",
+        "agent": "system",
+        "verb": "v7_think",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string"},
+                "fmt": {"type": "string", "enum": ["text", "json"]},
+            },
+            "required": ["prompt"],
+        },
+    },
+    {
+        "name": "onix_v7_ledger_verify",
+        "description": "Verifica integridade matematica da cadeia Merkle Proof-of-Reasoning do ONIX v7.0.",
+        "agent": "system",
+        "verb": "v7_ledger_verify",
+        "inputSchema": {"type": "object", "properties": {"fmt": {"type": "string", "enum": ["text", "json"]}}},
+    },
+    {
+        "name": "onix_v7_compute_budget",
+        "description": "Calcula o orcamento cognitivo adaptativo System 1 <-> System 2 para um prompt.",
+        "agent": "system",
+        "verb": "v7_budget",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string"},
+                "fmt": {"type": "string", "enum": ["text", "json"]},
+            },
+            "required": ["prompt"],
+        },
+    },
 )
 
 MCP_RESOURCES_SPEC = (
@@ -273,6 +308,8 @@ MCP_RESOURCES_SPEC = (
     ("onix:///onix/pledge", "OpenBSD Pledge/Unveil", "Promessas ativas no Router"),
     ("onix:///onix/watchdog", "SystemWatchdog", "Saude e auto-cura SMF/Veriexec/Time-Travel"),
     ("onix:///onix/ecosystem", "20-Tool Ecosystem", "Inventario NATIVE_BIN + STDLIB_BUILTIN"),
+    ("onix:///onix/v7/status", "ONIX v7.0 Cognitive Engine", "Telemetria 16D SU(2), System 1/2 e Neuroplasticity Hub"),
+    ("onix:///onix/v7/ledger", "ONIX v7.0 Merkle Proof Ledger", "Verificacao da cadeia criptografica de prova de raciocinio"),
 )
 
 

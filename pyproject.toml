@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onix-os"
-version = "6.0.0"
-description = "AI-Native Zero-Trust Operating System Layer with Time-Travel Rollback/Replay, Native MCP Kernel, 16D Brain, Office Pro and Standalone Installer"
+version = "7.0.0"
+description = "AI-Native Zero-Trust Operating System Layer with ONIX v7.0 Cognitive Stream SSE, System 1/2 Budget, Merkle Proof-of-Reasoning, Time-Travel, Native MCP Kernel and Office Pro"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

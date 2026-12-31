@@ -57,7 +57,8 @@ class Plan9VirtualFS:
 
     def _nodes(self) -> dict:
         return {
-            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "a2a", "pqc", "sigma", "audit/", "smf/", "tcb"],
+            "/onix": ["version", "domain", "role", "agents", "mem", "disk", "pledge", "caps", "dtrace", "brain", "hub", "watchdog", "ecosystem", "platform", "timeline", "mcp", "compliance", "ips", "mitre", "merkle", "plugins", "a2a", "pqc", "sigma", "v7/", "audit/", "smf/", "tcb"],
+            "/onix/v7": ["status", "ledger"],
             "/onix/audit": ["status"],
             "/onix/smf": ["status"],
             "/onix/version": self._read_version,
@@ -85,6 +86,8 @@ class Plan9VirtualFS:
             "/onix/a2a": self._read_a2a,
             "/onix/pqc": self._read_pqc,
             "/onix/sigma": self._read_sigma,
+            "/onix/v7/status": self._read_v7_status,
+            "/onix/v7/ledger": self._read_v7_ledger,
             "/onix/audit/status": self._read_audit,
             "/onix/smf/status": self._read_smf,
             "/onix/tcb": self._read_tcb,
@@ -260,6 +263,32 @@ class Plan9VirtualFS:
 
         events = self.audit_log.tail(50) if self.audit_log is not None else []
         return SigmaRuleEngine().format_scan(events)
+
+    def _read_v7_status(self) -> str:
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        brain = getattr(hub.core, "brain", None) if hub is not None else None
+        if brain is None:
+            from onixos.brain import OnixBrain
+
+            brain = OnixBrain()
+        ver = brain.verify_reasoning_ledger()
+        return (
+            brain.format_status()
+            + "\n  Proof Ledger v7.0  : %s (%d recibo(s))"
+            % ("INTEGRA" if ver["chain_valid"] else "ADULTERADA", ver["receipts_verified"])
+        )
+
+    def _read_v7_ledger(self) -> str:
+        hub = getattr(self.router_ref, "_hub_ref", None) if self.router_ref is not None else None
+        brain = getattr(hub.core, "brain", None) if hub is not None else None
+        if brain is None:
+            from onixos.brain import OnixBrain
+
+            brain = OnixBrain()
+        ver = brain.verify_reasoning_ledger()
+        return "chain_valid=%s receipts_verified=%d broken_at_seq=%s head=%s" % (
+            ver["chain_valid"], ver["receipts_verified"], ver["broken_at_seq"], ver["head_receipt_sha256"]
+        )
 
     def _read_audit(self) -> str:
         if self.audit_log is None:

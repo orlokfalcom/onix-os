@@ -26,7 +26,7 @@ import threading
 import time
 import zipfile
 
-VERSION = "6.0.0"
+VERSION = "7.0.0"
 
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "dist", "build", "target", "node_modules", ".onix_timetravel"}
 SKIP_FILES = {

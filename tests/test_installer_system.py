@@ -114,7 +114,7 @@ class TestInstallerSystem(unittest.TestCase):
 
     def test_disk_creator_v6_excludes_dev_state_and_verifies_media(self):
         dc = _load_disk_creator()
-        self.assertEqual(dc.VERSION, "6.0.0")
+        self.assertEqual(dc.VERSION, "7.0.0")
         media_dir = os.path.join(self.tmp, "media")
         res = dc.build_install_disk(REPO_ROOT, media_dir, profile="dedicated", blue_team=True)
         self.assertGreater(res["file_count"], 50)

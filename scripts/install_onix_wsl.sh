@@ -19,7 +19,7 @@
 
 set -euo pipefail
 
-VERSION="6.0.0"
+VERSION="7.0.0"
 TARGET_DIR="/opt/onixos"
 DATA_DIR="/var/onix"
 CONF_DIR="/etc/onix"

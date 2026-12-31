@@ -12,5 +12,5 @@ Regra de ouro:
     Quem EXECUTA sao os agentes, sempre sob politica central e auditoria imutavel.
 """
 
-__version__ = "6.0.0"
+__version__ = "7.0.0"
 __all__ = ["__version__"]

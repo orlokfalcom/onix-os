@@ -61,6 +61,15 @@ HELP_ENTRIES = [
         "tags": ["hub", "unificado", "subsistemas", "integracao"],
     },
     {
+        "cmd": "v7",
+        "category": "ia",
+        "safety": "somente leitura (prova Merkle imutavel)",
+        "summary": "Motor Cognitivo ONIX v7.0: System 1<->2 adaptativo, SU(2) 16D, SAT/Bhaskara, Debate 4 Papeis e Merkle Proof Ledger.",
+        "syntax": "v7 [status | json | pensar <q> | orcamento <q> | provas] | pensar-v7 <q> | tautologia <expr> | bhaskara <a> <b> <c> | provas | quantico",
+        "examples": ["v7 status", "v7 pensar verifique tautologia ((A -> B) & A) -> B", "v7 provas", "orcamento projete arquitetura OWASP"],
+        "tags": ["v7", "merkle", "system2", "tautologia", "sat", "bhaskara", "su2", "provas", "ledger"],
+    },
+    {
         "cmd": "watchdog",
         "category": "sistema",
         "safety": "somente leitura (auto-cura controlada)",
