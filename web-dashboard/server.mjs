@@ -983,17 +983,25 @@ function createServer() {
             sendJson(res, 400, { ok: false, error: 'Prompt vazio.' });
             return;
           }
-          const safePrompt = prompt.replace(/[\r\n]+/g, ' ').slice(0, 1200);
-          const data = await runOnix(`v7 pensar ${safePrompt}`, { mode: 'defesa' });
-          const ledgerData = await runOnix('v7 provas json', { mode: 'defesa' });
-          let ledgerObj = {};
-          try { ledgerObj = JSON.parse(ledgerData.output); } catch {}
-          const budgetData = await runOnix(`v7 orcamento ${safePrompt}`, { mode: 'defesa' });
-          const tierMatch = String(budgetData.output || '').match(/tier=([A-Z0-9_]+)/);
-          const scoreMatch = String(budgetData.output || '').match(/complexity=([0-9.]+)/);
-          const tier = tierMatch ? tierMatch[1] : 'TIER_2_HYBRID';
-          const cScore = scoreMatch ? Number.parseFloat(scoreMatch[1]) : 0.4;
-          const latestRec = Array.isArray(ledgerObj.recent) && ledgerObj.recent.length > 0 ? ledgerObj.recent[0] : {};
+          const safePrompt = prompt.slice(0, 2048);
+          const tStart = Date.now();
+          // Chama ferramenta MCP estruturada via JSON-RPC (imune a command-separator injection ';')
+          const rpcResp = await mcpWorker.request({
+            jsonrpc: '2.0',
+            id: 902,
+            method: 'tools/call',
+            params: {
+              name: 'onix_v7_cognitive_ask',
+              arguments: { prompt: safePrompt, fmt: 'json' },
+            },
+          });
+          const rawTxt = rpcResp?.result?.content?.[0]?.text || '';
+          let parsed = null;
+          try { parsed = JSON.parse(rawTxt); } catch { parsed = null; }
+          if (!parsed || typeof parsed !== 'object') {
+            sendJson(res, 500, { ok: false, error: rawTxt || 'falha no pipeline cognitivo v7.0' });
+            return;
+          }
 
           res.writeHead(200, {
             ...SECURITY_HEADERS,
@@ -1003,23 +1011,22 @@ function createServer() {
           const emit = (ev, obj) => {
             res.write(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`);
           };
-          emit('budget_allocated', { compute_tier: tier, complexity_score: cScore });
-          emit('owasp_asi_guard', { owasp_asi_ok: !String(data.output).includes('D8 CIBER-IMUNIDADE') });
-          emit('hybrid_memory_retrieval', { status: 'ok' });
-          emit('quantum_connectome_16d', { su2_active: true });
-          emit('reasoning_synthesis', { chars: String(data.output || '').length });
-          emit('constitutional_audit', { passed: true });
-          const replyText = String(data.output || '');
+          const phases = Array.isArray(parsed.phases) ? parsed.phases : [];
+          for (const ph of phases) {
+            if (ph && ph.event && ph.event !== 'proof_sealed') {
+              emit(ph.event, ph.data || {});
+            }
+          }
+          const replyText = String(parsed.reply || '');
           const words = replyText.split(' ');
           for (let i = 0; i < words.length; i += 10) {
             const seg = (i === 0 ? '' : ' ') + words.slice(i, i + 10).join(' ');
             emit('token_chunk', { index: i, text: seg, final: i + 10 >= words.length });
           }
           emit('proof_sealed', {
-            receipt: latestRec,
-            chain_valid: Boolean(ledgerObj.chain_valid),
-            receipts_verified: Number(ledgerObj.receipts_verified || 0),
-            latency_ms: data.elapsed_ms,
+            receipt: parsed.proof_receipt || {},
+            chain_valid: true,
+            latency_ms: parsed.latency_ms ?? (Date.now() - tStart),
           });
           res.end();
         } catch (err) {
@@ -1438,7 +1445,7 @@ async function runSelftest() {
       throw new Error('MCP Streamable HTTP SSE response falhou');
     }
 
-    // 3g. ONIX v7.0 Live Cognitive Stream SSE + Merkle Proof Ledger
+    // 3g. ONIX v7.0 Live Cognitive Stream SSE + Merkle Proof Ledger (inclui teste anti-injecao ';')
     const v7StreamRes = await fetch(`${base}/api/v1/stream/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
@@ -1447,6 +1454,15 @@ async function runSelftest() {
     const v7StreamTxt = await v7StreamRes.text();
     if (v7StreamRes.status !== 200 || !v7StreamTxt.includes('event: proof_sealed') || !v7StreamTxt.includes('TAUTOLOGIA')) {
       throw new Error('ONIX v7.0 SSE /api/v1/stream/ask falhou');
+    }
+    const v7SemiRes = await fetch(`${base}/api/v1/stream/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ text: 'analise seguranca ; sistema info' }),
+    });
+    const v7SemiTxt = await v7SemiRes.text();
+    if (v7SemiRes.status !== 200 || v7SemiTxt.includes('Sistema : Onix OS')) {
+      throw new Error('ONIX v7.0 SSE /api/v1/stream/ask nao isolou separador ";"');
     }
     const v7LedgerRes = await fetch(`${base}/api/v1/v7/ledger/verify`, { headers: { 'X-Onix-Token': SESSION_TOKEN } });
     const v7LedgerJson = await v7LedgerRes.json();

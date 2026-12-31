@@ -1006,7 +1006,7 @@ class OnixDesktop:
 
                 try:
                     root.after(0, _finish)
-                except tk.TclError:
+                except (tk.TclError, RuntimeError):
                     pass
 
             threading.Thread(target=_worker, daemon=True).start()
@@ -1196,6 +1196,12 @@ class OnixDesktop:
                 set_busy(True)
                 win.set_status("Executando: %s" % disp[:48])
 
+                def _ui_post(fn):
+                    try:
+                        root.after(0, fn)
+                    except (tk.TclError, RuntimeError):
+                        pass
+
                 def _worker():
                     prev_dry = self.router.dry_run
                     try:
@@ -1204,18 +1210,18 @@ class OnixDesktop:
                         self.prompt_engine.record(resolved)
                         intent = self.prompt_engine.interpret(self.core, resolved)
                         if intent.reply and intent.actions:
-                            root.after(0, lambda r=intent.reply: insert_colored(out_txt, r + "\n", "cyan"))
+                            _ui_post(lambda r=intent.reply: insert_colored(out_txt, r + "\n", "cyan"))
                         result = self.router.execute(intent, confirm_fn=modal_confirm)
                         if result:
-                            root.after(0, lambda res=result: insert_colored(out_txt, res + "\n"))
+                            _ui_post(lambda res=result: insert_colored(out_txt, res + "\n"))
                             if "[NEGADO]" in result:
-                                root.after(0, lambda res=result: push_toast("Zero-Trust: Acao Negada", res.splitlines()[0], "error"))
+                                _ui_post(lambda res=result: push_toast("Zero-Trust: Acao Negada", res.splitlines()[0], "error"))
                     except Exception as exc:
                         err = "[ERRO] %s: %s\n" % (type(exc).__name__, exc)
-                        root.after(0, lambda e=err: insert_colored(out_txt, e, "crimson"))
+                        _ui_post(lambda e=err: insert_colored(out_txt, e, "crimson"))
                     finally:
                         self.router.dry_run = prev_dry
-                        root.after(0, lambda: (set_busy(False), refresh_tray(), win.set_status("Pronto")))
+                        _ui_post(lambda: (set_busy(False), refresh_tray(), win.set_status("Pronto")))
 
                 threading.Thread(target=_worker, daemon=True).start()
 
@@ -2376,10 +2382,13 @@ class OnixDesktop:
                             full_out = intent.reply or "(sem resposta)"
                     except Exception as exc:
                         full_out = "[ERRO] %s: %s" % (type(exc).__name__, exc)
-                    root.after(0, lambda: (
-                        insert_colored(out_box, "\n>>> %s\n%s\n" % (txt, full_out), clear=False),
-                        win.set_status("Concluido: %s" % (title or txt[:36])),
-                    ))
+                    try:
+                        root.after(0, lambda: (
+                            insert_colored(out_box, "\n>>> %s\n%s\n" % (txt, full_out), clear=False),
+                            win.set_status("Concluido: %s" % (title or txt[:36])),
+                        ))
+                    except (tk.TclError, RuntimeError):
+                        pass
 
                 threading.Thread(target=_worker, daemon=True).start()
 

@@ -330,8 +330,18 @@ class StubCore(AICore):
                 intent.actions.append(Action("office", "ai_formula", {"prompt": arg}, description="IA office: %s" % arg[:40]))
             elif sub in ("guard", "auditar", "lgpd") and arg:
                 intent.reply = "Executando ONIX Sovereign Guard (LGPD + Anti-Injection Indireta)..."
-                if os.path.isfile(os.path.expanduser(arg.strip())):
-                    intent.actions.append(Action("office", "sovereign_guard", {"path": arg.strip()}, description="Sovereign Guard arquivo"))
+                cand = arg.strip()
+                looks_like_path = (
+                    " " not in cand
+                    and (
+                        os.path.isfile(os.path.expanduser(cand))
+                        or "/" in cand
+                        or "\\" in cand
+                        or cand.lower().endswith((".onixdoc", ".docx", ".md", ".txt", ".json", ".py"))
+                    )
+                )
+                if looks_like_path:
+                    intent.actions.append(Action("office", "sovereign_guard", {"path": cand}, description="Sovereign Guard arquivo"))
                 else:
                     intent.actions.append(Action("office", "sovereign_guard", {"text": arg}, description="Sovereign Guard texto"))
             else:

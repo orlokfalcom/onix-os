@@ -45,6 +45,7 @@ from onixos.brain.offline_cortex import (
     search_onix_kb,
     solve_logic_sequence,
 )
+from onixos.security.file_lock import InterProcessFileLock
 
 ONIX_V7_VERSION = "7.0.0"
 DEFAULT_QUANTUM_STATE = os.path.join(BRAIN_MEMORY_DIR, "quantum_entanglement_16d_state.json")
@@ -304,9 +305,34 @@ def _tokenize_prop_formula(expr: str) -> list:
 
 def evaluate_propositional_formula(expr: str) -> dict:
     """Verifica tautologia, satisfatibilidade (SAT) e contradicao via parser recursivo exato."""
-    tokens = _tokenize_prop_formula(expr)
+    raw_expr = str(expr or "").strip()
+    if len(raw_expr) > 1024:
+        raise ValueError("formula proposicional excede limite seguro de 1024 caracteres")
+    tokens = _tokenize_prop_formula(raw_expr)
     if not tokens:
         raise ValueError("formula proposicional vazia")
+    if len(tokens) > 256:
+        raise ValueError("formula proposicional excede limite seguro de 256 tokens")
+    # Protecao anti-RecursionError: limita profundidade maxima de parenteses e negacoes
+    depth = 0
+    neg_run = 0
+    for tok in tokens:
+        if tok == "(":
+            depth += 1
+            if depth > 32:
+                raise ValueError("profundidade de parenteses excede limite seguro (32)")
+        elif tok == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("parentese de fechamento sem abertura")
+        if tok == "!":
+            neg_run += 1
+            if neg_run > 16:
+                raise ValueError("cadeia de negacoes excede limite seguro (16)")
+        else:
+            neg_run = 0
+    if depth != 0:
+        raise ValueError("parenteses desbalanceados na formula proposicional")
     reserved = {"(", ")", "&", "|", "!", "->", "<->", "^", "TRUE", "FALSE"}
     variables = sorted({t for t in tokens if t not in reserved})
     if len(variables) > 10:
@@ -455,6 +481,8 @@ def solve_formal_or_math(prompt: str):
     m_bh = _BHASKARA_RE.search(_strip_accents(txt))
     if m_bh:
         a, b, c = float(m_bh.group(1)), float(m_bh.group(2)), float(m_bh.group(3))
+        if not (math.isfinite(a) and math.isfinite(b) and math.isfinite(c)):
+            return {"solver": "bhaskara", "reply": "[ONIX v7.0 - Bhaskara] Coeficientes invalidos.", "details": {}}
         if abs(a) < 1e-12:
             return {"solver": "bhaskara", "reply": "[ONIX v7.0 - Bhaskara] Coeficiente 'a' nao pode ser zero.", "details": {}}
         delta = (b * b) - (4.0 * a * c)
@@ -573,10 +601,11 @@ class CryptographicProofLedger:
         parent = os.path.dirname(os.path.abspath(self.db_path))
         if parent:
             os.makedirs(parent, exist_ok=True)
+        self._lock_path = self.db_path + ".lock"
         self._init_db()
 
-    def _connect(self):
-        con = sqlite3.connect(self.db_path, timeout=15.0)
+    def _connect(self, isolation_level="DEFERRED"):
+        con = sqlite3.connect(self.db_path, timeout=15.0, isolation_level=isolation_level)
         try:
             con.execute("PRAGMA journal_mode=DELETE;")
             con.execute("PRAGMA busy_timeout=15000;")
@@ -649,41 +678,49 @@ class CryptographicProofLedger:
         m_root = compute_merkle_root([p_hash, r_hash] + list(phase_hashes or []))
         meta_json = json.dumps(metadata or {}, sort_keys=True)
 
-        con = self._connect()
-        try:
-            row = con.execute(
-                "SELECT receipt_sha256 FROM decision_receipts ORDER BY seq_no DESC LIMIT 1"
-            ).fetchone()
-            prev_hash = str(row[0]) if row else self.GENESIS_HASH
-            receipt_hash = self._compute_receipt_hash(
-                decision_id, created_at, compute_tier, p_hash, r_hash, m_root, prev_hash
-            )
-            cur = con.execute(
-                "INSERT INTO decision_receipts ("
-                "decision_id, created_at, engine_version, compute_tier, complexity_score, "
-                "prompt_sha256, reply_sha256, merkle_root, owasp_asi_ok, constitutional_score, "
-                "prev_hash, receipt_sha256, metadata_json"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    decision_id,
-                    created_at,
-                    ONIX_V7_VERSION,
-                    compute_tier,
-                    float(complexity_score),
-                    p_hash,
-                    r_hash,
-                    m_root,
-                    1 if owasp_asi_ok else 0,
-                    float(constitutional_score),
-                    prev_hash,
-                    receipt_hash,
-                    meta_json,
-                ),
-            )
-            con.commit()
-            seq_no = int(cur.lastrowid or 0)
-        finally:
-            con.close()
+        with InterProcessFileLock(self._lock_path):
+            con = self._connect(isolation_level=None)
+            try:
+                con.execute("BEGIN IMMEDIATE")
+                row = con.execute(
+                    "SELECT receipt_sha256 FROM decision_receipts ORDER BY seq_no DESC LIMIT 1"
+                ).fetchone()
+                prev_hash = str(row[0]) if row else self.GENESIS_HASH
+                receipt_hash = self._compute_receipt_hash(
+                    decision_id, created_at, compute_tier, p_hash, r_hash, m_root, prev_hash
+                )
+                cur = con.execute(
+                    "INSERT INTO decision_receipts ("
+                    "decision_id, created_at, engine_version, compute_tier, complexity_score, "
+                    "prompt_sha256, reply_sha256, merkle_root, owasp_asi_ok, constitutional_score, "
+                    "prev_hash, receipt_sha256, metadata_json"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        decision_id,
+                        created_at,
+                        ONIX_V7_VERSION,
+                        compute_tier,
+                        float(complexity_score),
+                        p_hash,
+                        r_hash,
+                        m_root,
+                        1 if owasp_asi_ok else 0,
+                        float(constitutional_score),
+                        prev_hash,
+                        receipt_hash,
+                        meta_json,
+                    ),
+                )
+                con.execute("COMMIT")
+                seq_no = int(cur.lastrowid or 0)
+            except Exception:
+                try:
+                    con.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                con.close()
 
         return {
             "ok": True,

@@ -465,7 +465,7 @@ class SemanticMemoryStore:
         con.execute(
             "CREATE TABLE IF NOT EXISTS memories ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "created_at TEXT, source TEXT, tags TEXT, content TEXT, embedding_json TEXT)"
+            "created_at TEXT, source TEXT, tags TEXT, content TEXT, embedding_json TEXT, bin_vec64 INTEGER)"
         )
         con.commit()
         return con
@@ -493,13 +493,22 @@ class SemanticMemoryStore:
         from onixos.core.toolchain_ecosystem import VectorMemoryIndex
 
         vec = VectorMemoryIndex(dim=64).embed(self._expand_semantic(str(content) + " " + str(tags)))
+        raw_mask = vec64_to_bitmask(vec)
+        signed_mask = raw_mask - (1 << 64) if raw_mask >= (1 << 63) else raw_mask
         con = self._connect(readonly=False)
         try:
             ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            cur = con.execute(
-                "INSERT INTO memories (created_at, source, tags, content, embedding_json) VALUES (?, ?, ?, ?, ?)",
-                (ts, str(source), str(tags), str(content).strip(), json.dumps([round(x, 4) for x in vec])),
-            )
+            cols = {r[1] for r in con.execute("PRAGMA table_info(memories)").fetchall()}
+            if "bin_vec64" in cols:
+                cur = con.execute(
+                    "INSERT INTO memories (created_at, source, tags, content, embedding_json, bin_vec64) VALUES (?, ?, ?, ?, ?, ?)",
+                    (ts, str(source), str(tags), str(content).strip(), json.dumps([round(x, 4) for x in vec]), signed_mask),
+                )
+            else:
+                cur = con.execute(
+                    "INSERT INTO memories (created_at, source, tags, content, embedding_json) VALUES (?, ?, ?, ?, ?)",
+                    (ts, str(source), str(tags), str(content).strip(), json.dumps([round(x, 4) for x in vec])),
+                )
             con.commit()
             return int(cur.lastrowid or 0)
         finally:

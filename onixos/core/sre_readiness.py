@@ -25,6 +25,8 @@ import zipfile
 from onixos import __version__
 
 _PROCESS_START_MONO = time.monotonic()
+MAX_BACKUP_ENTRIES = 500
+MAX_BACKUP_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -189,7 +191,7 @@ def create_atomic_backup(
                 full = os.path.join(src_root, fname)
                 if not os.path.isfile(full):
                     continue
-                if fname.endswith((".lock", ".tmp", ".db-wal", ".db-shm")):
+                if fname.endswith((".lock", ".tmp", ".db-wal", ".db-shm", ".zip")):
                     continue
                 out_f = os.path.join(stage, fname)
                 if fname.endswith(".db"):
@@ -250,37 +252,52 @@ def create_atomic_backup(
 
 
 def verify_backup_archive(archive_path: str) -> dict:
-    """Valida manifesto SHA-256 e bloqueia Zip-Slip/duplicatas em um pacote de backup."""
+    """Valida manifesto SHA-256, anti-ZipBomb e bloqueia Zip-Slip/duplicatas em um pacote de backup."""
     arc = os.path.abspath(archive_path)
     if not os.path.isfile(arc):
         return {"ok": False, "error": "arquivo de backup nao encontrado: %s" % arc}
-    with zipfile.ZipFile(arc, "r") as zf:
-        names = zf.namelist()
-        if len(names) != len(set(names)):
-            return {"ok": False, "error": "entradas duplicadas detectadas no arquivo ZIP"}
-        for name in names:
-            norm = name.replace("\\", "/")
-            if norm.startswith("/") or ".." in norm.split("/") or ":" in norm:
-                return {"ok": False, "error": "Zip-Slip bloqueado: %s" % name}
-        if "MANIFEST_SHA256.json" not in names:
-            return {"ok": False, "error": "MANIFEST_SHA256.json ausente"}
-        manifest = json.loads(zf.read("MANIFEST_SHA256.json").decode("utf-8"))
-        expected = manifest.get("files") or {}
-        mismatches = []
-        for fname, exp_hash in expected.items():
-            if fname not in names:
-                mismatches.append("missing:%s" % fname)
-                continue
-            got = _sha256_bytes(zf.read(fname))
-            if got != exp_hash:
-                mismatches.append("hash:%s" % fname)
-        return {
-            "ok": len(mismatches) == 0,
-            "archive_path": arc,
-            "version": manifest.get("version", "?"),
-            "files_verified": len(expected),
-            "mismatches": mismatches,
-        }
+    try:
+        with zipfile.ZipFile(arc, "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_BACKUP_ENTRIES:
+                return {"ok": False, "error": "limite de entradas excedido (%d > %d)" % (len(infos), MAX_BACKUP_ENTRIES)}
+            names = [info.filename for info in infos]
+            if len(names) != len(set(names)):
+                return {"ok": False, "error": "entradas duplicadas detectadas no arquivo ZIP"}
+            total_uncompressed = 0
+            for info in infos:
+                name = info.filename
+                norm = name.replace("\\", "/")
+                if norm.startswith("/") or ".." in norm.split("/") or ":" in norm:
+                    return {"ok": False, "error": "Zip-Slip bloqueado: %s" % name}
+                total_uncompressed += max(0, int(info.file_size))
+                if total_uncompressed > MAX_BACKUP_UNCOMPRESSED_BYTES:
+                    return {"ok": False, "error": "ZipBomb bloqueado: tamanho descomprimido excede 128 MB"}
+            if "MANIFEST_SHA256.json" not in names:
+                return {"ok": False, "error": "MANIFEST_SHA256.json ausente"}
+            manifest = json.loads(zf.read("MANIFEST_SHA256.json").decode("utf-8"))
+            if not isinstance(manifest, dict):
+                return {"ok": False, "error": "MANIFEST_SHA256.json invalido"}
+            expected = manifest.get("files") or {}
+            if not isinstance(expected, dict):
+                return {"ok": False, "error": "campo files invalido no manifesto"}
+            mismatches = []
+            for fname, exp_hash in expected.items():
+                if fname not in names:
+                    mismatches.append("missing:%s" % fname)
+                    continue
+                got = _sha256_bytes(zf.read(fname))
+                if got != exp_hash:
+                    mismatches.append("hash:%s" % fname)
+            return {
+                "ok": len(mismatches) == 0,
+                "archive_path": arc,
+                "version": manifest.get("version", "?"),
+                "files_verified": len(expected),
+                "mismatches": mismatches,
+            }
+    except (zipfile.BadZipFile, OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        return {"ok": False, "error": "arquivo de backup corrompido ou invalido (%s: %s)" % (type(exc).__name__, exc)}
 
 
 def restore_backup_archive(archive_path: str, target_dir: str) -> dict:

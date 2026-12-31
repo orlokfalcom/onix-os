@@ -282,6 +282,66 @@ class TestV7CognitiveUpgrade(unittest.TestCase):
         finally:
             hub.shutdown()
 
+    def test_v7_bugfixes_concurrency_recursion_corrupt_zip_and_bin_vec64(self):
+        import threading
+        import zipfile
+        from onixos.brain.offline_cortex import SemanticMemoryStore
+        from onixos.core.sre_readiness import create_atomic_backup, verify_backup_archive
+
+        # 1) CryptographicProofLedger concorrente (6 threads x 10 recibos) -> 100% cadeia integra
+        race_db = os.path.join(self.tmp, "race_ledger.db")
+        lg = CryptographicProofLedger(db_path=race_db)
+        errs = []
+
+        def _w(idx):
+            try:
+                for j in range(10):
+                    lg.seal_decision("p_%d_%d" % (idx, j), "r_%d_%d" % (idx, j), "TIER_1_REFLEX", 0.1, ["h"], True, 100.0)
+            except Exception as exc:
+                errs.append(str(exc))
+
+        threads = [threading.Thread(target=_w, args=(i,)) for i in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        ver = lg.verify_chain()
+        self.assertEqual(errs, [])
+        self.assertTrue(ver["chain_valid"])
+        self.assertEqual(ver["receipts_verified"], 60)
+
+        # 2) Parser SAT bloqueia profundidade excessiva com ValueError (zero RecursionError)
+        with self.assertRaises(ValueError):
+            evaluate_propositional_formula("(" * 100 + "A" + ")" * 100)
+
+        # 3) verify_backup_archive trata arquivo ZIP corrompido sem excecao
+        corrupt = os.path.join(self.tmp, "corrupt.zip")
+        with open(corrupt, "wb") as fh:
+            fh.write(b"NOT_A_ZIP")
+        v_corrupt = verify_backup_archive(corrupt)
+        self.assertFalse(v_corrupt["ok"])
+
+        # 4) create_atomic_backup nao embute .zip anteriores quando backup_dir == state_dir
+        same_dir = os.path.join(self.tmp, "same_bak")
+        os.makedirs(same_dir, exist_ok=True)
+        with open(os.path.join(same_dir, "state.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}\n")
+        create_atomic_backup(same_dir, same_dir)
+        b2 = create_atomic_backup(same_dir, same_dir)
+        with zipfile.ZipFile(b2["archive_path"], "r") as zf:
+            self.assertEqual([n for n in zf.namelist() if n.endswith(".zip")], [])
+
+        # 5) SemanticMemoryStore.add() persiste bin_vec64 nao nulo
+        sem_db = os.path.join(self.tmp, "sem_b64.db")
+        sm = SemanticMemoryStore(db_path=sem_db)
+        rid = sm.add("teste quantizacao binaria 64 bits", tags="v7")
+        con = sqlite3.connect(sem_db)
+        try:
+            row = con.execute("SELECT bin_vec64 FROM memories WHERE id=?", (rid,)).fetchone()
+        finally:
+            con.close()
+        self.assertIsNotNone(row[0])
+
 
 if __name__ == "__main__":
     unittest.main()
