@@ -276,7 +276,12 @@ SEV_POINTS = {"LOW": 5, "MEDIUM": 12, "HIGH": 25, "CRITICAL": 40}
 
 def deobfuscate_payload(text: str) -> dict:
     """Normaliza entrada para frustrar tecnicas de evasao (Bidi/ZW, Confusables, URL 3x, Hex, HTML, SQL/**/, Shell, Base64)."""
-    raw = str(text or "")
+    raw_full = str(text or "")
+    # Limita janela anti-CPU-DoS em buffers gigantes (>24KB): preserva 12KB iniciais + 12KB finais
+    if len(raw_full) > 24576:
+        raw = raw_full[:12288] + "\n" + raw_full[-12288:]
+    else:
+        raw = raw_full
     has_bidi_zw = any(ch in BIDI_AND_ZW for ch in raw)
     has_null = "\x00" in raw
 
@@ -327,11 +332,14 @@ def deobfuscate_payload(text: str) -> dict:
         except Exception:
             continue
 
-    parts = [folded]
-    if de_sql != folded:
-        parts.append(de_sql)
-    if de_shell != de_sql:
-        parts.append(de_shell)
+    if len(folded) > 8192:
+        parts = [de_shell]
+    else:
+        parts = [folded]
+        if de_sql != folded:
+            parts.append(de_sql)
+        if de_shell != de_sql:
+            parts.append(de_shell)
     if b64_decoded_chunks:
         parts.extend(b64_decoded_chunks)
     combined = "\n".join(parts)

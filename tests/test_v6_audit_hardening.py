@@ -380,6 +380,51 @@ class TestV6AuditHardening(unittest.TestCase):
         dc_mod.build_install_disk(root, out_disk)
         self.assertTrue(os.path.isfile(os.path.join(out_disk, "integrations", "onix_core.py")))
 
+    def test_office_xml_control_chars_corrupt_policy_and_50k_threat_scan(self):
+        from onixos.office.engine import (
+            OnixCalcSheet,
+            OnixSlidesDeck,
+            OnixWriterDoc,
+            export_docx,
+            export_pptx,
+            export_xlsx,
+        )
+        from onixos.security.active_defense import deep_threat_scan
+
+        # 1) DOCX/XLSX/PPTX round-trip com caracteres de controle ilegais XML 1.0 (\x00, \x07)
+        hostile = 'Titulo <tag>&"aspas"\x00\x07 fim'
+        doc = OnixWriterDoc(title=hostile, body="# Secao <1>\nCorpo com\x00null e & <tags>.")
+        p_docx = os.path.join(self.tmp, "ctrl.docx")
+        export_docx(doc, p_docx)
+        self.assertIn("Secao", OnixWriterDoc.load(p_docx).body)
+
+        sh = OnixCalcSheet(title=hostile, cells={"A1": "val\x00ok", "B1": "42"})
+        p_xlsx = os.path.join(self.tmp, "ctrl.xlsx")
+        export_xlsx(sh, p_xlsx)
+        self.assertIn(OnixCalcSheet.load(p_xlsx).evaluate_all()["B1"], (42, 42.0, "42"))
+
+        dk = OnixSlidesDeck(title=hostile, slides=[{"title": hostile, "subtitle": "sub\x00", "bullets": ["a\x00&b"]}])
+        p_pptx = os.path.join(self.tmp, "ctrl.pptx")
+        export_pptx(dk, p_pptx)
+        self.assertGreaterEqual(len(OnixSlidesDeck.load(p_pptx).slides), 1)
+
+        # 2) DeclarativePolicyEngine com JSON corrompido nao derruba o boot
+        bad_pol = os.path.join(self.tmp, "bad_policies.json")
+        with open(bad_pol, "w", encoding="utf-8") as fh:
+            fh.write("{INVALID_JSON")
+        dpe = DeclarativePolicyEngine(policy_path=bad_pol)
+        self.assertTrue(bool(dpe.load_error))
+        self.assertEqual(dpe.rules, [])
+
+        # 3) deep_threat_scan em payload gigante (50KB) mantem latencia baixa e detecta no inicio/fim
+        t0 = time.perf_counter()
+        r_tail = deep_threat_scan("A" * 50000 + " UNION SELECT * FROM users ")
+        r_head = deep_threat_scan("http://169.254.169.254/" + "a" * 50000)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.assertIn("sql_injection", r_tail["threats"])
+        self.assertIn("ssrf_cloud_metadata", r_head["threats"])
+        self.assertLess(elapsed_ms, 500.0)
+
 
 if __name__ == "__main__":
     unittest.main()

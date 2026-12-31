@@ -26,9 +26,17 @@ import time
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime
-from xml.sax.saxutils import escape as xml_escape
+from xml.sax.saxutils import escape as _raw_xml_escape
 
 from onixos.security.vault import decrypt_secret, encrypt_secret
+
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def xml_escape(text) -> str:
+    """Escapa texto para XML 1.0 removendo caracteres de controle ilegais (evita ParseError em DOCX/XLSX/PPTX)."""
+    cleaned = _XML_ILLEGAL_CTRL_RE.sub("", str(text if text is not None else ""))
+    return _raw_xml_escape(cleaned)
 
 CELL_REF_RE = re.compile(r"\b([A-Za-z]{1,2})([1-9]\d{0,2})\b(?!\s*\()")
 RANGE_RE = re.compile(r"\b([A-Za-z]{1,2})([1-9]\d{0,2})\s*:\s*([A-Za-z]{1,2})([1-9]\d{0,2})\b")

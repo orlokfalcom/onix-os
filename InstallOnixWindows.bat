@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title Onix OS v6.0.0 - Instalador Nativo Windows (Zero WSL / Zero-Trust)
+title Onix OS v7.0.0 - Instalador Nativo Windows (Zero WSL / Zero-Trust)
 color 0B
 
 set "ROOT=%~dp0"
@@ -36,7 +36,7 @@ if not "%~1"=="" (
 :MENU
 cls
 echo ========================================================================
-echo   ONIX OS v6.0.0  //  INSTALADOR NATIVO WINDOWS (SEM WSL / ZERO-DEPS)
+echo   ONIX OS v7.0.0  //  INSTALADOR NATIVO WINDOWS (SEM WSL / ZERO-DEPS)
 echo ========================================================================
 echo   Instalacao atomica com manifesto Ed25519 + SHA-256, 12 launchers,
 echo   backup/rollback automatico, config MCP (32 tools) e atalhos Windows.

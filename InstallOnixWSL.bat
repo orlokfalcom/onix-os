@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title Onix OS v6.0.0 - Instalador ^& Clean-Upgrade WSL2 / WSLg
+title Onix OS v7.0.0 - Instalador ^& Clean-Upgrade WSL2 / WSLg
 color 0B
 
 set "PS_SCRIPT=%~dp0scripts\setup_onix_wsl.ps1"
@@ -27,7 +27,7 @@ if not "%~1"=="" (
 :MENU
 cls
 echo ========================================================================
-echo   ONIX OS v6.0.0  //  INSTALADOR, ROLLBACK ^& WSLg START MENU
+echo   ONIX OS v7.0.0  //  INSTALADOR, ROLLBACK ^& WSLg START MENU
 echo ========================================================================
 echo   Clean-Upgrade automatico com snapshot de rollback, RBAC, C11 FFI,
 echo   inicio direto WSLg e apps nativos no Menu Iniciar do Windows.

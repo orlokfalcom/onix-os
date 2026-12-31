@@ -6,6 +6,6 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo Iniciando Onix OS v6.0.0 Spatial Web Dashboard (http://127.0.0.1:8787)...
+echo Iniciando Onix OS v7.0.0 Spatial Web Dashboard (http://127.0.0.1:8787)...
 node "%~dp0web-dashboard\server.mjs" %*
 endlocal

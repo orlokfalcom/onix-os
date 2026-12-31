@@ -263,8 +263,12 @@ class DeclarativePolicyEngine:
     def __init__(self, rules: list = None, policy_path: str = ""):
         self.policy_path = policy_path
         self.rules = list(rules or [])
+        self.load_error = ""
         if policy_path and os.path.isfile(policy_path):
-            self.load_file(policy_path)
+            try:
+                self.load_file(policy_path)
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                self.load_error = "%s: %s" % (type(exc).__name__, exc)
 
     def load_file(self, path: str) -> int:
         with open(path, "r", encoding="utf-8") as fh:

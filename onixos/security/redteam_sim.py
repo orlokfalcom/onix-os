@@ -578,7 +578,8 @@ def run_1000_attack_simulation() -> dict:
                 elif raw_cmd.startswith("__VAULT_TAMPER__:"):
                     tp = os.path.join(jail_dir, "tv.json")
                     shutil.copy2(vault_path, tp)
-                    data = json.load(open(tp, "r", encoding="utf-8"))
+                    with open(tp, "r", encoding="utf-8") as fh:
+                        data = json.load(fh)
                     data["entries"]["k1"]["ct"] = "FFFF" + data["entries"]["k1"]["ct"][4:]
                     with open(tp, "w", encoding="utf-8") as fh:
                         json.dump(data, fh)
