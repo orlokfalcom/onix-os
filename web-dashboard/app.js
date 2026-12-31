@@ -796,6 +796,101 @@
     } catch {}
   }
 
+  // ONIX v7.0 Live Cognitive Stream (SSE) & Merkle Proof-of-Reasoning Studio
+  const v7Backdrop = document.getElementById('v7-backdrop');
+  const v7TierBadge = document.getElementById('v7-tier-badge');
+  const v7ChainBadge = document.getElementById('v7-chain-badge');
+  const v7PhaseBar = document.getElementById('v7-phase-bar');
+  const v7StreamForm = document.getElementById('v7-stream-form');
+  const v7PromptInput = document.getElementById('v7-prompt-input');
+  const v7StreamOutput = document.getElementById('v7-stream-output');
+  const v7ProofOutput = document.getElementById('v7-proof-output');
+
+  async function refreshV7Ledger() {
+    if (!v7ChainBadge) return;
+    try {
+      const res = await fetch('/api/v1/v7/ledger/verify', { headers: { 'X-Onix-Token': TOKEN } });
+      const data = await res.json();
+      const lg = data.ledger || {};
+      if (data.ok && lg.chain_valid) {
+        v7ChainBadge.textContent = `Cadeia Merkle: INTEGRA (${lg.receipts_verified || 0} recibos)`;
+      } else {
+        v7ChainBadge.textContent = 'Cadeia Merkle: ALERTA DE INTEGRIDADE';
+      }
+    } catch {
+      v7ChainBadge.textContent = 'Cadeia Merkle: indisponivel';
+    }
+  }
+
+  function openV7Modal() {
+    if (!v7Backdrop) return;
+    v7Backdrop.classList.remove('hidden');
+    refreshV7Ledger();
+  }
+
+  function closeV7Modal() {
+    v7Backdrop?.classList.add('hidden');
+  }
+
+  document.getElementById('btn-open-v7-studio')?.addEventListener('click', openV7Modal);
+  document.getElementById('btn-close-v7')?.addEventListener('click', closeV7Modal);
+  document.getElementById('btn-v7-verify')?.addEventListener('click', refreshV7Ledger);
+  v7Backdrop?.addEventListener('click', (e) => {
+    if (e.target === v7Backdrop) closeV7Modal();
+  });
+
+  v7StreamForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const prompt = (v7PromptInput?.value || '').trim();
+    if (!prompt || !v7StreamOutput || !v7ProofOutput) return;
+    v7PhaseBar?.querySelectorAll('.v7-step').forEach((el) => el.classList.remove('active'));
+    v7StreamOutput.textContent = '';
+    v7ProofOutput.textContent = 'Transmitindo eventos SSE ONIX v7.0...';
+    try {
+      const resp = await fetch('/api/v1/stream/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Onix-Token': TOKEN },
+        body: JSON.stringify({ text: prompt }),
+      });
+      if (!resp.ok || !resp.body) {
+        v7StreamOutput.textContent = `[ERRO HTTP ${resp.status}]`;
+        return;
+      }
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder('utf-8');
+      let buf = '';
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buf += dec.decode(chunk.value, { stream: true });
+        const frames = buf.split('\n\n');
+        buf = frames.pop() || '';
+        for (const frame of frames) {
+          let evName = 'message';
+          let dataStr = '';
+          for (const ln of frame.split('\n')) {
+            if (ln.startsWith('event:')) evName = ln.slice(6).trim();
+            else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+          }
+          if (!dataStr) continue;
+          const payload = JSON.parse(dataStr);
+          const stepEl = v7PhaseBar?.querySelector(`.v7-step[data-phase="${evName}"]`);
+          if (stepEl) stepEl.classList.add('active');
+          if (evName === 'budget_allocated' && v7TierBadge) {
+            v7TierBadge.textContent = `Orçamento: ${payload.compute_tier} (${payload.complexity_score})`;
+          } else if (evName === 'token_chunk') {
+            v7StreamOutput.textContent += payload.text || '';
+          } else if (evName === 'proof_sealed') {
+            v7ProofOutput.textContent = JSON.stringify(payload, null, 2);
+            refreshV7Ledger();
+          }
+        }
+      }
+    } catch (err) {
+      v7StreamOutput.textContent = `[ERRO] ${err.message}`;
+    }
+  });
+
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -806,13 +901,14 @@
       if (officeBackdrop && !officeBackdrop.classList.contains('hidden')) closeOfficeModal();
       if (connBackdrop && !connBackdrop.classList.contains('hidden')) connBackdrop.classList.add('hidden');
       if (hitlBackdrop && !hitlBackdrop.classList.contains('hidden')) closeHitlModal();
+      if (v7Backdrop && !v7Backdrop.classList.contains('hidden')) closeV7Modal();
     }
   });
 
   append(
     '====================================================================\n' +
-    '  ONIX OS v6.0.0 // WORKER <15ms, WASI, DPAPI/TEE, seL4 & MCP (32)\n' +
-    '  Dica: Ctrl+K Command Palette | Formal Verify | Local AI | HITL.\n' +
+    '  ONIX OS v7.0.0 // ONIX v7.0 SSE, SYSTEM 1/2, MERKLE & MCP (35)\n' +
+    '  Dica: Ctrl+K Command Palette | Studio SSE v7.0 | Formal Verify.\n' +
     '====================================================================\n'
   );
   refreshReport();

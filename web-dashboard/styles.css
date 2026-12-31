@@ -642,6 +642,34 @@ select {
   margin-bottom: 8px;
   word-break: break-all;
 }
+.v7-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.v7-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.v7-step {
+  font-size: 0.74rem;
+  font-family: Consolas, monospace;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+.v7-step.active {
+  background: rgba(45, 212, 191, 0.22);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.65);
+  font-weight: 700;
+}
 
 /* PWA Touch / Mobile / Tablet Responsive Layout */
 @media (max-width: 960px) {

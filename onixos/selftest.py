@@ -2348,6 +2348,77 @@ def run_selftest() -> int:
         check("v5.5 Behavioral Anti-Ransomware Guard, Signed Ed25519 Forensic IR Bundle & MCP 19 Tools", t_v55_anti_ransomware_burst_and_signed_forensic_ir_bundle)
         check("v6.0 Standards 2026 (Shamir, Merkle, OPA, MITRE/Sigma, A2A/SPIFFE, SLSA, PQC, Office v6, Plugin SDK & MCP 28)", t_v60_standards_and_enhancements)
 
+        def t_v70_onix_v7_cognitive_stream_system2_su2_merkle_and_mcp35():
+            import sqlite3 as _sq
+            from onixos.brain.cognitive_v7 import (
+                CryptographicProofLedger,
+                compute_adaptive_budget,
+                format_sse_event,
+            )
+            from onixos.core.mcp_server import OnixMCPServer
+            from onixos.core.system_hub import OnixSystemHub
+
+            td_70 = os.path.join(tmpdir_root, "v70_cognitive")
+            os.makedirs(td_70, exist_ok=True)
+            c70 = Config(
+                audit_log_path=os.path.join(td_70, "a.jsonl"),
+                fim_baseline_path=os.path.join(td_70, "f.json"),
+                canary_db_path=os.path.join(td_70, "c.json"),
+                file_jail_roots=[td_70],
+            )
+            hub = OnixSystemHub.boot(c70)
+            try:
+                b_fast = compute_adaptive_budget("oi")
+                b_deep = compute_adaptive_budget(
+                    "projete e compare arquitetura segura OWASP com prova formal tautologia ((A -> B) & A) -> B"
+                )
+                _, o_taut = hub.run("v7 pensar verifique tautologia ((A -> B) & A) -> B")
+                _, o_bh = hub.run("bhaskara 1 -5 6")
+                _, o_9p_st = hub.run("9p /onix/v7/status")
+                _, o_9p_lg = hub.run("9p /onix/v7/ledger")
+                ver_ok = hub.core.brain.verify_reasoning_ledger()
+                st7 = hub.core.brain.status()
+
+                # Verifica adulteracao em ledger isolado
+                l_db = os.path.join(td_70, "tamper_test.db")
+                lg = CryptographicProofLedger(db_path=l_db)
+                lg.seal_decision("p1", "r1", "TIER_1_REFLEX", 0.1, ["h1"], True, 100.0)
+                con = _sq.connect(l_db)
+                try:
+                    con.execute("UPDATE decision_receipts SET reply_sha256 = ? WHERE seq_no = 1", ("f" * 64,))
+                    con.commit()
+                finally:
+                    con.close()
+                ver_tamper = lg.verify_chain()
+
+                sse_b = format_sse_event("proof_sealed", {"ok": True})
+                mcp = OnixMCPServer(hub, allow_mutations=False)
+                tools = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+                r_mcp_v7 = mcp.handle_request({
+                    "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "onix_v7_ledger_verify", "arguments": {"fmt": "json"}},
+                })
+                return (
+                    b_fast["compute_tier"] == "TIER_1_REFLEX"
+                    and b_deep["compute_tier"] == "TIER_3_DEEP_SYSTEM2"
+                    and "TAUTOLOGIA" in o_taut
+                    and "x1=3" in o_bh and "x2=2" in o_bh
+                    and "ONIX v7.0" in o_9p_st
+                    and "chain_valid=True" in o_9p_lg
+                    and ver_ok["chain_valid"] is True and ver_ok["receipts_verified"] >= 2
+                    and ver_tamper["chain_valid"] is False and ver_tamper["broken_at_seq"] == 1
+                    and st7["total_passes"] >= 2200
+                    and st7["encyclopedia_articles"] >= 75
+                    and st7["quantum_16d"]["su2_unitarity_drift_max"] < 1e-9
+                    and sse_b.startswith(b"event: proof_sealed\ndata: ")
+                    and len(tools) >= 35
+                    and '"chain_valid": true' in r_mcp_v7["result"]["content"][0]["text"]
+                )
+            finally:
+                hub.shutdown()
+
+        check("v7.0 ONIX v7.0 Cognitive Stream SSE, System 1/2, SU(2) 16D, SAT/Bhaskara, Merkle Proof Ledger & MCP 35", t_v70_onix_v7_cognitive_stream_system2_su2_merkle_and_mcp35)
+
         if failures:
             print("SELFTEST FALHOU: %s" % ", ".join(failures))
             return 1

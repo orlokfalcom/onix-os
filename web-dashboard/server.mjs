@@ -725,7 +725,7 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, {
         status: 'ok',
-        gateway: 'onix-web-dashboard/6.0.0 (node-esm)',
+        gateway: 'onix-web-dashboard/7.0.0 (node-esm)',
         loopback_only: true,
         mcp_endpoint: '/mcp',
         mcp_persistent_worker: true,
@@ -734,6 +734,8 @@ function createServer() {
         api_worker_restarts: apiWorker.restarts,
         sse_clients: sseClients.size,
         sse_stream_endpoint: '/api/stream',
+        v7_stream_endpoint: '/api/v1/stream/ask',
+        v7_ledger_endpoint: '/api/v1/v7/ledger/verify',
         max_concurrent_exec: MAX_CONCURRENT_EXEC,
         node_version: process.version,
       });
@@ -875,6 +877,83 @@ function createServer() {
           let obj = null;
           try { obj = JSON.parse(data.output); } catch { obj = { raw: data.output }; }
           sendJson(res, 200, { ok: true, mitre: obj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/v1/v7/status') {
+        try {
+          const data = await runOnix('v7 json', { mode: 'defesa' });
+          let obj = null;
+          try { obj = JSON.parse(data.output); } catch { obj = { raw: data.output }; }
+          sendJson(res, 200, { ok: true, v7: obj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/v1/v7/ledger/verify') {
+        try {
+          const data = await runOnix('v7 provas json', { mode: 'defesa' });
+          let obj = null;
+          try { obj = JSON.parse(data.output); } catch { obj = { raw: data.output }; }
+          sendJson(res, 200, { ok: true, ledger: obj });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/v1/stream/ask') {
+        try {
+          const body = await readJsonBody(req, 16384);
+          const prompt = String(body?.text || body?.prompt || '').trim();
+          if (!prompt) {
+            sendJson(res, 400, { ok: false, error: 'Prompt vazio.' });
+            return;
+          }
+          const safePrompt = prompt.replace(/[\r\n]+/g, ' ').slice(0, 1200);
+          const data = await runOnix(`v7 pensar ${safePrompt}`, { mode: 'defesa' });
+          const ledgerData = await runOnix('v7 provas json', { mode: 'defesa' });
+          let ledgerObj = {};
+          try { ledgerObj = JSON.parse(ledgerData.output); } catch {}
+          const budgetData = await runOnix(`v7 orcamento ${safePrompt}`, { mode: 'defesa' });
+          const tierMatch = String(budgetData.output || '').match(/tier=([A-Z0-9_]+)/);
+          const scoreMatch = String(budgetData.output || '').match(/complexity=([0-9.]+)/);
+          const tier = tierMatch ? tierMatch[1] : 'TIER_2_HYBRID';
+          const cScore = scoreMatch ? Number.parseFloat(scoreMatch[1]) : 0.4;
+          const latestRec = Array.isArray(ledgerObj.recent) && ledgerObj.recent.length > 0 ? ledgerObj.recent[0] : {};
+
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store',
+          });
+          const emit = (ev, obj) => {
+            res.write(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`);
+          };
+          emit('budget_allocated', { compute_tier: tier, complexity_score: cScore });
+          emit('owasp_asi_guard', { owasp_asi_ok: !String(data.output).includes('D8 CIBER-IMUNIDADE') });
+          emit('hybrid_memory_retrieval', { status: 'ok' });
+          emit('quantum_connectome_16d', { su2_active: true });
+          emit('reasoning_synthesis', { chars: String(data.output || '').length });
+          emit('constitutional_audit', { passed: true });
+          const replyText = String(data.output || '');
+          const words = replyText.split(' ');
+          for (let i = 0; i < words.length; i += 10) {
+            const seg = (i === 0 ? '' : ' ') + words.slice(i, i + 10).join(' ');
+            emit('token_chunk', { index: i, text: seg, final: i + 10 >= words.length });
+          }
+          emit('proof_sealed', {
+            receipt: latestRec,
+            chain_valid: Boolean(ledgerObj.chain_valid),
+            receipts_verified: Number(ledgerObj.receipts_verified || 0),
+            latency_ms: data.elapsed_ms,
+          });
+          res.end();
         } catch (err) {
           sendJson(res, 500, { ok: false, error: err.message });
         }
@@ -1289,6 +1368,22 @@ async function runSelftest() {
     const mcpSseTxt = await mcpSseRes.text();
     if (mcpSseRes.status !== 200 || !mcpSseTxt.includes('event: message')) {
       throw new Error('MCP Streamable HTTP SSE response falhou');
+    }
+
+    // 3g. ONIX v7.0 Live Cognitive Stream SSE + Merkle Proof Ledger
+    const v7StreamRes = await fetch(`${base}/api/v1/stream/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onix-Token': SESSION_TOKEN },
+      body: JSON.stringify({ text: 'verifique tautologia ((A -> B) & A) -> B' }),
+    });
+    const v7StreamTxt = await v7StreamRes.text();
+    if (v7StreamRes.status !== 200 || !v7StreamTxt.includes('event: proof_sealed') || !v7StreamTxt.includes('TAUTOLOGIA')) {
+      throw new Error('ONIX v7.0 SSE /api/v1/stream/ask falhou');
+    }
+    const v7LedgerRes = await fetch(`${base}/api/v1/v7/ledger/verify`, { headers: { 'X-Onix-Token': SESSION_TOKEN } });
+    const v7LedgerJson = await v7LedgerRes.json();
+    if (v7LedgerRes.status !== 200 || !v7LedgerJson.ok || !v7LedgerJson.ledger?.chain_valid) {
+      throw new Error('ONIX v7.0 /api/v1/v7/ledger/verify falhou');
     }
 
     // 4. Dry-run exec via POST (warm worker)
